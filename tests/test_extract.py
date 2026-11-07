@@ -587,3 +587,31 @@ def test_two_interrupted_runs_resume_picks_the_latest(tmp_path, conn):
     assert len(prov.calls) == 1
     by_id = {r["id"]: r["status"] for r in _rows(conn)}
     assert by_id == {older: "interrupted", newer: "done"}
+
+
+def test_interrupted_run_older_than_a_done_run_is_not_resumed(tmp_path, conn):
+    pid, st = _setup(tmp_path, conn, chunk_chars=130)
+    _interrupt_on(3, conn, pid, st)
+    old = _rows(conn)[0]["id"]
+    extract_paper(conn, pid, FakeProvider(_three_replies(), model="other"), st)
+    prov = FakeProvider(_three_replies())
+    res = extract_paper(conn, pid, prov, st)
+    rows = _rows(conn)
+    assert len(prov.calls) == 3 and len(rows) == 3
+    assert rows[0]["id"] == old and rows[0]["status"] == "interrupted"
+    assert rows[2]["id"] != old and rows[2]["status"] == "done" and rows[2]["model"] == "fake-model"
+    assert current_run(conn, pid)["id"] == rows[2]["id"]
+    assert load_extraction(conn, pid).fields == res.record.fields
+
+
+def test_interrupted_run_newer_than_the_last_done_run_is_still_resumed(tmp_path, conn):
+    pid, st = _setup(tmp_path, conn, chunk_chars=130)
+    extract_paper(conn, pid, FakeProvider(_three_replies(), model="other"), st)
+    _interrupt_on(3, conn, pid, st)
+    interrupted = _rows(conn)[1]["id"]
+    prov = FakeProvider(_three_replies()[2:])
+    extract_paper(conn, pid, prov, st)
+    rows = _rows(conn)
+    assert len(prov.calls) == 1 and len(rows) == 2
+    assert rows[1]["id"] == interrupted and rows[1]["status"] == "done"
+    assert current_run(conn, pid)["id"] == interrupted

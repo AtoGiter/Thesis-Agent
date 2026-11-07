@@ -141,11 +141,14 @@ def load_chunks(conn: sqlite3.Connection, run_id: int) -> dict[int, tuple[str, s
 
 
 def find_resumable(conn: sqlite3.Connection, paper_id: int, model: str, prompt_hash: str) -> sqlite3.Row | None:
-    """The latest run of this paper, if it ended 'interrupted' with the same model and prompt hash."""
+    """The latest 'interrupted' run of this paper with the same model and prompt hash that is newer than the
+    paper's latest 'done' run (an older one would finish without becoming current). A newer 'failed' run does
+    not block it."""
     return conn.execute(
         "SELECT * FROM runs WHERE paper_id = ? AND status = 'interrupted' AND model = ? AND prompt_hash = ? "
+        "AND id > COALESCE((SELECT MAX(id) FROM runs WHERE paper_id = ? AND status = 'done'), 0) "
         "ORDER BY id DESC LIMIT 1",
-        (paper_id, model, prompt_hash),
+        (paper_id, model, prompt_hash, paper_id),
     ).fetchone()
 
 
