@@ -111,7 +111,7 @@ def test_cascade_delete_removes_claims_and_evidence(conn):
     runs.finish_run(conn, rid, "done", _record(), None)
     cid = conn.execute("SELECT id FROM claims LIMIT 1").fetchone()[0]
     conn.execute("INSERT INTO reviews (claim_id, action, created_at) VALUES (?, 'approve', 'now')", (cid,))
-    conn.execute("INSERT INTO chunk_results (run_id, chunk_index, raw_json) VALUES (?, 0, '{}')", (rid,))
+    conn.execute("INSERT INTO chunk_results (run_id, chunk_index, raw_json, chunk_sha) VALUES (?, 0, '{}', 'x')", (rid,))
     conn.commit()
     with conn:
         conn.execute("DELETE FROM runs WHERE id = ?", (rid,))

@@ -1,4 +1,5 @@
 """Turn a paper into an ExtractionRecord. The model proposes claims; code verifies every quote."""
+import hashlib
 import json
 import sqlite3
 from collections import Counter
@@ -16,7 +17,9 @@ from thesis_agent.fields import FieldSpec
 from thesis_agent.stages.prompts import build_system_prompt, build_user_prompt, prompt_hash
 from thesis_agent.core.quotes import normalize_text, verify_quote
 from thesis_agent.core.schema import SECTORS, Claim, Evidence, ExtractionRecord
-from thesis_agent.store.runs import create_run, current_run, finish_run, load_record
+from thesis_agent.store.runs import (
+    create_run, current_run, finish_run, find_resumable, load_chunks, load_record, reopen_run, save_chunk,
+)
 
 RETRY_HINT = "\n\nYour last answer was not valid JSON. Return only JSON."
 
@@ -39,8 +42,8 @@ def _skipped(conn, paper_id, provider, version, status, message) -> ExtractionSt
     return ExtractionStatus(status)
 
 
-def _ask(provider: LLMProvider, system: str, user: str) -> dict | None:
-    """One chunk: ask, and on invalid JSON ask once more. None if still invalid."""
+def _ask(provider: LLMProvider, system: str, user: str) -> tuple[str, dict] | None:
+    """One chunk: ask, and on invalid JSON ask once more. (raw reply, parsed object), or None if still invalid."""
     for attempt in range(2):
         raw = provider.complete_json(system, user if attempt == 0 else user + RETRY_HINT)
         try:
@@ -48,7 +51,7 @@ def _ask(provider: LLMProvider, system: str, user: str) -> dict | None:
         except (json.JSONDecodeError, TypeError):
             continue
         if isinstance(data, dict):
-            return data
+            return raw, data
     return None
 
 
@@ -185,29 +188,60 @@ def extract_paper(
     if not chunks:
         return ExtractionStatus("failed", error="The paper has no text to read.")
 
-    run_id = create_run(conn, paper_id, provider.name, provider.model, version)
+    shas = [_sha(c.text) for c in chunks]
+    saved: dict[int, str] = {}
+    run_id = None
+    prior = None if force else find_resumable(conn, paper_id, provider.model, version)
+    if prior is not None:
+        old = load_chunks(conn, prior["id"])
+        if all(i < len(shas) and shas[i] == sha for i, (_, sha) in old.items()):
+            run_id, saved = prior["id"], {i: raw for i, (raw, _) in old.items()}
+            reopen_run(conn, run_id)
+    if run_id is None:
+        run_id = create_run(conn, paper_id, provider.name, provider.model, version)
+
+    def end(status: str, error: str) -> None:
+        try:  # a failure while recording must not mask the original error
+            finish_run(conn, run_id, status, None, error)
+        except Exception:
+            pass
+
     try:
-        return _run_chunks(conn, run_id, provider, system, names, pages, chunks)
+        return _run_chunks(conn, run_id, provider, system, names, pages, chunks, shas, saved)
     except ProviderUnavailable as e:
-        finish_run(conn, run_id, "failed", None, str(e))
+        end("interrupted", str(e))
         return ExtractionStatus("failed", error=str(e))
-    except BaseException as e:  # never leave a run 'running'
-        finish_run(conn, run_id, "failed", None, f"{type(e).__name__}: {e}")
+    except Exception as e:  # a bug: recorded as failed, never resumed
+        end("failed", f"{type(e).__name__}: {e}")
+        raise
+    except BaseException as e:  # Ctrl-C, SystemExit: the work so far can be resumed
+        end("interrupted", f"{type(e).__name__}: {e}")
         raise
 
 
-def _run_chunks(conn, run_id, provider, system, names, pages, chunks) -> ExtractionStatus:
+def _sha(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _run_chunks(conn, run_id, provider, system, names, pages, chunks, shas, saved) -> ExtractionStatus:
+    """`saved` maps chunk index to the raw reply of a chunk finished in an earlier attempt; those go through
+    the same merge code as a live reply, without a model call."""
     stats: Counter = Counter()
     stats["chunks"] = len(chunks)
     candidates: dict[str, list[Claim]] = {name: [] for name in names}
     limitations: list[Claim] = []
     seen_limits: set[str] = set()
     sectors: Counter = Counter()
-    for chunk in chunks:
-        data = _ask(provider, system, build_user_prompt(chunk))
-        if data is None:
-            stats["chunk_errors"] += 1
-            continue
+    for i, chunk in enumerate(chunks):
+        if i in saved:
+            data = json.loads(saved[i])
+        else:
+            asked = _ask(provider, system, build_user_prompt(chunk))
+            if asked is None:
+                stats["chunk_errors"] += 1
+                continue
+            raw, data = asked
+            save_chunk(conn, run_id, i, raw, shas[i])
         raw_fields = data.get("fields") if isinstance(data.get("fields"), dict) else {}
         for name in names:
             if raw_fields.get(name) is None:

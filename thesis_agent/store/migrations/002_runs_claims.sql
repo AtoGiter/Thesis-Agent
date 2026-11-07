@@ -36,6 +36,7 @@ CREATE TABLE chunk_results (
     run_id INTEGER NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
     chunk_index INTEGER NOT NULL,
     raw_json TEXT NOT NULL,
+    chunk_sha TEXT NOT NULL,
     PRIMARY KEY (run_id, chunk_index)
 );
 CREATE TABLE reviews (

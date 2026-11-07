@@ -1,4 +1,5 @@
 import json
+import sqlite3
 from datetime import datetime
 
 import pytest
@@ -180,7 +181,7 @@ def test_failed_extraction_leaves_previous_current_run_untouched(tmp_path, conn)
     res = extract_paper(conn, pid, Down([_reply()]), st, force=True)
     assert res.status == "failed"
     rows = _rows(conn)
-    assert [r["status"] for r in rows] == ["done", "failed"] and rows[1]["error"] == "Ollama is not running."
+    assert [r["status"] for r in rows] == ["done", "interrupted"] and rows[1]["error"] == "Ollama is not running."
     assert current_run(conn, pid)["id"] == first and load_extraction(conn, pid) == ok.record
 
 
@@ -273,7 +274,7 @@ def test_unreadable_paper_not_extracted(tmp_path, conn):
     assert res.status == "failed" and "unreadable" in res.error and fake.calls == []
 
 
-def test_provider_unavailable_records_failed_run_and_no_done_run(tmp_path, conn):
+def test_provider_unavailable_records_interrupted_run_and_no_done_run(tmp_path, conn):
     pid, st = _setup(tmp_path, conn)
 
     class Down(FakeProvider):
@@ -283,7 +284,7 @@ def test_provider_unavailable_records_failed_run_and_no_done_run(tmp_path, conn)
     res = extract_paper(conn, pid, Down([_reply()]), st)
     assert res.status == "failed" and "Ollama is not running" in res.error
     rows = _rows(conn)
-    assert [r["status"] for r in rows] == ["failed"] and "Ollama is not running" in rows[0]["error"]
+    assert [r["status"] for r in rows] == ["interrupted"] and "Ollama is not running" in rows[0]["error"]
     assert current_run(conn, pid) is None and load_extraction(conn, pid) is None and res.record is None
 
 
@@ -418,3 +419,171 @@ def test_changed_template_is_not_skipped(tmp_path, conn):
     extract_paper(conn, pid, FakeProvider([_reply()]), st)
     res = extract_paper(conn, pid, FakeProvider([_reply()]), st, template=TEMPLATE + "\nExtra rule.")
     assert res.status == "done"
+
+
+# ---- per-chunk saving and resume ----
+from thesis_agent.store.runs import load_chunks  # noqa: E402
+
+_Q1 = "minimizes the primary energy consumption of the brick plant"
+_Q2 = "solve a linear program with the HiGHS solver"
+_Q3 = "validated on a single plant only"
+
+
+def _three_replies():
+    return [
+        _reply({"objective": _c("min energy", _Q1, 1)}, sector="building/other"),
+        _reply({"method": _c("LP", _Q2, 2)}),
+        _reply(limitations=[{"value": "one plant", "quote": _Q3, "page": 3, "kind": "author-stated"}]),
+    ]
+
+
+class Scripted(FakeProvider):
+    """Replies like FakeProvider, but call number `fail_on` (1-based) raises `exc`."""
+
+    def __init__(self, responses, fail_on=None, exc=None, **kw):
+        super().__init__(responses, **kw)
+        self.fail_on, self.exc = fail_on, exc
+
+    def complete_json(self, system, user):
+        if self.fail_on == len(self.calls) + 1:
+            self.calls.append((system, user))
+            raise self.exc
+        return super().complete_json(system, user)
+
+
+def _interrupt_on(n, conn, pid, st, **kw):
+    prov = Scripted(_three_replies(), fail_on=n, exc=ProviderUnavailable("timed out"))
+    res = extract_paper(conn, pid, prov, st, **kw)
+    assert res.status == "failed" and res.error == "timed out"
+    return prov
+
+
+def test_timeout_on_third_chunk_marks_run_interrupted_and_keeps_two_chunks(tmp_path, conn):
+    pid, st = _setup(tmp_path, conn, chunk_chars=130)
+    _interrupt_on(3, conn, pid, st)
+    rows = _rows(conn)
+    assert [r["status"] for r in rows] == ["interrupted"] and rows[0]["error"] == "timed out"
+    assert sorted(load_chunks(conn, rows[0]["id"])) == [0, 1]
+
+
+def test_resume_calls_model_only_for_unfinished_chunks(tmp_path, conn):
+    pid, st = _setup(tmp_path, conn, chunk_chars=130)
+    _interrupt_on(3, conn, pid, st)
+    prov = FakeProvider(_three_replies()[2:])
+    res = extract_paper(conn, pid, prov, st)
+    assert res.status == "done" and len(prov.calls) == 1
+
+
+def test_resume_result_equals_uninterrupted_result(tmp_path, conn):
+    pid, st = _setup(tmp_path, conn, chunk_chars=130)
+    straight = extract_paper(conn, pid, FakeProvider(_three_replies(), model="other"), st)
+    _interrupt_on(2, conn, pid, st)
+    resumed = extract_paper(conn, pid, FakeProvider(_three_replies()[1:]), st)
+    assert resumed.status == "done" and resumed.record == straight.record
+    assert resumed.record.stats["chunks"] == 3 and resumed.record.stats["verified"] == straight.record.stats["verified"]
+
+
+def test_resume_not_used_when_prompt_hash_changed(tmp_path, conn):
+    pid, st = _setup(tmp_path, conn, chunk_chars=130)
+    _interrupt_on(3, conn, pid, st)
+    prov = FakeProvider(_three_replies())
+    extract_paper(conn, pid, prov, st, template=TEMPLATE + "\nExtra rule.")
+    assert len(prov.calls) == 3
+    assert [r["status"] for r in _rows(conn)] == ["interrupted", "done"]
+
+
+def test_force_ignores_saved_chunks(tmp_path, conn):
+    pid, st = _setup(tmp_path, conn, chunk_chars=130)
+    _interrupt_on(3, conn, pid, st)
+    prov = FakeProvider(_three_replies())
+    extract_paper(conn, pid, prov, st, force=True)
+    assert len(prov.calls) == 3
+    assert [r["status"] for r in _rows(conn)] == ["interrupted", "done"]
+
+
+def test_keyboard_interrupt_marks_run_interrupted_and_reraises(tmp_path, conn):
+    pid, st = _setup(tmp_path, conn, chunk_chars=130)
+    prov = Scripted(_three_replies(), fail_on=2, exc=KeyboardInterrupt())
+    with pytest.raises(KeyboardInterrupt):
+        extract_paper(conn, pid, prov, st)
+    rows = _rows(conn)
+    assert [r["status"] for r in rows] == ["interrupted"] and sorted(load_chunks(conn, rows[0]["id"])) == [0]
+    again = FakeProvider(_three_replies()[1:])
+    extract_paper(conn, pid, again, st)
+    assert len(again.calls) == 2
+
+
+def test_unexpected_exception_marks_failed_and_is_not_resumable(tmp_path, conn):
+    pid, st = _setup(tmp_path, conn, chunk_chars=130)
+    prov = Scripted(_three_replies(), fail_on=2, exc=RuntimeError("boom"))
+    with pytest.raises(RuntimeError):
+        extract_paper(conn, pid, prov, st)
+    assert [r["status"] for r in _rows(conn)] == ["failed"]
+    again = FakeProvider(_three_replies())
+    extract_paper(conn, pid, again, st)
+    assert len(again.calls) == 3 and [r["status"] for r in _rows(conn)] == ["failed", "done"]
+
+
+def test_invalid_json_chunk_is_not_saved_and_is_retried_on_resume(tmp_path, conn):
+    pid, st = _setup(tmp_path, conn, chunk_chars=130)
+    good = _three_replies()
+    prov = Scripted([good[0], "nope", "nope", good[2]], fail_on=4, exc=ProviderUnavailable("timed out"))
+    extract_paper(conn, pid, prov, st)
+    rid = _rows(conn)[0]["id"]
+    assert sorted(load_chunks(conn, rid)) == [0]
+    again = FakeProvider(good[1:])
+    res = extract_paper(conn, pid, again, st)
+    assert res.status == "done" and len(again.calls) == 2 and res.record.stats["chunk_errors"] == 0
+
+
+def test_changed_chunk_size_refuses_resume_and_starts_fresh_run(tmp_path, conn):
+    pid, st = _setup(tmp_path, conn, chunk_chars=130)
+    _interrupt_on(3, conn, pid, st)
+    prov = FakeProvider([_reply()])
+    res = extract_paper(conn, pid, prov, Settings(db_path=st.db_path, cache_dir=st.cache_dir, chunk_chars=100000))
+    assert res.status == "done" and len(prov.calls) == 1
+    assert [r["status"] for r in _rows(conn)] == ["interrupted", "done"]
+
+
+def test_resume_reuses_the_same_run_row(tmp_path, conn):
+    pid, st = _setup(tmp_path, conn, chunk_chars=130)
+    _interrupt_on(3, conn, pid, st)
+    first = _rows(conn)[0]["id"]
+    extract_paper(conn, pid, FakeProvider(_three_replies()[2:]), st)
+    rows = list_runs(conn, pid)
+    assert len(rows) == 1 and rows[0]["id"] == first and rows[0]["status"] == "done" and rows[0]["error"] is None
+
+
+def test_finish_run_failure_does_not_mask_original_error(tmp_path, conn, monkeypatch):
+    pid, st = _setup(tmp_path, conn, chunk_chars=130)
+
+    def bad_finish(*a, **k):
+        raise sqlite3.OperationalError("disk full")
+
+    monkeypatch.setattr("thesis_agent.stages.extract.finish_run", bad_finish)
+    for exc in (RuntimeError("boom"), KeyboardInterrupt()):
+        with pytest.raises(type(exc)):
+            extract_paper(conn, pid, Scripted([_reply()], fail_on=1, exc=exc), st)
+    res = extract_paper(conn, pid, Scripted([_reply()], fail_on=1, exc=ProviderUnavailable("down")), st)
+    assert res.status == "failed" and res.error == "down"
+
+
+def test_resumed_chunks_are_not_resent_to_the_model_text(tmp_path, conn):
+    pid, st = _setup(tmp_path, conn, chunk_chars=130)
+    _interrupt_on(3, conn, pid, st)
+    prov = FakeProvider(_three_replies()[2:])
+    extract_paper(conn, pid, prov, st)
+    sent = "\n".join(u for _, u in prov.calls)
+    assert PAGE3 in sent and PAGE1 not in sent and PAGE2 not in sent
+
+
+def test_two_interrupted_runs_resume_picks_the_latest(tmp_path, conn):
+    pid, st = _setup(tmp_path, conn, chunk_chars=130)
+    _interrupt_on(2, conn, pid, st)
+    _interrupt_on(3, conn, pid, st, force=True)
+    older, newer = [r["id"] for r in _rows(conn)]
+    prov = FakeProvider(_three_replies()[2:])
+    extract_paper(conn, pid, prov, st)
+    assert len(prov.calls) == 1
+    by_id = {r["id"]: r["status"] for r in _rows(conn)}
+    assert by_id == {older: "interrupted", newer: "done"}

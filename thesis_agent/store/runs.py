@@ -123,3 +123,32 @@ def current_run(conn: sqlite3.Connection, paper_id: int) -> sqlite3.Row | None:
 
 def list_runs(conn: sqlite3.Connection, paper_id: int) -> list[sqlite3.Row]:
     return conn.execute("SELECT * FROM runs WHERE paper_id = ? ORDER BY id DESC", (paper_id,)).fetchall()
+
+
+def save_chunk(conn: sqlite3.Connection, run_id: int, index: int, raw_json: str, chunk_sha: str) -> None:
+    with conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO chunk_results (run_id, chunk_index, raw_json, chunk_sha) VALUES (?,?,?,?)",
+            (run_id, index, raw_json, chunk_sha),
+        )
+
+
+def load_chunks(conn: sqlite3.Connection, run_id: int) -> dict[int, tuple[str, str]]:
+    return {
+        r[0]: (r[1], r[2])
+        for r in conn.execute("SELECT chunk_index, raw_json, chunk_sha FROM chunk_results WHERE run_id = ?", (run_id,))
+    }
+
+
+def find_resumable(conn: sqlite3.Connection, paper_id: int, model: str, prompt_hash: str) -> sqlite3.Row | None:
+    """The latest run of this paper, if it ended 'interrupted' with the same model and prompt hash."""
+    return conn.execute(
+        "SELECT * FROM runs WHERE paper_id = ? AND status = 'interrupted' AND model = ? AND prompt_hash = ? "
+        "ORDER BY id DESC LIMIT 1",
+        (paper_id, model, prompt_hash),
+    ).fetchone()
+
+
+def reopen_run(conn: sqlite3.Connection, run_id: int) -> None:
+    with conn:
+        conn.execute("UPDATE runs SET status = 'running', error = NULL, finished_at = NULL WHERE id = ?", (run_id,))
