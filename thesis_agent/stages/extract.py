@@ -4,6 +4,7 @@ import json
 import sqlite3
 from collections import Counter
 from dataclasses import dataclass
+from typing import Callable
 
 from pydantic import ValidationError
 
@@ -21,12 +22,13 @@ from thesis_agent.store.runs import (
     create_run, current_run, finish_run, find_resumable, load_chunks, load_record, reopen_run, save_chunk,
 )
 
+CANCELLED = "Cancelled by the user."
 RETRY_HINT = "\n\nYour last answer was not valid JSON. Return only JSON."
 
 
 @dataclass
 class ExtractionStatus:
-    status: str  # done | skipped_long | skipped_scanned | skipped_unchanged | failed
+    status: str  # done | skipped_long | skipped_scanned | skipped_unchanged | failed | cancelled
     record: ExtractionRecord | None = None
     error: str | None = None
 
@@ -156,7 +158,12 @@ def extract_paper(
     *,
     fields: list[FieldSpec],
     template: str,
+    on_progress: Callable[[int, int], None] | None = None,
+    should_cancel: Callable[[], bool] | None = None,
 ) -> ExtractionStatus:
+    """`on_progress(chunk_index, chunk_count)` runs before each model call and after each chunk finishes.
+    `should_cancel()` is checked before each model call; when True the run ends 'interrupted' (saved chunks
+    stay, a later run resumes) and the status is 'cancelled'."""
     row = conn.execute(
         "SELECT pages, is_scanned, readable FROM papers WHERE id = ?", (paper_id,)
     ).fetchone()
@@ -207,7 +214,8 @@ def extract_paper(
             pass
 
     try:
-        return _run_chunks(conn, run_id, provider, system, names, pages, chunks, shas, saved)
+        return _run_chunks(conn, run_id, provider, system, names, pages, chunks, shas, saved,
+                           on_progress, should_cancel)
     except ProviderUnavailable as e:
         end("interrupted", str(e))
         return ExtractionStatus("failed", error=str(e))
@@ -223,7 +231,8 @@ def _sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def _run_chunks(conn, run_id, provider, system, names, pages, chunks, shas, saved) -> ExtractionStatus:
+def _run_chunks(conn, run_id, provider, system, names, pages, chunks, shas, saved,
+                on_progress=None, should_cancel=None) -> ExtractionStatus:
     """`saved` maps chunk index to the raw reply of a chunk finished in an earlier attempt; those go through
     the same merge code as a live reply, without a model call."""
     stats: Counter = Counter()
@@ -232,13 +241,19 @@ def _run_chunks(conn, run_id, provider, system, names, pages, chunks, shas, save
     limitations: list[Claim] = []
     seen_limits: set[str] = set()
     sectors: Counter = Counter()
+    tick = on_progress or (lambda i, n: None)
     for i, chunk in enumerate(chunks):
         if i in saved:
             data = json.loads(saved[i])
         else:
+            if should_cancel is not None and should_cancel():
+                finish_run(conn, run_id, "interrupted", None, CANCELLED)
+                return ExtractionStatus("cancelled", error=CANCELLED)
+            tick(i, len(chunks))
             asked = _ask(provider, system, build_user_prompt(chunk))
             if asked is None:
                 stats["chunk_errors"] += 1
+                tick(i, len(chunks))
                 continue
             raw, data = asked
             save_chunk(conn, run_id, i, raw, shas[i])
@@ -258,6 +273,7 @@ def _run_chunks(conn, run_id, provider, system, names, pages, chunks, shas, save
                 limitations.append(claim)
         if data.get("sector") in SECTORS:
             sectors[data["sector"]] += 1
+        tick(i, len(chunks))
 
     fields = _assign_without_reuse({n: _merge_field(c) for n, c in candidates.items()}, names, stats)
     stats.setdefault("shared", 0)

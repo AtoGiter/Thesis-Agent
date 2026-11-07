@@ -1,7 +1,8 @@
 """FastAPI app: health, folder scan, paper list, confidentiality labels, and the papers page."""
+from contextlib import asynccontextmanager
 from dataclasses import asdict
 from pathlib import Path
-from typing import Iterator
+from typing import Callable, Iterator
 from urllib.parse import urlparse
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -19,6 +20,9 @@ from thesis_agent.stages.prompts import prompt_hash
 from thesis_agent.store.runs import current_run, load_record
 from thesis_agent.stages.ingest import scan_folder
 from thesis_agent.fields import ConfigError, load_fields
+from thesis_agent.api.routes_jobs import routes as job_routes
+from thesis_agent.jobs.runner import JobRunner
+from thesis_agent.providers.base import LLMProvider
 
 STATIC = Path(__file__).parent.parent / "static"
 LOCAL_HOSTS = ["127.0.0.1", "localhost"]
@@ -46,9 +50,19 @@ def _paper(row) -> dict:
     return d
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
-    app = FastAPI(title="Thesis Agent")
+def create_app(settings: Settings | None = None,
+               provider_factory: Callable[[str], LLMProvider] | None = None) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        app.state.jobs.start()
+        try:
+            yield
+        finally:
+            app.state.jobs.stop()
+
+    app = FastAPI(title="Thesis Agent", lifespan=lifespan)
     app.state.settings = settings or get_settings()
+    app.state.jobs = JobRunner(app.state.settings.db_path, app.state.settings, provider_factory)
     app.state.fields = load_fields(app.state.settings.fields_path)  # ConfigError stops the server at start
     try:
         app.state.template = app.state.settings.template_path.read_text(encoding="utf-8")
@@ -150,6 +164,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(404, f"Paper {paper_id} not found")
         return _paper(conn.execute(f"SELECT {PAPER_FIELDS} FROM papers WHERE id = ?", (paper_id,)).fetchone())
 
+    app.include_router(job_routes(get_conn))
     return app
 
 

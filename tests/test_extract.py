@@ -615,3 +615,30 @@ def test_interrupted_run_newer_than_the_last_done_run_is_still_resumed(tmp_path,
     assert len(prov.calls) == 1 and len(rows) == 2
     assert rows[1]["id"] == interrupted and rows[1]["status"] == "done"
     assert current_run(conn, pid)["id"] == interrupted
+
+
+def test_on_progress_called_in_order_with_chunk_counts(tmp_path, conn):
+    pid, st = _setup(tmp_path, conn, chunk_chars=130)
+    calls = []
+    fake = FakeProvider([_reply()])
+    res = extract_paper(conn, pid, fake, st, on_progress=lambda i, n: calls.append((i, n)))
+    n = len(fake.calls)
+    assert res.status == "done" and n >= 2
+    assert calls == [(i, n) for i in range(n) for _ in range(2)]  # before each call and after each chunk
+
+
+def test_should_cancel_before_second_chunk_keeps_one_chunk_and_interrupts(tmp_path, conn):
+    pid, st = _setup(tmp_path, conn, chunk_chars=130)
+    fake = FakeProvider([_reply()])
+    res = extract_paper(conn, pid, fake, st, should_cancel=lambda: len(fake.calls) >= 1)
+    assert res.status == "cancelled"
+    run = _rows(conn)[0]
+    assert run["status"] == "interrupted" and run["error"] == "Cancelled by the user."
+    assert conn.execute("SELECT COUNT(*) FROM chunk_results WHERE run_id = ?", (run["id"],)).fetchone()[0] == 1
+    again = extract_paper(conn, pid, FakeProvider([_reply()]), st)  # a later run resumes
+    assert again.status == "done"
+
+
+def test_no_hooks_behaves_as_before(tmp_path, conn):
+    pid, st = _setup(tmp_path, conn, chunk_chars=130)
+    assert extract_paper(conn, pid, FakeProvider([_reply()]), st).status == "done"

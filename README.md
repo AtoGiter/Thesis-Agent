@@ -27,6 +27,14 @@ First scan of Zotero storage (2026-11-07): 14 PDFs, all readable with a text lay
 - Extraction runs fully on your Mac (free, nothing is sent anywhere). A 12-page paper can take several minutes; each model call times out after 300 seconds.
 - The request sets `think: false`, because `qwen3` models otherwise "think" for minutes before answering and hit the timeout (found 2026-11-08, first run on paper 5).
 
+## Starting extraction from the server (background jobs)
+
+With the server running, this starts extraction of every readable paper in the background (use your model name from `ollama list`):
+
+`curl -X POST http://127.0.0.1:8000/api/v1/jobs -H 'Content-Type: application/json' -d '{"type": "extract", "model": "NAME"}'`
+
+It answers with `{"id": 1}`. Look at progress with `curl http://127.0.0.1:8000/api/v1/jobs/1`, stop it with `curl -X POST http://127.0.0.1:8000/api/v1/jobs/1/cancel`. Add `"paper_ids": [3, 5]` to pick papers and `"force": true` to run them again. One job runs at a time; if the server stops during a job, the job is marked interrupted and a new job resumes the saved work.
+
 ## The 16 extracted fields
 
 To change what is asked, edit `config/fields.yaml` or `config/prompts/system.md`; the prompt version (a short hash stored with each extraction) updates by itself.

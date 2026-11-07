@@ -166,7 +166,7 @@ def _old_db(tmp_path):
 
 def test_import_copies_existing_extractions_exactly(tmp_path):
     conn, _, new_style = _old_db(tmp_path)
-    assert apply_migrations(conn) == ["002_runs_claims", "003_import_records"]
+    assert apply_migrations(conn) == ["002_runs_claims", "003_import_records", "004_jobs"]
     rows = {r["paper_id"]: r for r in conn.execute("SELECT * FROM runs")}
     assert len(rows) == 4
     assert (rows[1]["status"], rows[1]["prompt_hash"], rows[1]["model"], rows[1]["provider"]) == ("done", "v1", "m1", "prov")
@@ -271,7 +271,7 @@ def _messy(tmp_path, rows):
 ])
 def test_unusable_record_becomes_failed_run(tmp_path, raw, reason):
     conn = _messy(tmp_path, [(1, raw)])
-    assert apply_migrations(conn)[-1] == "003_import_records"
+    assert "003_import_records" in apply_migrations(conn)
     r = conn.execute("SELECT * FROM runs").fetchall()
     assert len(r) == 1 and r[0]["status"] == "failed" and r[0]["error"].startswith(reason)
     assert (r[0]["provider"], r[0]["model"], r[0]["prompt_hash"], r[0]["started_at"]) == ("prov", "mm", "v3", "2026-02-01")
@@ -304,7 +304,7 @@ def test_bad_claim_is_skipped_good_one_kept(tmp_path, bad):
 def test_bad_row_followed_by_good_row(tmp_path):
     good = json.dumps({"fields": {"f": GOOD}})
     conn = _messy(tmp_path, [(1, "{broken"), (2, good)])
-    assert apply_migrations(conn)[-1] == "003_import_records"
+    assert "003_import_records" in apply_migrations(conn)
     by_paper = {r["paper_id"]: r for r in conn.execute("SELECT * FROM runs")}
     assert by_paper[1]["status"] == "failed" and by_paper[2]["status"] == "done"
     assert runs.load_record(conn, by_paper[2]["id"]).fields["f"].value == "ok"
