@@ -25,7 +25,7 @@ parse = ["docling"]
 include = ["thesis_agent*"]
 
 [tool.setuptools.package-data]
-thesis_agent = ["static/*.html", "store/migrations/*.sql", "store/migrations/*.py"]
+thesis_agent = ["static/*.html", "static/css/*.css", "static/js/*.js", "static/js/components/*.js", "static/js/views/*.js", "store/migrations/*.sql", "store/migrations/*.py"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

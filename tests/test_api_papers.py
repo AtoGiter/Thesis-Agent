@@ -73,7 +73,7 @@ def test_list_hides_absolute_paths(tmp_path, folder):
 
 def test_index_page_served(tmp_path):
     r = _client(tmp_path).get("/")
-    assert r.status_code == 200 and "Scan folder" in r.text
+    assert r.status_code == 200 and "/static/js/main.js" in r.text
 
 
 def test_foreign_host_header_rejected(tmp_path):

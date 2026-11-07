@@ -1,4 +1,5 @@
 """FastAPI app: health, folder scan, paper list, confidentiality labels, and the papers page."""
+import mimetypes
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Callable, Iterator
@@ -6,6 +7,7 @@ from urllib.parse import urlparse
 
 from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from thesis_agent.config import Settings, get_settings
@@ -18,6 +20,8 @@ from thesis_agent.providers.base import LLMProvider
 
 STATIC = Path(__file__).parent.parent / "static"
 LOCAL_HOSTS = ["127.0.0.1", "localhost"]
+mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("text/css", ".css")
 
 
 def create_app(settings: Settings | None = None,
@@ -61,6 +65,7 @@ def create_app(settings: Settings | None = None,
     def index() -> str:
         return (STATIC / "index.html").read_text(encoding="utf-8")
 
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")
     app.include_router(paper_routes(get_conn))
     app.include_router(job_routes(get_conn))
     return app

@@ -1,0 +1,237 @@
+"""UI shell, tokens and modules: static checks plus browser tests (Playwright, headless)."""
+import json
+import re
+import socket
+import threading
+import time
+from pathlib import Path
+
+import httpx
+import pytest
+import uvicorn
+from playwright.sync_api import sync_playwright
+
+from tests.conftest import make_lang_pdf
+from tests.fakes import FakeProvider
+from thesis_agent.api import create_app
+from thesis_agent.config import Settings
+from thesis_agent.fields import load_fields
+from thesis_agent.stages.extract import extract_paper
+from thesis_agent.stages.ingest import scan_folder
+from thesis_agent.store.db import connect
+
+STATIC = Path(__file__).parent.parent / "thesis_agent" / "static"
+PAGE = "Method. We solve a linear program with the HiGHS solver over a rolling horizon of twenty-four hours."
+EVIL_QUOTE = "<img src=x onerror=alert(1)>"
+
+
+def _serve(settings):
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    server = uvicorn.Server(uvicorn.Config(create_app(settings), host="127.0.0.1", port=port, log_level="error"))
+    threading.Thread(target=server.run, daemon=True).start()
+    base = f"http://127.0.0.1:{port}"
+    for _ in range(50):
+        try:
+            httpx.get(base + "/health")
+            break
+        except httpx.HTTPError:
+            time.sleep(0.1)
+    return base, server
+
+
+@pytest.fixture
+def base_url(tmp_path):
+    base, server = _serve(Settings(db_path=tmp_path / "t.db", cache_dir=tmp_path / "c"))
+    yield base
+    server.should_exit = True
+
+
+@pytest.fixture
+def evil_url(tmp_path):
+    settings = Settings(db_path=tmp_path / "t.db", cache_dir=tmp_path / "c")
+    make_lang_pdf(tmp_path / "p" / "a.pdf", [PAGE])
+    conn = connect(settings.db_path)
+    scan_folder(tmp_path / "p", conn)
+    reply = json.dumps({"fields": {"solver": {"value": "<b>bold</b>", "evidence": [
+        {"quote": "solve a linear program with the HiGHS solver", "page": 1}]}}, "limitations": [], "sector": None})
+    extract_paper(conn, 1, FakeProvider([reply]), settings,
+                  fields=load_fields(settings.fields_path), template=settings.template_path.read_text())
+    # the stored quote is hostile text (it is displayed, never interpreted)
+    conn.execute("UPDATE evidence SET quote = ?", (EVIL_QUOTE,))
+    conn.commit()
+    conn.close()
+    base, server = _serve(settings)
+    yield base
+    server.should_exit = True
+
+
+@pytest.fixture
+def browser_page():
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        yield browser
+        browser.close()
+
+
+# ---- static checks ----
+
+def test_no_inline_script_or_style_in_shell():
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    assert "<style" not in html.lower()
+    assert not re.search(r"\son[a-z]+\s*=", html, re.I)
+    scripts = re.findall(r"<script\b[^>]*>", html, re.I)
+    assert len(scripts) == 1
+    assert 'type="module"' in scripts[0] and "src=" in scripts[0]
+    assert re.search(r"<script[^>]*></script>", html, re.I)
+
+
+def _blocks(css):
+    light = re.search(r":root\s*\{(.*?)\}", css, re.S).group(1)
+    media = re.search(r"@media \(prefers-color-scheme: dark\)\s*\{\s*:root:not\(\[data-theme=\"light\"\]\)\s*\{(.*?)\}\s*\}", css, re.S)
+    forced = re.search(r":root\[data-theme=\"dark\"\]\s*\{(.*?)\}", css, re.S)
+    return light, media, forced
+
+
+def _props(block):
+    return dict(re.findall(r"(--[\w-]+)\s*:\s*([^;]+);", block))
+
+
+def test_tokens_define_dark_mode():
+    css = (STATIC / "css" / "tokens.css").read_text(encoding="utf-8")
+    light, media, forced = _blocks(css)
+    assert media and forced
+    light_p, dark_p, forced_p = _props(light), _props(media.group(1)), _props(forced.group(1))
+    assert dark_p == forced_p
+    assert set(dark_p) <= set(light_p)
+    colour = {k for k, v in light_p.items() if re.search(r"#[0-9a-fA-F]{3,8}|rgba?\(", v)}
+    assert colour <= set(dark_p), colour - set(dark_p)
+    for k in ("--bg", "--surface", "--text", "--accent", "--radius", "--font", "--space-4"):
+        assert k in light_p
+
+
+def test_components_css_uses_no_hard_coded_colours():
+    css = (STATIC / "css" / "components.css").read_text(encoding="utf-8")
+    assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(", css)
+    assert "var(--" in css
+
+
+def test_no_innerhtml_in_static_js():
+    files = list((STATIC / "js").rglob("*.js"))
+    assert files
+    for f in files:
+        text = f.read_text(encoding="utf-8")
+        for bad in ("innerHTML", "insertAdjacentHTML", "outerHTML", "document.write"):
+            assert bad not in text, f"{bad} in {f.name}"
+
+
+def test_static_serves_js_and_css_with_right_types(base_url):
+    js = httpx.get(base_url + "/static/js/main.js")
+    css = httpx.get(base_url + "/static/css/tokens.css")
+    assert js.status_code == 200 and js.headers["content-type"].startswith("text/javascript")
+    assert css.status_code == 200 and css.headers["content-type"].startswith("text/css")
+    assert httpx.get(base_url + "/").text.count("/static/js/main.js") == 1
+
+
+@pytest.mark.parametrize("path", ["/static/../api/app.py", "/static/%2e%2e/api/app.py",
+                                  "/static/..%2fapi/app.py", "/static/js/../../api/app.py",
+                                  "/static/%2e%2e%2fapi%2fapp.py"])
+def test_static_path_traversal_refused(base_url, path):
+    r = httpx.get(base_url + path)
+    assert r.status_code in (400, 404)
+    assert "create_app" not in r.text
+
+
+# ---- browser tests ----
+
+def test_quote_with_html_renders_as_text(evil_url, browser_page):
+    pg = browser_page.new_page()
+    pg.goto(evil_url)
+    pg.click("text=View results")
+    pg.wait_for_selector("#detail.on")
+    solver = pg.locator(".field", has_text="solver").first
+    solver.locator("details.evidence summary").click()
+    assert "<b>bold</b>" in solver.locator(".fval").first.inner_text()
+    assert solver.locator("b").count() == 0
+    assert pg.locator("#detail img").count() == 0
+    assert EVIL_QUOTE in solver.locator("blockquote.quote").inner_text()
+    assert pg.locator("img").count() == 0
+
+
+def test_router_unknown_route_falls_back_to_papers(base_url, browser_page):
+    pg = browser_page.new_page()
+    pg.goto(base_url + "/#/nonsense")
+    pg.wait_for_selector("#selall")
+    assert pg.locator("#rows").count() == 1
+
+
+def test_fields_and_jobs_routes_show_placeholder(base_url, browser_page):
+    pg = browser_page.new_page()
+    pg.goto(base_url + "/#/fields")
+    pg.wait_for_selector("text=Coming soon")
+    pg.goto(base_url + "/#/jobs")
+    pg.wait_for_selector(".coming-soon h2:has-text('Jobs')")
+    pg.evaluate("location.hash = '#/papers'")
+    pg.wait_for_selector("#selall")
+
+
+def test_page_uses_only_api_v1_calls(evil_url, browser_page):
+    pg = browser_page.new_page()
+    urls = []
+    pg.on("request", lambda r: urls.append(r.url))
+    pg.goto(evil_url)
+    pg.wait_for_selector("#rows input[type=checkbox]")
+    pg.click("text=View results")
+    pg.wait_for_selector("#detail.on")
+    pg.locator("#rows input[type=checkbox]").first.check()
+    pg.click("#bulk-conf")
+    pg.wait_for_selector("#msg:has-text('Saved')")
+    api = [u for u in urls if "/api" in u or u.rstrip("/").endswith(("/papers", "/scan", "/pick-folder"))]
+    assert api
+    for u in urls:
+        path = u.split("//", 1)[1].split("/", 1)[1]
+        if path and not path.startswith(("static/", "#")) and not path.endswith("favicon.ico"):
+            assert path.startswith("api/v1/"), path
+
+
+def _bg(pg):
+    return pg.evaluate("getComputedStyle(document.body).backgroundColor")
+
+
+def test_dark_mode_applies(base_url, browser_page):
+    light = browser_page.new_page(color_scheme="light")
+    light.goto(base_url)
+    dark = browser_page.new_page(color_scheme="dark")
+    dark.goto(base_url)
+    assert _bg(light) != _bg(dark)
+
+
+def test_data_theme_attribute_forces_theme(base_url, browser_page):
+    pg = browser_page.new_page(color_scheme="dark")
+    pg.goto(base_url)
+    dark_bg = _bg(pg)
+    pg.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
+    assert _bg(pg) != dark_bg
+    light_bg = _bg(pg)
+    pg2 = browser_page.new_page(color_scheme="light")
+    pg2.goto(base_url)
+    pg2.evaluate("document.documentElement.setAttribute('data-theme', 'dark')")
+    assert _bg(pg2) == dark_bg and light_bg != dark_bg
+
+
+@pytest.mark.parametrize("button,expected", [("OK", True), ("Cancel", False)])
+def test_dialog_resolves_true_on_confirm_and_false_on_cancel(base_url, browser_page, button, expected):
+    pg = browser_page.new_page()
+    pg.goto(base_url)
+    pg.wait_for_selector("#selall")
+    pg.evaluate("""async () => {
+        const m = await import('/static/js/components/dialog.js');
+        window.__result = undefined;
+        m.openDialog({title: 'Sure?', body: 'Really?', confirmText: 'OK'}).then((r) => { window.__result = r; });
+    }""")
+    pg.wait_for_selector("dialog[open]")
+    pg.locator("dialog button", has_text=button).click()
+    pg.wait_for_function("window.__result !== undefined")
+    assert pg.evaluate("window.__result") is expected
+    assert pg.locator("dialog").count() == 0

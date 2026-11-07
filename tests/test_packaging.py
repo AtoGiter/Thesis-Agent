@@ -40,3 +40,16 @@ def test_packaging_covers_py_and_sql_migrations():
             rel = f.relative_to(ROOT / "thesis_agent").as_posix()
             assert any(fnmatch.fnmatch(rel, pat) for pat in patterns), f"{rel} not covered"
     assert not (mig / "__init__.py").exists()
+
+
+def test_static_assets_are_package_data():
+    cfg = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["setuptools"]
+    patterns = cfg["package-data"]["thesis_agent"]
+    for glob in ("static/*.html", "static/css/*.css", "static/js/*.js",
+                 "static/js/components/*.js", "static/js/views/*.js"):
+        assert glob in patterns
+    static = ROOT / "thesis_agent" / "static"
+    for f in static.rglob("*"):
+        if f.is_file():
+            rel = f.relative_to(ROOT / "thesis_agent").as_posix()
+            assert any(fnmatch.fnmatch(rel, pat) for pat in patterns), f"{rel} not covered"

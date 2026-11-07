@@ -1,0 +1,41 @@
+/* Design tokens: every colour, size, radius, font and spacing value lives here. */
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --text: #1b1f24; --muted: #5d6673; --line: #e2e6eb;
+  --accent: #1d5fd1; --accent-text: #ffffff;
+  --ok-bg: #e3f4e8; --ok-text: #14602b;
+  --warn-bg: #fdf0d5; --warn-text: #7a4d00;
+  --lock-bg: #fbe3e3; --lock-text: #8a1c1c;
+  --selected-mix: 9%;
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-size: 15px; --line-height: 1.5;
+  --fs-title: 22px; --fs-card: 24px; --fs-h2: 18px; --fs-small: 13px; --fs-tiny: 12px; --fs-quote: 14px;
+  --radius: 10px; --radius-sm: 8px; --radius-pill: 999px;
+  --space-1: 2px; --space-2: 4px; --space-3: 6px; --space-4: 8px; --space-5: 10px;
+  --space-6: 12px; --space-7: 14px; --space-8: 16px; --space-9: 20px; --space-10: 24px; --space-11: 28px; --space-12: 48px;
+  --content-width: 980px; --card-min: 130px; --input-min: 280px; --pick-width: 36px; --checkbox-size: 18px;
+  --focus-width: 2px; --focus-offset: 2px; --border-width: 1px; --quote-bar: 3px;
+  --shadow-dialog: 0 8px 28px rgba(0, 0, 0, .25);
+  --backdrop: rgba(0, 0, 0, .4);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #14171b; --surface: #1d2127; --text: #e8ebef; --muted: #98a2b0; --line: #2f353d;
+    --accent: #6aa0f5; --accent-text: #0d1a30;
+    --ok-bg: #173a24; --ok-text: #8fe0a8;
+    --warn-bg: #43330f; --warn-text: #f2cf84;
+    --lock-bg: #461b1b; --lock-text: #f4a3a3;
+    --selected-mix: 9%;
+    --shadow-dialog: 0 8px 28px rgba(0, 0, 0, .6);
+    --backdrop: rgba(0, 0, 0, .6);
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #14171b; --surface: #1d2127; --text: #e8ebef; --muted: #98a2b0; --line: #2f353d;
+  --accent: #6aa0f5; --accent-text: #0d1a30;
+  --ok-bg: #173a24; --ok-text: #8fe0a8;
+  --warn-bg: #43330f; --warn-text: #f2cf84;
+  --lock-bg: #461b1b; --lock-text: #f4a3a3;
+  --selected-mix: 9%;
+  --shadow-dialog: 0 8px 28px rgba(0, 0, 0, .6);
+  --backdrop: rgba(0, 0, 0, .6);
+}

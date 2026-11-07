@@ -32,3 +32,11 @@ core       thesis_agent/core       schema, quotes, guard, budget, policy
 
 - API contract: the API contract is the tests in `tests/test_api_contract.py`; add a field to a response model (`api/schemas.py`) and its test together.
 - Paper routes live in `api/routes_papers.py`: each handler is served on `/api/v1/...` and, hidden from the docs, on its old path (the page still uses the old ones).
+
+### Restyle: edit `static/css/tokens.css`
+
+Every colour, size, radius, font and spacing value is a CSS custom property there (light values on `:root`, dark values in the `prefers-color-scheme: dark` block and the `[data-theme="dark"]` block). `components.css` only references tokens; do not add colours to it.
+
+### Add a view: add a file in `static/js/views/` and register it in `main.js`
+
+Export a function `(params) => void` that renders into `#app` (build nodes with `el()` from `components/el.js`; never use innerHTML), then call `register("name", fn)` in `static/js/main.js`. It is reachable at `#/name`. The package-data glob already ships `static/js/views/*.js`.
