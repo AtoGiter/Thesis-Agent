@@ -30,7 +30,7 @@ def main(argv: list[str] | None = None, provider: LLMProvider | None = None) -> 
         if not model:
             print("Pass --model NAME (the model you downloaded; run 'ollama list' to see it).", file=sys.stderr)
             return 2
-        provider = OllamaProvider(settings.ollama_host, model)
+        provider = OllamaProvider(settings.ollama_host, model, num_ctx=settings.ollama_num_ctx)
 
     conn = connect(settings.db_path)
     budget = BudgetGuard(conn, settings.monthly_cap_eur)
@@ -47,6 +47,10 @@ def main(argv: list[str] | None = None, provider: LLMProvider | None = None) -> 
             res = extract_paper(conn, pid, provider, settings, budget=budget, force=args.force)
         except (ConfidentialPaperError, ProviderPolicyError, BudgetExceeded) as e:
             print(f"{pid}  {names[pid]}  refused: {e}")
+            failed += 1
+            continue
+        except Exception as e:  # one bad paper must not stop the whole run
+            print(f"{pid}  {names[pid]}  failed: {type(e).__name__}: {e}")
             failed += 1
             continue
         stats = res.record.stats if res.record else {}

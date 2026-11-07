@@ -66,3 +66,30 @@ def test_bad_claimed_page_is_ignored_not_crash():
 
 def test_normalize_text_basics():
     assert normalize_text("  Hello\n\tWORLD ﬁne ") == "hello world fine"
+
+
+def test_soft_hyphen_line_break_matches():
+    pages = ["Energy consump\u00ad\ntion is reduced by the controller in every scenario."]
+    assert verify_quote("Energy consumption is reduced by the controller", pages) == 1
+
+
+def test_zero_width_characters_ignored():
+    pages = ["The contro\u200bller minimizes the primary energy\ufeff consumption of the plant."]
+    assert verify_quote("The controller minimizes the primary energy consumption", pages) == 1
+
+
+def test_dropped_minus_sign_is_rejected():
+    pages = ["The heat storage set point is set to \u221215 \u00b0C during the night hours."]
+    assert verify_quote("heat storage set point is set to 15 \u00b0C during the night", pages) is None
+    assert verify_quote("heat storage set point is set to -15 \u00b0C during the night", pages) == 1
+
+
+def test_range_cannot_become_one_number():
+    pages = ["The heat pump has a thermal power between 10\u201320 kW in this study."]
+    assert verify_quote("heat pump has a thermal power between 1020 kW", pages) is None
+    assert verify_quote("heat pump has a thermal power between 10-20 kW", pages) == 1
+
+
+def test_negative_number_not_confused_with_positive():
+    pages = ["The correlation coefficient was found to be -0.3 overall in the sample."]
+    assert verify_quote("correlation coefficient was found to be 0.3 overall", pages) is None

@@ -110,8 +110,8 @@ def extract_paper(
 
     try:
         pages = parse_paper(conn, paper_id, settings.cache_dir).pages
-    except (ScannedPaperError, ValueError) as e:
-        return ExtractionStatus("failed", error=str(e))
+    except (ScannedPaperError, ValueError, OSError, RuntimeError) as e:
+        return ExtractionStatus("failed", error=f"PDF could not be read: {e}")
     chunks = make_chunks(pages, settings.chunk_chars)
     if not chunks:
         return ExtractionStatus("failed", error="The paper has no text to read.")

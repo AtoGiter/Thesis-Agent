@@ -26,7 +26,7 @@ def test_ollama_sends_expected_request():
     body = seen["body"]
     assert seen["path"] == "/api/chat"
     assert body["model"] == "llama-test" and body["stream"] is False and body["format"] == "json"
-    assert body["options"]["temperature"] == 0
+    assert body["options"]["temperature"] == 0 and body["options"]["num_ctx"] == 16384
     assert [(m["role"], m["content"]) for m in body["messages"]] == [("system", "SYS"), ("user", "USER")]
 
 
@@ -101,3 +101,69 @@ def test_remote_provider_without_budget_refused(conn):
 def test_remote_provider_allowed_for_unclassified_with_budget(conn):
     pid = _paper(conn, "unclassified")
     ensure_allowed(conn, FakeProvider(["{}"], remote=True), pid, _budget(conn, 10.0), estimated_eur=1.0)
+
+
+def test_ollama_custom_context_size():
+    seen = {}
+
+    def handler(request):
+        seen["opts"] = json.loads(request.content)["options"]
+        return httpx.Response(200, json={"message": {"content": "{}"}})
+
+    OllamaProvider("http://127.0.0.1:11434", "m", num_ctx=8192, transport=httpx.MockTransport(handler)).complete_json("s", "u")
+    assert seen["opts"]["num_ctx"] == 8192
+
+
+@pytest.mark.parametrize("exc", [httpx.RemoteProtocolError("x"), httpx.ReadError("x"), httpx.UnsupportedProtocol("x")])
+def test_ollama_other_transport_errors_become_unavailable(exc):
+    def handler(request):
+        raise exc
+
+    with pytest.raises(ProviderUnavailable):
+        _ollama(handler).complete_json("s", "u")
+
+
+def test_ollama_host_without_scheme_is_unavailable_not_crash():
+    with pytest.raises(ProviderUnavailable):
+        OllamaProvider("localhost:11434", "m").complete_json("s", "u")
+
+
+def test_ollama_non_json_200_is_unavailable():
+    with pytest.raises(ProviderUnavailable, match="Unexpected reply"):
+        _ollama(lambda r: httpx.Response(200, text="<html>nope</html>")).complete_json("s", "u")
+
+
+def test_ollama_error_body_with_200_is_unavailable():
+    with pytest.raises(ProviderUnavailable, match="boom"):
+        _ollama(lambda r: httpx.Response(200, json={"error": "boom"})).complete_json("s", "u")
+
+
+def test_ollama_500_includes_server_message():
+    with pytest.raises(ProviderUnavailable, match="more system memory"):
+        _ollama(lambda r: httpx.Response(500, json={"error": "model requires more system memory"})).complete_json("s", "u")
+
+
+@pytest.mark.parametrize("host,model,remote", [
+    ("http://127.0.0.1:11434", "llama-test", False),
+    ("http://localhost:11434", "llama-test", False),
+    ("http://[::1]:11434", "llama-test", False),
+    ("http://192.168.1.5:11434", "llama-test", True),
+    ("https://ollama.com", "llama-test", True),
+    ("http://127.0.0.1:11434", "gpt-oss:120b-cloud", True),
+    ("http://127.0.0.1:11434", "Some-CLOUD-model", True),
+])
+def test_ollama_remote_detection(host, model, remote):
+    assert OllamaProvider(host, model).remote is remote
+
+
+def test_cloud_ollama_model_blocked_for_unreviewed_paper(conn):
+    pid = _paper(conn, "unreviewed")
+    cloud = OllamaProvider("http://127.0.0.1:11434", "gpt-oss:120b-cloud")
+    with pytest.raises(ConfidentialPaperError):
+        ensure_allowed(conn, cloud, pid, _budget(conn, 10.0))
+
+
+def test_remote_provider_blocked_when_cap_is_zero_even_with_zero_estimate(conn):
+    pid = _paper(conn, "unclassified")
+    with pytest.raises(BudgetExceeded, match="free mode"):
+        ensure_allowed(conn, FakeProvider(["{}"], remote=True), pid, _budget(conn, 0.0))

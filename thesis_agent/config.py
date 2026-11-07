@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     llm_provider: str = "ollama"
     llm_model: str | None = None
     ollama_host: str = "http://127.0.0.1:11434"
+    ollama_num_ctx: int = 16384
     max_pages: int = 80
     chunk_chars: int = 12000
 

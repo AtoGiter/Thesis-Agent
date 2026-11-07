@@ -212,3 +212,21 @@ def test_local_provider_processes_unreviewed_paper(tmp_path, conn):
 def test_unknown_paper_id_raises_keyerror(tmp_path, conn):
     with pytest.raises(KeyError):
         extract_paper(conn, 999, FakeProvider([_reply()]), Settings(cache_dir=tmp_path))
+
+
+def test_remote_provider_with_cap_zero_refused_at_extract_level(tmp_path, conn):
+    from thesis_agent.budget import BudgetExceeded
+    pid, st = _setup(tmp_path, conn)
+    set_confidentiality(conn, pid, "unclassified")
+    fake = FakeProvider([_reply()], remote=True)
+    with pytest.raises(BudgetExceeded):
+        extract_paper(conn, pid, fake, st, budget=BudgetGuard(conn, 0.0, now=lambda: datetime(2026, 11, 8)))
+    assert fake.calls == []
+
+
+def test_moved_pdf_returns_failed_not_crash(tmp_path, conn):
+    pid, st = _setup(tmp_path, conn)
+    (tmp_path / "p" / "a.pdf").rename(tmp_path / "p" / "moved.pdf")
+    fake = FakeProvider([_reply()])
+    res = extract_paper(conn, pid, fake, st)
+    assert res.status == "failed" and "could not be read" in res.error and fake.calls == []

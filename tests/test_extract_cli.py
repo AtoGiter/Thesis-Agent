@@ -62,3 +62,21 @@ def test_exit_code_1_when_provider_unavailable(env, capsys):
 
     rc = main(["--paper", str(env["a.pdf"])], provider=Down([GOOD]))
     assert rc == 1 and "Ollama is not running" in capsys.readouterr().out
+
+
+def test_one_crashing_paper_does_not_stop_the_run(env, tmp_path, capsys):
+    make_lang_pdf(tmp_path / "p" / "b.pdf", [PAGE + " second paper"])
+    conn = connect(tmp_path / "t.db")
+    scan_folder(tmp_path / "p", conn)
+    conn.close()
+
+    class Flaky(FakeProvider):
+        def complete_json(self, system, user):
+            if not self.calls:
+                self.calls.append(1)
+                raise RuntimeError("kaboom")
+            return super().complete_json(system, user)
+
+    rc = main(["--all"], provider=Flaky([GOOD]))
+    out = capsys.readouterr().out
+    assert rc == 1 and "kaboom" in out and "done" in out
