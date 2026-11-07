@@ -1,0 +1,129 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Callable
+
+from .confirm import parse_confirmation, shorten
+from .engines import SpeechToText, TextToSpeech
+
+
+@dataclass(frozen=True)
+class PendingAction:
+    description: str
+    payload: dict
+
+
+@dataclass(frozen=True)
+class AgentReply:
+    text: str
+    pending_action: PendingAction | None = None
+
+
+AgentFn = Callable[[str, str], AgentReply]
+ExecuteFn = Callable[[PendingAction], str]
+
+
+@dataclass(frozen=True)
+class VoiceTurn:
+    user_text: str
+    language: str
+    display_text: str
+    spoken_text: str
+    audio: bytes
+    state_after: str
+
+
+_MESSAGES = {
+    "en": {
+        "ask": "Shall I do that? {description}",
+        "cancelled": "Okay, cancelled.",
+        "repeat": "Please say yes or no.",
+        "empty": "I did not catch that.",
+        "failed": "Sorry, something went wrong. The action was not completed.",
+    },
+    "de": {
+        "ask": "Soll ich das tun? {description}",
+        "cancelled": "Okay, abgebrochen.",
+        "repeat": "Bitte sagen Sie ja oder nein.",
+        "empty": "Das habe ich nicht verstanden.",
+        "failed": "Entschuldigung, es ist etwas schiefgelaufen. Die Aktion wurde nicht ausgeführt.",
+    },
+}
+
+
+class VoiceSession:
+    def __init__(self, stt: SpeechToText, tts: TextToSpeech, agent: AgentFn,
+                 execute: ExecuteFn, *, max_spoken_chars: int = 280):
+        self._stt = stt
+        self._tts = tts
+        self._agent = agent
+        self._execute = execute
+        self._max_spoken_chars = max_spoken_chars
+        self.state = "idle"
+        self.pending: PendingAction | None = None
+        self.last_interrupted = False
+        self._unclear_count = 0
+
+    def press(self) -> None:
+        if self.state == "idle":
+            self.state = "listening"
+        elif self.state == "speaking":
+            self.interrupt()
+
+    def release(self, audio: bytes, sample_rate: int = 16000) -> VoiceTurn:
+        if self.state != "listening":
+            raise RuntimeError("release() called while not listening")
+        self.state = "thinking"
+        transcript = self._stt.transcribe(audio, sample_rate)
+        language = transcript.language if transcript.language in _MESSAGES else "en"
+        user_text = transcript.text.strip()
+        if not user_text:
+            display = _MESSAGES[language]["empty"]
+        elif self.pending is not None:
+            display = self._handle_confirmation(user_text, language)
+        else:
+            display = self._handle_agent(user_text, language)
+        spoken = shorten(display, self._max_spoken_chars)
+        return self._speak(user_text, language, display, spoken)
+
+    def finish_speaking(self) -> None:
+        if self.state == "speaking":
+            self.state = "idle"
+
+    def interrupt(self) -> None:
+        if self.state == "speaking":
+            self.state = "idle"
+            self.last_interrupted = True
+
+    def _speak(self, user_text: str, language: str, display: str, spoken: str) -> VoiceTurn:
+        audio = self._tts.speak(spoken, language)
+        self.state = "speaking"
+        self.last_interrupted = False
+        return VoiceTurn(user_text, language, display, spoken, audio, self.state)
+
+    def _handle_agent(self, user_text: str, language: str) -> str:
+        reply = self._agent(user_text, language)
+        if reply.pending_action is None:
+            return reply.text
+        self.pending = reply.pending_action
+        self._unclear_count = 0
+        question = _MESSAGES[language]["ask"].format(description=reply.pending_action.description)
+        return f"{reply.text} {question}"
+
+    def _handle_confirmation(self, user_text: str, language: str) -> str:
+        messages = _MESSAGES[language]
+        answer = parse_confirmation(user_text)
+        action = self.pending
+        if answer == "unclear":
+            self._unclear_count += 1
+            if self._unclear_count == 1:
+                return messages["repeat"]
+            self.pending = None
+            return messages["cancelled"]
+        self.pending = None
+        if answer == "no":
+            return messages["cancelled"]
+        try:
+            return self._execute(action)
+        except Exception:
+            return messages["failed"]
