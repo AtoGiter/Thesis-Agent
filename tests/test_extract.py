@@ -15,6 +15,7 @@ from thesis_agent.core.guard import ConfidentialPaperError, set_confidentiality
 from thesis_agent.stages.ingest import scan_folder
 from thesis_agent.providers.base import ProviderUnavailable
 from thesis_agent.stages.prompts import prompt_hash
+from thesis_agent.store.runs import current_run, list_runs
 
 ROOT = Path(__file__).resolve().parent.parent
 FIELDS = load_fields(ROOT / "config" / "fields.yaml")
@@ -47,7 +48,7 @@ def _setup(tmp_path, conn, pages=(PAGE1, PAGE2, PAGE3), **settings_kw):
 
 
 def _rows(conn):
-    return conn.execute("SELECT * FROM extractions").fetchall()
+    return conn.execute("SELECT * FROM runs ORDER BY id").fetchall()
 
 
 def test_verified_claim_is_stored_with_page(tmp_path, conn):
@@ -135,12 +136,98 @@ def test_prompt_injection_text_cannot_create_unverified_claim(tmp_path, conn):
     assert "untrusted" in fake.calls[0][0].lower()
 
 
-def test_rerun_replaces_row_no_duplicate(tmp_path, conn):
+def test_rerun_creates_new_run_and_keeps_old(tmp_path, conn):
     pid, st = _setup(tmp_path, conn)
     fake = FakeProvider([_reply()])
     extract_paper(conn, pid, fake, st)
     extract_paper(conn, pid, fake, st, force=True)
-    assert len(_rows(conn)) == 1
+    rows = _rows(conn)
+    assert len(rows) == 2 and current_run(conn, pid)["id"] == rows[1]["id"]
+
+
+def test_force_creates_new_run(tmp_path, conn):
+    pid, st = _setup(tmp_path, conn)
+    fake = FakeProvider([_reply()])
+    extract_paper(conn, pid, fake, st)
+    assert extract_paper(conn, pid, fake, st, force=True).status == "done"
+    assert len(_rows(conn)) == 2
+
+
+def test_unchanged_paper_skipped_without_new_run(tmp_path, conn):
+    pid, st = _setup(tmp_path, conn)
+    fake = FakeProvider([_reply()])
+    extract_paper(conn, pid, fake, st)
+    res = extract_paper(conn, pid, fake, st)
+    assert res.status == "skipped_unchanged" and len(_rows(conn)) == 1
+
+
+def test_changed_model_creates_new_run(tmp_path, conn):
+    pid, st = _setup(tmp_path, conn)
+    extract_paper(conn, pid, FakeProvider([_reply()], model="m1"), st)
+    extract_paper(conn, pid, FakeProvider([_reply()], model="m2"), st)
+    assert [r["model"] for r in _rows(conn)] == ["m1", "m2"]
+
+
+def test_failed_extraction_leaves_previous_current_run_untouched(tmp_path, conn):
+    pid, st = _setup(tmp_path, conn)
+    ok = extract_paper(conn, pid, FakeProvider([_reply({"objective": _c("min energy", "minimizes the primary energy consumption of the brick plant", 1)})]), st)
+    first = current_run(conn, pid)["id"]
+
+    class Down(FakeProvider):
+        def complete_json(self, system, user):
+            raise ProviderUnavailable("Ollama is not running.")
+
+    res = extract_paper(conn, pid, Down([_reply()]), st, force=True)
+    assert res.status == "failed"
+    rows = _rows(conn)
+    assert [r["status"] for r in rows] == ["done", "failed"] and rows[1]["error"] == "Ollama is not running."
+    assert current_run(conn, pid)["id"] == first and load_extraction(conn, pid) == ok.record
+
+
+def test_unexpected_exception_ends_run_as_failed_and_propagates(tmp_path, conn):
+    pid, st = _setup(tmp_path, conn)
+
+    class Boom(FakeProvider):
+        def complete_json(self, system, user):
+            raise RuntimeError("boom")
+
+    with pytest.raises(RuntimeError):
+        extract_paper(conn, pid, Boom([_reply()]), st)
+    rows = _rows(conn)
+    assert len(rows) == 1 and rows[0]["status"] == "failed" and "boom" in rows[0]["error"]
+
+
+def test_refused_remote_paper_creates_no_run(tmp_path, conn):
+    pid, st = _setup(tmp_path, conn)
+    set_confidentiality(conn, pid, "confidential")
+    with pytest.raises(ConfidentialPaperError):
+        extract_paper(conn, pid, FakeProvider([_reply()], remote=True), st,
+                      budget=BudgetGuard(conn, 10.0, now=lambda: datetime(2026, 11, 8)))
+    assert _rows(conn) == []
+
+
+def test_unreadable_paper_creates_no_run(tmp_path, conn):
+    (tmp_path / "p").mkdir()
+    (tmp_path / "p" / "bad.pdf").write_bytes(b"junk")
+    scan_folder(tmp_path / "p", conn)
+    pid = conn.execute("SELECT id FROM papers").fetchone()[0]
+    extract_paper(conn, pid, FakeProvider([_reply()]), Settings(cache_dir=tmp_path / "c"))
+    assert _rows(conn) == []
+
+
+def test_skipped_long_and_scanned_create_runs_with_error_and_no_claims_and_are_not_current(tmp_path, conn):
+    pid, st = _setup(tmp_path, conn, max_pages=2)
+    extract_paper(conn, pid, FakeProvider([_reply()]), st)
+    make_scanned_pdf(tmp_path / "p" / "s.pdf")
+    scan_folder(tmp_path / "p", conn)
+    sid = conn.execute("SELECT id FROM papers WHERE filename LIKE 's.%'").fetchone()[0]
+    extract_paper(conn, sid, FakeProvider([_reply()]), st)
+    rows = _rows(conn)
+    assert [(r["paper_id"], r["status"]) for r in rows] == [(pid, "skipped_long"), (sid, "skipped_scanned")]
+    assert all(r["error"] and r["finished_at"] for r in rows)
+    assert conn.execute("SELECT COUNT(*) FROM claims").fetchone()[0] == 0
+    assert current_run(conn, pid) is None and current_run(conn, sid) is None
+    assert load_extraction(conn, pid) is None
 
 
 def test_unchanged_paper_skipped_without_force(tmp_path, conn):
@@ -186,7 +273,7 @@ def test_unreadable_paper_not_extracted(tmp_path, conn):
     assert res.status == "failed" and "unreadable" in res.error and fake.calls == []
 
 
-def test_provider_unavailable_stores_nothing(tmp_path, conn):
+def test_provider_unavailable_records_failed_run_and_no_done_run(tmp_path, conn):
     pid, st = _setup(tmp_path, conn)
 
     class Down(FakeProvider):
@@ -195,7 +282,9 @@ def test_provider_unavailable_stores_nothing(tmp_path, conn):
 
     res = extract_paper(conn, pid, Down([_reply()]), st)
     assert res.status == "failed" and "Ollama is not running" in res.error
-    assert _rows(conn) == [] and res.record is None
+    rows = _rows(conn)
+    assert [r["status"] for r in rows] == ["failed"] and "Ollama is not running" in rows[0]["error"]
+    assert current_run(conn, pid) is None and load_extraction(conn, pid) is None and res.record is None
 
 
 def test_remote_provider_refused_for_confidential_paper_before_any_call(tmp_path, conn):
@@ -211,9 +300,9 @@ def test_record_includes_provider_model_prompt_version(tmp_path, conn):
     pid, st = _setup(tmp_path, conn)
     extract_paper(conn, pid, FakeProvider([_reply()], model="qwen-test"), st)
     row = _rows(conn)[0]
-    assert (row["provider"], row["model"], row["prompt_version"], row["status"]) == (
+    assert (row["provider"], row["model"], row["prompt_hash"], row["status"]) == (
         "fake", "qwen-test", prompt_hash(TEMPLATE, FIELDS), "done")
-    assert row["created_at"]
+    assert row["started_at"] and row["finished_at"]
 
 
 def test_local_provider_processes_unreviewed_paper(tmp_path, conn):

@@ -3,7 +3,6 @@ import json
 import sqlite3
 from collections import Counter
 from dataclasses import dataclass
-from datetime import datetime
 
 from pydantic import ValidationError
 
@@ -17,6 +16,7 @@ from thesis_agent.fields import FieldSpec
 from thesis_agent.stages.prompts import build_system_prompt, build_user_prompt, prompt_hash
 from thesis_agent.core.quotes import normalize_text, verify_quote
 from thesis_agent.core.schema import SECTORS, Claim, Evidence, ExtractionRecord
+from thesis_agent.store.runs import create_run, current_run, finish_run, load_record
 
 RETRY_HINT = "\n\nYour last answer was not valid JSON. Return only JSON."
 
@@ -29,21 +29,14 @@ class ExtractionStatus:
 
 
 def load_extraction(conn: sqlite3.Connection, paper_id: int) -> ExtractionRecord | None:
-    row = conn.execute(
-        "SELECT record_json FROM extractions WHERE paper_id = ? AND status = 'done'", (paper_id,)
-    ).fetchone()
-    return ExtractionRecord.model_validate_json(row["record_json"]) if row and row["record_json"] else None
+    run = current_run(conn, paper_id)
+    return load_record(conn, run["id"]) if run else None
 
 
-def _store(conn, paper_id, status, provider, version, record=None, error=None) -> None:
-    conn.execute(
-        "INSERT OR REPLACE INTO extractions "
-        "(paper_id, status, provider, model, prompt_version, created_at, record_json, error) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        (paper_id, status, provider.name, provider.model, version,
-         datetime.now().isoformat(), record.model_dump_json() if record else None, error),
-    )
-    conn.commit()
+def _skipped(conn, paper_id, provider, version, status, message) -> ExtractionStatus:
+    run_id = create_run(conn, paper_id, provider.name, provider.model, version)
+    finish_run(conn, run_id, status, None, message)
+    return ExtractionStatus(status)
 
 
 def _ask(provider: LLMProvider, system: str, user: str) -> dict | None:
@@ -174,19 +167,14 @@ def extract_paper(
     if not row["readable"]:
         return ExtractionStatus("failed", error=f"Paper {paper_id} is unreadable (corrupt or password-protected).")
     if row["is_scanned"]:
-        _store(conn, paper_id, "skipped_scanned", provider, version, error="Scanned paper: OCR is not set up yet.")
-        return ExtractionStatus("skipped_scanned")
+        return _skipped(conn, paper_id, provider, version, "skipped_scanned", "Scanned paper: OCR is not set up yet.")
     if (row["pages"] or 0) > settings.max_pages:
-        _store(conn, paper_id, "skipped_long", provider, version,
-               error=f"{row['pages']} pages is over the {settings.max_pages}-page limit.")
-        return ExtractionStatus("skipped_long")
+        return _skipped(conn, paper_id, provider, version, "skipped_long",
+                        f"{row['pages']} pages is over the {settings.max_pages}-page limit.")
 
     if not force:
-        prev = conn.execute(
-            "SELECT 1 FROM extractions WHERE paper_id = ? AND status = 'done' AND prompt_version = ? AND model = ?",
-            (paper_id, version, provider.model),
-        ).fetchone()
-        if prev:
+        prev = current_run(conn, paper_id)
+        if prev and prev["prompt_hash"] == version and prev["model"] == provider.model:
             return ExtractionStatus("skipped_unchanged", load_extraction(conn, paper_id))
 
     try:
@@ -197,36 +185,45 @@ def extract_paper(
     if not chunks:
         return ExtractionStatus("failed", error="The paper has no text to read.")
 
+    run_id = create_run(conn, paper_id, provider.name, provider.model, version)
+    try:
+        return _run_chunks(conn, run_id, provider, system, names, pages, chunks)
+    except ProviderUnavailable as e:
+        finish_run(conn, run_id, "failed", None, str(e))
+        return ExtractionStatus("failed", error=str(e))
+    except BaseException as e:  # never leave a run 'running'
+        finish_run(conn, run_id, "failed", None, f"{type(e).__name__}: {e}")
+        raise
+
+
+def _run_chunks(conn, run_id, provider, system, names, pages, chunks) -> ExtractionStatus:
     stats: Counter = Counter()
     stats["chunks"] = len(chunks)
     candidates: dict[str, list[Claim]] = {name: [] for name in names}
     limitations: list[Claim] = []
     seen_limits: set[str] = set()
     sectors: Counter = Counter()
-    try:
-        for chunk in chunks:
-            data = _ask(provider, system, build_user_prompt(chunk))
-            if data is None:
-                stats["chunk_errors"] += 1
+    for chunk in chunks:
+        data = _ask(provider, system, build_user_prompt(chunk))
+        if data is None:
+            stats["chunk_errors"] += 1
+            continue
+        raw_fields = data.get("fields") if isinstance(data.get("fields"), dict) else {}
+        for name in names:
+            if raw_fields.get(name) is None:
                 continue
-            raw_fields = data.get("fields") if isinstance(data.get("fields"), dict) else {}
-            for name in names:
-                if raw_fields.get(name) is None:
-                    continue
-                claim = _check_field(raw_fields[name], pages, stats)
-                if claim is not None:
-                    candidates[name].append(claim)
-            raw_lims = data.get("limitations") if isinstance(data.get("limitations"), list) else []
-            for raw in raw_lims:
-                claim = _check(raw, pages, stats)
-                key = normalize_text(claim.quote) if claim else None
-                if claim is not None and key not in seen_limits:
-                    seen_limits.add(key)
-                    limitations.append(claim)
-            if data.get("sector") in SECTORS:
-                sectors[data["sector"]] += 1
-    except ProviderUnavailable as e:
-        return ExtractionStatus("failed", error=str(e))
+            claim = _check_field(raw_fields[name], pages, stats)
+            if claim is not None:
+                candidates[name].append(claim)
+        raw_lims = data.get("limitations") if isinstance(data.get("limitations"), list) else []
+        for raw in raw_lims:
+            claim = _check(raw, pages, stats)
+            key = normalize_text(claim.quote) if claim else None
+            if claim is not None and key not in seen_limits:
+                seen_limits.add(key)
+                limitations.append(claim)
+        if data.get("sector") in SECTORS:
+            sectors[data["sector"]] += 1
 
     fields = _assign_without_reuse({n: _merge_field(c) for n, c in candidates.items()}, names, stats)
     stats.setdefault("shared", 0)
@@ -239,5 +236,5 @@ def extract_paper(
         sector=sectors.most_common(1)[0][0] if sectors else None,
         stats=dict(stats),
     )
-    _store(conn, paper_id, "done", provider, version, record)
+    finish_run(conn, run_id, "done", record, None)
     return ExtractionStatus("done", record)

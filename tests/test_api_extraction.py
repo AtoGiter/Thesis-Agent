@@ -51,3 +51,30 @@ def test_extraction_endpoint_404_when_not_extracted_or_unknown(tmp_path):
 def test_paper_list_flags_extracted_papers(tmp_path):
     c = _client_with_extraction(tmp_path)
     assert c.get("/papers").json()[0]["extracted"] is True
+
+
+def test_api_response_keeps_old_keys_and_adds_run_id_prompt_hash_out_of_date(tmp_path):
+    c = _client_with_extraction(tmp_path)
+    body = c.get("/papers/1/extraction").json()
+    assert {"paper", "meta", "fields", "sector", "limitations", "stats"} <= set(body)
+    assert set(body["meta"]) == {"status", "model", "prompt_version", "created_at", "error"}
+    assert body["meta"]["status"] == "done" and body["meta"]["created_at"]
+    assert isinstance(body["run_id"], int) and body["out_of_date"] is False
+    assert body["prompt_hash"] == body["meta"]["prompt_version"]
+
+
+def test_extraction_endpoint_marks_out_of_date_after_prompt_change(tmp_path):
+    c = _client_with_extraction(tmp_path)
+    c.app.state.template = c.app.state.template + "\nA new rule."
+    body = c.get("/papers/1/extraction").json()
+    assert body["out_of_date"] is True
+
+
+def test_papers_list_extracted_flag_follows_done_runs(tmp_path):
+    c = _client_with_extraction(tmp_path)
+    conn = connect(tmp_path / "t.db")
+    conn.execute("UPDATE runs SET status = 'failed'")
+    conn.commit()
+    conn.close()
+    assert c.get("/papers").json()[0]["extracted"] is False
+    assert c.get("/papers/1/extraction").status_code == 404

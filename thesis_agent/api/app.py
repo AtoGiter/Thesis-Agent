@@ -15,7 +15,8 @@ from pydantic import Field
 
 from thesis_agent.folder_picker import pick_folder
 from thesis_agent.core.guard import Confidentiality, set_confidentiality, set_confidentiality_many
-from thesis_agent.stages.extract import load_extraction
+from thesis_agent.stages.prompts import prompt_hash
+from thesis_agent.store.runs import current_run, load_record
 from thesis_agent.stages.ingest import scan_folder
 from thesis_agent.fields import ConfigError, load_fields
 
@@ -102,7 +103,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/papers")
     def papers(conn=Depends(get_conn)) -> list[dict]:
         rows = conn.execute(
-            f"SELECT {PAPER_FIELDS}, (SELECT 1 FROM extractions e WHERE e.paper_id = papers.id AND e.status = 'done') "
+            f"SELECT {PAPER_FIELDS}, (SELECT 1 FROM runs r WHERE r.paper_id = papers.id AND r.status = 'done' LIMIT 1) "
             "AS extracted FROM papers ORDER BY filename"
         ).fetchall()
         return [_paper(r) for r in rows]
@@ -112,12 +113,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         paper = conn.execute("SELECT id, filename FROM papers WHERE id = ?", (paper_id,)).fetchone()
         if paper is None:
             raise HTTPException(404, f"Paper {paper_id} not found")
-        meta = conn.execute(
-            "SELECT status, model, prompt_version, created_at, error FROM extractions WHERE paper_id = ?", (paper_id,)
-        ).fetchone()
-        record = load_extraction(conn, paper_id)
-        if meta is None or record is None:
+        run = current_run(conn, paper_id)
+        if run is None:
             raise HTTPException(404, "This paper has not been extracted yet. Run the extraction first.")
+        record = load_record(conn, run["id"])
         fields = []
         for spec in app.state.fields:
             claim = record.fields.get(spec.name)
@@ -127,7 +126,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "evidence": [e.model_dump() for e in claim.evidence] if claim else [],
             })
         return {
-            "paper": dict(paper), "meta": dict(meta), "fields": fields, "sector": record.sector,
+            "paper": dict(paper),
+            "meta": {"status": run["status"], "model": run["model"], "prompt_version": run["prompt_hash"],
+                     "created_at": run["finished_at"], "error": run["error"]},
+            "run_id": run["id"], "prompt_hash": run["prompt_hash"],
+            "out_of_date": run["prompt_hash"] != prompt_hash(app.state.template, app.state.fields),
+            "fields": fields, "sector": record.sector,
             "limitations": [c.model_dump() for c in record.limitations], "stats": record.stats,
         }
 
