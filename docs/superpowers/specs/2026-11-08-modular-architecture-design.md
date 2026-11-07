@@ -119,6 +119,14 @@ to HTTP; the API never talks to a model.
 - `pytest` stays the single check command; a `make check` (or `scripts/check`) runs tests plus config validation.
 - Decision log (`docs/decisions/`) for choices like "no build step", so they are not re-argued.
 
+### 5.8 Export to Word
+- One click on the Papers page ("Export to Word") builds a `.docx` with the result fields of every selected paper (or every
+  extracted paper when none is selected): per paper a section with each field's answer, and optionally the quotes with page
+  numbers. Your edited answers appear instead of the model's, marked "(edited by you)"; own notes are marked "(my own note)".
+- Papers with no finished run are left out and reported; papers read with an older prompt are noted as such.
+- The file is built locally and downloaded by the browser; nothing is sent anywhere. Library: `python-docx` (my call).
+- The layout lives in one file (`stages/export_docx.py`), with a recipe for changing it.
+
 ## 6. Constraints that do not change
 Verbatim, code-verified quote with page for every model claim; default-deny for confidential papers; free mode with
 cap 0 and a 10 EUR ceiling; English and German; Apple Calendar for the planner; UI work shown in a headed Playwright
@@ -131,7 +139,9 @@ window; no `git push` unless the owner says so.
 4. **UI modules and tokens**: split the page, add Results and Jobs views.
 5. **Review and edit**: reviews table, edit/approve in the Results view.
 6. **Fields editor page** and out-of-date indicators.
-7. **Provider registry** and `pipeline.yaml`; `ARCHITECTURE.md` recipes finished alongside each step.
+7. **Provider registry** and `pipeline.yaml`.
+8. **Word export** of the result fields.
+9. `ARCHITECTURE.md` recipes finished alongside each step and verified at the end.
 
 ## 8. My calls (the owner has not decided these)
 - No JS build step or framework; plain ES modules. (Beginner-friendly; revisit only if the UI outgrows it.)

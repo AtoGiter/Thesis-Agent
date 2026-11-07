@@ -33,6 +33,7 @@
 5. A quote or value containing `<script>` or HTML: shown as plain text (Tasks 10, 11).
 6. A re-extraction after the owner edited a claim: the old run and its edits stay viewable; the new run starts without edits (Task 12).
 7. Fields edited in the UI while a job is running: the running job uses the fields it started with (Task 13).
+8. Word export with a control character in a quote, a paper with no finished run, or nothing selected: no crash, skipped papers reported, empty selection refused (Task 15).
 
 ---
 
@@ -49,6 +50,7 @@ thesis_agent/api/         app.py routes_papers.py routes_jobs.py routes_fields.p
 thesis_agent/config.py    Settings (+ pipeline.yaml overrides)   thesis_agent/fields.py  fields.yaml loader
 thesis_agent/static/      index.html css/tokens.css css/components.css js/{api,store,router}.js js/components/*.js js/views/*.js
 ARCHITECTURE.md  docs/decisions/  scripts/check
+thesis_agent/stages/export_docx.py  thesis_agent/api/routes_export.py
 ```
 
 ---
@@ -245,11 +247,26 @@ ARCHITECTURE.md  docs/decisions/  scripts/check
 - [ ] **Step 4:** `scripts/check` passes.
 - [ ] **Step 5:** Recipe "Add a provider: one file in `providers/` plus one `register` line". README for `pipeline.yaml`. Commit `feat: provider registry and pipeline config`.
 
-### Task 15: Finish ARCHITECTURE.md and verify the recipes
+### Task 15: Export results to a Word document
+
+**Files:** Create `thesis_agent/stages/export_docx.py`, `thesis_agent/api/routes_export.py`, `tests/test_export_docx.py`, `tests/test_ui_export.py`; modify `static/js/views/papers.js`, `pyproject.toml` (add `python-docx`).
+
+**Interfaces:**
+- Consumes: `current_run`, `load_record` (Task 5), `effective_value` and review state (Task 12), `FieldSpec` / `load_fields` (Task 2).
+- Produces: `build_docx(conn: sqlite3.Connection, paper_ids: list[int], fields: list[FieldSpec], *, include_evidence: bool = True) -> tuple[bytes, list[int]]` (the `.docx` bytes and the ids that were skipped because they have no finished run); `POST /api/v1/exports/docx` body `{paper_ids: list[int] | null, include_evidence: bool, field_names: list[str] | null}` (`null` = every extracted paper / every enabled field) returns the file with `Content-Disposition: attachment; filename="thesis-results-YYYY-MM-DD.docx"` and an `X-Skipped-Papers` header listing skipped ids.
+- Document layout: title and date; one section per paper (heading = file name; one line: model, prompt hash, run date, "N answers verified"); per field a bold label, the effective answer (edited answers marked "(edited by you)", own notes marked "(my own note)"), and, when `include_evidence`, each passage as an indented quote with "p. N"; then limitations with their label; then the sector. Papers whose run is out of date carry a visible "(older prompt)" note.
+
+- [ ] **Step 1:** Tests (read the output back with `python-docx`): `test_one_section_per_paper_with_field_labels_in_order`; `test_evidence_quotes_and_pages_present_when_included_and_absent_when_not`; `test_edited_answer_shows_edited_value_and_is_marked`; `test_own_note_is_labelled`; `test_papers_without_a_finished_run_are_skipped_and_reported`; `test_german_umlauts_and_ligatures_survive`; `test_control_characters_in_a_quote_do_not_crash_the_export` (a NUL or `\x0b` in a quote is removed); `test_field_subset_and_order_follow_the_arguments`; `test_empty_selection_returns_400`; `test_out_of_date_paper_is_noted`; browser `test_export_button_downloads_a_docx_for_selected_papers`.
+- [ ] **Step 2:** Run; expect failures.
+- [ ] **Step 3:** Implement `build_docx` (strip characters XML cannot hold before writing), the route, and an **Export to Word** button in the Papers view (selected papers, or all extracted when none are ticked) with a small options row (include quotes: on/off).
+- [ ] **Step 4:** `scripts/check` passes.
+- [ ] **Step 5:** README line for the export; ARCHITECTURE.md recipe "Change the Word layout: edit `stages/export_docx.py`". Commit `feat: export results to Word`.
+
+### Task 16: Finish ARCHITECTURE.md and verify the recipes
 
 **Files:** Modify `ARCHITECTURE.md`, `README.md`; create `tests/test_recipes.py`.
 
-- [ ] **Step 1:** Tests that execute the recipes so they cannot rot: `test_adding_a_field_in_yaml_appears_in_prompt_and_api` (temp `fields.yaml` with a 17th field flows to the prompt, the extraction record and `/api/v1/papers/{id}/extraction`); `test_registering_a_fake_provider_makes_it_selectable`; `test_new_migration_file_is_applied`; `test_architecture_md_has_a_recipe_for_each_change_type` (headings: add a field, change the prompt, add a provider, add a job type, add a view, restyle, change the database).
+- [ ] **Step 1:** Tests that execute the recipes so they cannot rot: `test_adding_a_field_in_yaml_appears_in_prompt_and_api` (temp `fields.yaml` with a 17th field flows to the prompt, the extraction record and `/api/v1/papers/{id}/extraction`); `test_registering_a_fake_provider_makes_it_selectable`; `test_new_migration_file_is_applied`; `test_architecture_md_has_a_recipe_for_each_change_type` (headings: add a field, change the prompt, add a provider, add a job type, add a view, restyle, change the database, change the Word layout).
 - [ ] **Step 2:** Run; fix whatever fails by correcting the recipe text or the code the recipe names.
 - [ ] **Step 3:** Final `scripts/check`; run one real paper through the UI with Ollama and show the owner results, progress bar, an edit, and the fields editor in a headed window. Commit `docs: architecture recipes verified by tests`.
 
@@ -257,7 +274,7 @@ ARCHITECTURE.md  docs/decisions/  scripts/check
 
 ## Self-review notes
 
-- **Spec coverage:** 5.1 -> Tasks 2, 3, 13; 5.2 -> 4, 5, 6, 12; 5.3 -> 14 (policy stays in `core/policy.py`, Task 1); 5.4 -> 7, 8; 5.5 -> 9; 5.6 -> 10, 11; 5.7 -> 1 (skeleton), recipe step in 2, 3, 4, 8, 10, 14 and the test in 15; constraints -> Global Constraints.
+- **Spec coverage:** 5.1 -> Tasks 2, 3, 13; 5.2 -> 4, 5, 6, 12; 5.3 -> 14 (policy stays in `core/policy.py`, Task 1); 5.4 -> 7, 8; 5.5 -> 9; 5.6 -> 10, 11; 5.7 -> 1 (skeleton), recipe step in 2, 3, 4, 8, 10, 14, 15 and the test in 16; 5.8 (Word export) -> 15; constraints -> Global Constraints.
 - **Types:** `FieldSpec`, `ConfigError`, `prompt_hash`, `create_run`/`finish_run`/`save_record`/`load_record`/`current_run`, `JobRunner`, `make_provider` are named identically wherever used.
 - **Rulings (mine, for the owner to veto):** layers are moved in one mechanical task rather than gradually; the old `extractions` table is left in place unused instead of dropped; a re-extraction starts without earlier reviews (old run keeps them); the runner uses one thread and one SQLite connection per thread.
 - **Proportion:** tasks give signatures, test names and assertions; no function bodies.
