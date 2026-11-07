@@ -13,9 +13,9 @@ from tests.conftest import make_lang_pdf
 from tests.fakes import FakeProvider
 from thesis_agent.api import create_app
 from thesis_agent.config import Settings
-from thesis_agent.db import connect
-from thesis_agent.extract import extract_paper
-from thesis_agent.inventory import scan_folder
+from thesis_agent.store.db import connect
+from thesis_agent.stages.extract import extract_paper
+from thesis_agent.stages.ingest import scan_folder
 
 PAGE = "Method. We solve a linear program with the HiGHS solver over a rolling horizon of twenty-four hours."
 

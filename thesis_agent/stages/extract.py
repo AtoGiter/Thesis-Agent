@@ -7,14 +7,15 @@ from datetime import datetime
 
 from pydantic import ValidationError
 
-from thesis_agent.budget import BudgetGuard
-from thesis_agent.chunking import make_chunks
+from thesis_agent.core.budget import BudgetGuard
+from thesis_agent.stages.chunking import make_chunks
 from thesis_agent.config import Settings
-from thesis_agent.llm import LLMProvider, ProviderUnavailable, ensure_allowed
-from thesis_agent.parse import ScannedPaperError, parse_paper
-from thesis_agent.prompts import PROMPT_VERSION, SYSTEM_PROMPT, build_user_prompt
-from thesis_agent.quotes import normalize_text, verify_quote
-from thesis_agent.schema import FIELD_NAMES, SECTORS, Claim, Evidence, ExtractionRecord
+from thesis_agent.core.policy import ensure_allowed
+from thesis_agent.providers.base import LLMProvider, ProviderUnavailable
+from thesis_agent.stages.parse import ScannedPaperError, parse_paper
+from thesis_agent.stages.prompts import PROMPT_VERSION, SYSTEM_PROMPT, build_user_prompt
+from thesis_agent.core.quotes import normalize_text, verify_quote
+from thesis_agent.core.schema import FIELD_NAMES, SECTORS, Claim, Evidence, ExtractionRecord
 
 RETRY_HINT = "\n\nYour last answer was not valid JSON. Return only JSON."
 

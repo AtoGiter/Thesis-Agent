@@ -3,7 +3,7 @@ from pathlib import Path
 import pymupdf as fitz
 import pytest
 
-from thesis_agent.db import connect
+from thesis_agent.store.db import connect
 
 
 @pytest.fixture

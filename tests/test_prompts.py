@@ -1,6 +1,6 @@
-from thesis_agent.chunking import Chunk
-from thesis_agent.prompts import PROMPT_VERSION, SYSTEM_PROMPT, build_user_prompt
-from thesis_agent.schema import FIELD_NAMES, SECTORS
+from thesis_agent.stages.chunking import Chunk
+from thesis_agent.stages.prompts import PROMPT_VERSION, SYSTEM_PROMPT, build_user_prompt
+from thesis_agent.core.schema import FIELD_NAMES, SECTORS
 
 
 def test_prompt_version_is_set():
@@ -36,7 +36,7 @@ def test_user_prompt_contains_chunk_text_and_markers():
 
 
 def test_every_field_has_its_own_distinct_question_in_the_prompt():
-    from thesis_agent.schema import FIELD_QUESTIONS
+    from thesis_agent.core.schema import FIELD_QUESTIONS
     assert set(FIELD_QUESTIONS) == set(FIELD_NAMES)
     assert len(set(FIELD_QUESTIONS.values())) == len(FIELD_NAMES)
     for name, question in FIELD_QUESTIONS.items():
@@ -50,11 +50,11 @@ def test_prompt_forbids_reusing_a_passage_and_prefers_body_over_abstract():
 
 
 def test_solver_question_demands_a_named_solver():
-    from thesis_agent.schema import FIELD_QUESTIONS
+    from thesis_agent.core.schema import FIELD_QUESTIONS
     assert "named solver" in FIELD_QUESTIONS["solver"] and "null" in FIELD_QUESTIONS["solver"]
 
 
 def test_main_results_question_asks_for_numbers_with_units():
-    from thesis_agent.schema import FIELD_QUESTIONS
+    from thesis_agent.core.schema import FIELD_QUESTIONS
     q = FIELD_QUESTIONS["main_results"].lower()
     assert "numerical" in q and "units" in q and "results and conclusion" in q

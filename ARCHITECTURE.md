@@ -1,0 +1,25 @@
+# Architecture
+
+The code is split into layers. A layer may import only from layers below it.
+
+```
+api        thesis_agent/api        HTTP routes and the static page
+  |
+jobs       thesis_agent/jobs       background work (planned)
+  |
+stages     thesis_agent/stages     ingest, parse, chunking, prompts, extract
+  |
+providers  thesis_agent/providers  model backends (base, ollama)      store  thesis_agent/store  SQLite access
+  \                                 /
+core       thesis_agent/core       schema, quotes, guard, budget, policy
+```
+
+## Dependency rule
+
+`api -> jobs -> stages -> providers/store -> core`
+
+`core` imports nothing from the other layers; `tests/test_layout.py` enforces this.
+`config.py`, `folder_picker.py` and `extract_cli.py` sit at the package top level.
+
+## Recipes
+

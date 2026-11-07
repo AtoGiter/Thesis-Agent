@@ -10,16 +10,16 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel
 
 from thesis_agent.config import Settings, get_settings
-from thesis_agent.db import connect
+from thesis_agent.store.db import connect
 from pydantic import Field
 
 from thesis_agent.folder_picker import pick_folder
-from thesis_agent.guard import Confidentiality, set_confidentiality, set_confidentiality_many
-from thesis_agent.extract import load_extraction
-from thesis_agent.inventory import scan_folder
-from thesis_agent.schema import FIELD_NAMES, FIELD_QUESTIONS
+from thesis_agent.core.guard import Confidentiality, set_confidentiality, set_confidentiality_many
+from thesis_agent.stages.extract import load_extraction
+from thesis_agent.stages.ingest import scan_folder
+from thesis_agent.core.schema import FIELD_NAMES, FIELD_QUESTIONS
 
-STATIC = Path(__file__).parent / "static"
+STATIC = Path(__file__).parent.parent / "static"
 LOCAL_HOSTS = ["127.0.0.1", "localhost"]
 PAPER_FIELDS = "id, filename, pages, language, is_scanned, readable, confidentiality"
 

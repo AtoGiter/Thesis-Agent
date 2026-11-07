@@ -5,13 +5,13 @@ import pytest
 
 from tests.conftest import make_lang_pdf, make_scanned_pdf
 from tests.fakes import FakeProvider
-from thesis_agent.budget import BudgetGuard
+from thesis_agent.core.budget import BudgetGuard
 from thesis_agent.config import Settings
-from thesis_agent.extract import extract_paper, load_extraction
-from thesis_agent.guard import ConfidentialPaperError, set_confidentiality
-from thesis_agent.inventory import scan_folder
-from thesis_agent.llm import ProviderUnavailable
-from thesis_agent.prompts import PROMPT_VERSION
+from thesis_agent.stages.extract import extract_paper, load_extraction
+from thesis_agent.core.guard import ConfidentialPaperError, set_confidentiality
+from thesis_agent.stages.ingest import scan_folder
+from thesis_agent.providers.base import ProviderUnavailable
+from thesis_agent.stages.prompts import PROMPT_VERSION
 
 PAGE1 = "Introduction. The controller minimizes the primary energy consumption of the brick plant while raising self-sufficiency."
 PAGE2 = "Method. We solve a linear program with the HiGHS solver over a rolling horizon of twenty-four hours with hourly steps."
@@ -215,7 +215,7 @@ def test_unknown_paper_id_raises_keyerror(tmp_path, conn):
 
 
 def test_remote_provider_with_cap_zero_refused_at_extract_level(tmp_path, conn):
-    from thesis_agent.budget import BudgetExceeded
+    from thesis_agent.core.budget import BudgetExceeded
     pid, st = _setup(tmp_path, conn)
     set_confidentiality(conn, pid, "unclassified")
     fake = FakeProvider([_reply()], remote=True)

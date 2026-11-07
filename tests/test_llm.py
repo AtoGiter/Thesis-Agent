@@ -5,9 +5,11 @@ import httpx
 import pytest
 
 from tests.fakes import FakeProvider
-from thesis_agent.budget import BudgetExceeded, BudgetGuard
-from thesis_agent.guard import ConfidentialPaperError, set_confidentiality
-from thesis_agent.llm import OllamaProvider, ProviderPolicyError, ProviderUnavailable, ensure_allowed
+from thesis_agent.core.budget import BudgetExceeded, BudgetGuard
+from thesis_agent.core.guard import ConfidentialPaperError, set_confidentiality
+from thesis_agent.core.policy import ProviderPolicyError, ensure_allowed
+from thesis_agent.providers.base import ProviderUnavailable
+from thesis_agent.providers.ollama import OllamaProvider
 
 
 def _ollama(handler, **kw):

@@ -2,7 +2,7 @@ from datetime import datetime
 
 import pytest
 
-from thesis_agent.budget import BudgetExceeded, BudgetGuard
+from thesis_agent.core.budget import BudgetExceeded, BudgetGuard
 
 
 def _guard(conn, cap=10.0, when=datetime(2026, 11, 15)):

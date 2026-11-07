@@ -4,7 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from thesis_agent.config import Settings
-from thesis_agent.schema import FIELD_NAMES, SECTORS, Claim, ExtractionRecord
+from thesis_agent.core.schema import FIELD_NAMES, SECTORS, Claim, ExtractionRecord
 
 
 def test_empty_record_has_every_field_as_none():
@@ -68,7 +68,7 @@ def test_new_fields_for_contribution_methodology_results_outlook():
 
 
 def test_claim_can_carry_several_evidence_passages():
-    from thesis_agent.schema import Evidence
+    from thesis_agent.core.schema import Evidence
     c = Claim(value="x", quote="first passage of the paper", page=2,
               evidence=[Evidence(quote="first passage of the paper", page=2),
                         Evidence(quote="second passage of the paper", page=5)])

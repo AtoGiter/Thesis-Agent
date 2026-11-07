@@ -3,7 +3,11 @@ import subprocess
 import pytest
 from fastapi.testclient import TestClient
 
-import thesis_agent.api as api_module
+import sys
+
+import thesis_agent.api  # noqa: F401  (registers the submodule)
+
+api_module = sys.modules["thesis_agent.api.app"]
 from thesis_agent.api import create_app
 from thesis_agent.config import Settings
 from thesis_agent.folder_picker import pick_folder

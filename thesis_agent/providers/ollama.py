@@ -1,28 +1,9 @@
-"""Model providers. A local provider never sends text off this machine; a remote one is policy-gated."""
-import sqlite3
-from typing import Protocol
+"""Ollama provider. A local server never sends text off this machine."""
 from urllib.parse import urlparse
 
 import httpx
 
-from thesis_agent.budget import BudgetExceeded, BudgetGuard
-from thesis_agent.guard import assert_sendable
-
-
-class ProviderUnavailable(Exception):
-    """The model cannot be reached or used right now (message tells the owner what to do)."""
-
-
-class ProviderPolicyError(Exception):
-    """The call is not allowed by the confidentiality or budget rules."""
-
-
-class LLMProvider(Protocol):
-    name: str
-    model: str
-    remote: bool
-
-    def complete_json(self, system: str, user: str) -> str: ...
+from thesis_agent.providers.base import ProviderUnavailable
 
 
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
@@ -97,21 +78,3 @@ def _error_text(response: httpx.Response) -> str:
         return str(data.get("error", "")) if isinstance(data, dict) else ""
     except ValueError:
         return ""
-
-
-def ensure_allowed(
-    conn: sqlite3.Connection,
-    provider: LLMProvider,
-    paper_id: int,
-    budget: BudgetGuard | None,
-    estimated_eur: float = 0.0,
-) -> None:
-    """Local providers always pass. Remote ones need an 'unclassified' paper and budget headroom."""
-    if not provider.remote:
-        return
-    if budget is None:
-        raise ProviderPolicyError("A remote provider needs a budget guard.")
-    assert_sendable(conn, paper_id)
-    if budget.cap_eur <= 0:
-        raise BudgetExceeded("Monthly cap is 0 EUR (free mode): remote or paid providers are locked.")
-    budget.check(estimated_eur)

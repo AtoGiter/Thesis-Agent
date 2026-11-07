@@ -1,6 +1,6 @@
 import re
 
-from thesis_agent.chunking import make_chunks
+from thesis_agent.stages.chunking import make_chunks
 
 
 def _body(chunk):

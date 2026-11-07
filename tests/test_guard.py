@@ -1,6 +1,6 @@
 import pytest
 
-from thesis_agent.guard import (
+from thesis_agent.core.guard import (
     ConfidentialPaperError,
     assert_sendable,
     sendable_ids,
@@ -65,7 +65,7 @@ def test_label_can_be_tightened_back_to_confidential(conn):
 
 
 def test_bulk_sets_all(conn):
-    from thesis_agent.guard import set_confidentiality_many
+    from thesis_agent.core.guard import set_confidentiality_many
     a, b, c = _paper(conn, 1), _paper(conn, 2), _paper(conn, 3)
     assert set_confidentiality_many(conn, [a, b], "confidential") == 2
     states = {r["id"]: r["confidentiality"] for r in conn.execute("SELECT id, confidentiality FROM papers")}
@@ -73,7 +73,7 @@ def test_bulk_sets_all(conn):
 
 
 def test_bulk_unknown_id_changes_nothing(conn):
-    from thesis_agent.guard import set_confidentiality_many
+    from thesis_agent.core.guard import set_confidentiality_many
     a = _paper(conn, 1)
     with pytest.raises(KeyError):
         set_confidentiality_many(conn, [a, 999], "unclassified")
@@ -81,7 +81,7 @@ def test_bulk_unknown_id_changes_nothing(conn):
 
 
 def test_bulk_bad_label_and_empty_list(conn):
-    from thesis_agent.guard import set_confidentiality_many
+    from thesis_agent.core.guard import set_confidentiality_many
     a = _paper(conn, 1)
     with pytest.raises(ValueError):
         set_confidentiality_many(conn, [a], "public")

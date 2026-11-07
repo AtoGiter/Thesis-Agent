@@ -5,12 +5,14 @@ Example:  .venv/bin/python -m thesis_agent.extract_cli --paper 3 --model <name-f
 import argparse
 import sys
 
-from thesis_agent.budget import BudgetExceeded, BudgetGuard
+from thesis_agent.core.budget import BudgetExceeded, BudgetGuard
 from thesis_agent.config import Settings
-from thesis_agent.db import connect
-from thesis_agent.extract import extract_paper
-from thesis_agent.guard import ConfidentialPaperError
-from thesis_agent.llm import LLMProvider, OllamaProvider, ProviderPolicyError
+from thesis_agent.store.db import connect
+from thesis_agent.stages.extract import extract_paper
+from thesis_agent.core.guard import ConfidentialPaperError
+from thesis_agent.core.policy import ProviderPolicyError
+from thesis_agent.providers.base import LLMProvider
+from thesis_agent.providers.ollama import OllamaProvider
 
 
 def main(argv: list[str] | None = None, provider: LLMProvider | None = None) -> int:

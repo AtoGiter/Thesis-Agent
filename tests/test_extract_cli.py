@@ -4,10 +4,10 @@ import pytest
 
 from tests.conftest import make_lang_pdf, make_scanned_pdf
 from tests.fakes import FakeProvider
-from thesis_agent.db import connect
+from thesis_agent.store.db import connect
 from thesis_agent.extract_cli import main
-from thesis_agent.inventory import scan_folder
-from thesis_agent.llm import ProviderUnavailable
+from thesis_agent.stages.ingest import scan_folder
+from thesis_agent.providers.base import ProviderUnavailable
 
 PAGE = "Introduction. The controller minimizes the primary energy consumption of the brick plant while raising self-sufficiency."
 GOOD = json.dumps({"fields": {"objective": {"value": "x", "quote": "minimizes the primary energy consumption of the brick plant", "page": 1}},

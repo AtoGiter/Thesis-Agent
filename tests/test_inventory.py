@@ -1,7 +1,7 @@
 import pytest
 
 from tests.conftest import DE, EN, make_encrypted_pdf, make_pdf, make_scanned_pdf
-from thesis_agent.inventory import file_sha256, probe_pdf, scan_folder
+from thesis_agent.stages.ingest import file_sha256, probe_pdf, scan_folder
 
 
 def test_probe_english_text(tmp_path):

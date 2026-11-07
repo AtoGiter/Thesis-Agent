@@ -1,6 +1,6 @@
 """Prompt text for extraction. Bump PROMPT_VERSION whenever wording changes (reproducibility log)."""
-from thesis_agent.chunking import Chunk
-from thesis_agent.schema import FIELD_NAMES, FIELD_QUESTIONS, SECTORS
+from thesis_agent.stages.chunking import Chunk
+from thesis_agent.core.schema import FIELD_NAMES, FIELD_QUESTIONS, SECTORS
 
 PROMPT_VERSION = "v3"
 

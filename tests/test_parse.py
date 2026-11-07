@@ -2,10 +2,10 @@ import json
 
 import pytest
 
-import thesis_agent.parse as parse
+import thesis_agent.stages.parse as parse
 from tests.conftest import DE, EN, make_pdf, make_scanned_pdf
-from thesis_agent.inventory import scan_folder
-from thesis_agent.parse import ScannedPaperError, load_cached, parse_paper
+from thesis_agent.stages.ingest import scan_folder
+from thesis_agent.stages.parse import ScannedPaperError, load_cached, parse_paper
 
 
 def _one(tmp_path, conn, maker):

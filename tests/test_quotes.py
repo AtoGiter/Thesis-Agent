@@ -1,4 +1,4 @@
-from thesis_agent.quotes import MIN_QUOTE_CHARS, normalize_text, verify_quote
+from thesis_agent.core.quotes import MIN_QUOTE_CHARS, normalize_text, verify_quote
 
 P1 = "Introduction. The controller minimizes primary energy consumption in the plant."
 P2 = "Method. A rolling horizon of 24 hours is used with hourly time steps."
