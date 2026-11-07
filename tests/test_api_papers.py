@@ -14,7 +14,10 @@ def folder(tmp_path):
 
 
 def _client(tmp_path, **kw):
-    return TestClient(create_app(Settings(db_path=tmp_path / "t.db", cache_dir=tmp_path / "c", **kw)))
+    return TestClient(
+        create_app(Settings(db_path=tmp_path / "t.db", cache_dir=tmp_path / "c", **kw)),
+        base_url="http://127.0.0.1",
+    )
 
 
 def test_scan_then_list(tmp_path, folder):
@@ -71,3 +74,24 @@ def test_list_hides_absolute_paths(tmp_path, folder):
 def test_index_page_served(tmp_path):
     r = _client(tmp_path).get("/")
     assert r.status_code == 200 and "Scan folder" in r.text
+
+
+def test_foreign_host_header_rejected(tmp_path):
+    r = _client(tmp_path).get("/papers", headers={"Host": "evil.example:8000"})
+    assert r.status_code == 400
+
+
+def test_localhost_host_header_allowed(tmp_path):
+    assert _client(tmp_path).get("/papers", headers={"Host": "localhost:8000"}).status_code == 200
+
+
+def test_foreign_origin_post_rejected(tmp_path, folder):
+    r = _client(tmp_path).post("/scan", json={"folder": str(folder)}, headers={"Origin": "http://evil.example"})
+    assert r.status_code == 403
+
+
+def test_same_origin_post_allowed(tmp_path, folder):
+    r = _client(tmp_path).post(
+        "/scan", json={"folder": str(folder)}, headers={"Origin": "http://127.0.0.1:8000"}
+    )
+    assert r.status_code == 200

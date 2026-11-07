@@ -80,3 +80,38 @@ def test_scan_unreadable_counted(tmp_path, conn):
 def test_sha256_is_stable(tmp_path):
     f = make_pdf(tmp_path / "a.pdf", EN)
     assert file_sha256(f) == file_sha256(f) and len(file_sha256(f)) == 64
+
+
+def test_rescan_after_rename_updates_path_and_keeps_label(tmp_path, conn):
+    from tests.conftest import make_pdf as mk
+    a = mk(tmp_path / "a.pdf", EN)
+    scan_folder(tmp_path, conn)
+    conn.execute("UPDATE papers SET confidentiality='confidential'")
+    conn.commit()
+    a.rename(tmp_path / "b.pdf")
+    r = scan_folder(tmp_path, conn)
+    row = conn.execute("SELECT path, filename, confidentiality FROM papers").fetchone()
+    assert r.new == 0 and r.total == 1
+    assert row["filename"] == "b.pdf" and row["path"].endswith("/b.pdf")
+    assert row["confidentiality"] == "confidential"
+
+
+def test_partly_scanned_pdf_is_flagged(tmp_path, conn):
+    from tests.conftest import make_mixed_pdf
+    p = probe_pdf(make_mixed_pdf(tmp_path / "m.pdf", text_pages=1, image_pages=3))
+    assert p.low_text_pages == 3
+    scan_folder(tmp_path, conn)
+    assert conn.execute("SELECT is_scanned FROM papers").fetchone()[0] == 1
+
+
+def test_mostly_text_pdf_with_one_blank_page_not_flagged(tmp_path, conn):
+    from tests.conftest import make_mixed_pdf
+    make_mixed_pdf(tmp_path / "m.pdf", text_pages=7, image_pages=1)
+    scan_folder(tmp_path, conn)
+    assert conn.execute("SELECT is_scanned FROM papers").fetchone()[0] == 0
+
+
+def test_language_is_dominant_not_first_pages(tmp_path):
+    from tests.conftest import make_lang_pdf
+    p = probe_pdf(make_lang_pdf(tmp_path / "l.pdf", [EN, EN, DE, DE, DE, DE, DE]))
+    assert p.language == "de"

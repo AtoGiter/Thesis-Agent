@@ -55,3 +55,29 @@ DE = (
     "Der modellprädiktive Regler minimiert den Primärenergieverbrauch und erhöht "
     "gleichzeitig die Eigenversorgung der Anlage durch lineare Optimierung. "
 ) * 6
+
+
+def make_mixed_pdf(path: Path, text_pages: int, image_pages: int) -> Path:
+    """Text pages first, then image-only pages (e.g. a scanned article with a text cover)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    doc = fitz.open()
+    for i in range(text_pages):
+        doc.new_page().insert_textbox(fitz.Rect(50, 50, 550, 780), f"{EN}\nPAGE{i + 1}", fontsize=10)
+    pix = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 100, 100), False)
+    pix.clear_with(200)
+    for _ in range(image_pages):
+        doc.new_page().insert_image(fitz.Rect(50, 50, 300, 300), pixmap=pix)
+    doc.save(path)
+    doc.close()
+    return path
+
+
+def make_lang_pdf(path: Path, texts: list[str]) -> Path:
+    """One page per entry in `texts`."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    doc = fitz.open()
+    for t in texts:
+        doc.new_page().insert_textbox(fitz.Rect(50, 50, 550, 780), t, fontsize=10)
+    doc.save(path)
+    doc.close()
+    return path

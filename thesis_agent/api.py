@@ -2,9 +2,11 @@
 from dataclasses import asdict
 from pathlib import Path
 from typing import Iterator
+from urllib.parse import urlparse
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel
 
 from thesis_agent.config import Settings, get_settings
@@ -13,6 +15,7 @@ from thesis_agent.guard import Confidentiality, set_confidentiality
 from thesis_agent.inventory import scan_folder
 
 STATIC = Path(__file__).parent / "static"
+LOCAL_HOSTS = ["127.0.0.1", "localhost"]
 PAPER_FIELDS = "id, filename, pages, language, is_scanned, readable, confidentiality"
 
 
@@ -34,6 +37,17 @@ def _paper(row) -> dict:
 def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="Thesis Agent")
     app.state.settings = settings or get_settings()
+
+    # Local single-user tool: refuse DNS-rebinding (foreign Host) and cross-site writes (foreign Origin).
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=LOCAL_HOSTS)
+
+    @app.middleware("http")
+    async def same_origin_writes_only(request: Request, call_next):
+        origin = request.headers.get("origin")
+        if request.method not in ("GET", "HEAD", "OPTIONS") and origin:
+            if urlparse(origin).hostname not in LOCAL_HOSTS:
+                return JSONResponse({"detail": "Cross-site request refused"}, status_code=403)
+        return await call_next(request)
 
     def get_conn(request: Request) -> Iterator:
         conn = connect(request.app.state.settings.db_path)

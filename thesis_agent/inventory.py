@@ -1,6 +1,7 @@
 """Probe PDFs and record an inventory of a papers folder (read-only on the files)."""
 import hashlib
 import sqlite3
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -9,8 +10,9 @@ from langdetect import DetectorFactory, detect
 
 DetectorFactory.seed = 0
 SCANNED_CHARS_PER_PAGE = 100
-LANG_SAMPLE_CHARS = 3000
 MIN_CHARS_FOR_LANGUAGE = 50
+MAX_LANG_PAGES = 20
+SCANNED_PAGE_SHARE = 0.25  # flag a file when this share of pages has no usable text
 
 
 @dataclass
@@ -20,6 +22,7 @@ class PdfProbe:
     language: str | None
     encrypted: bool
     readable: bool
+    low_text_pages: int = 0
 
 
 @dataclass
@@ -40,6 +43,21 @@ def file_sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def _dominant_language(page_texts: list[str]) -> str | None:
+    """Majority vote over (up to MAX_LANG_PAGES evenly spaced) pages with enough text."""
+    usable = [t for t in page_texts if len(t) >= MIN_CHARS_FOR_LANGUAGE]
+    if len(usable) > MAX_LANG_PAGES:
+        step = len(usable) / MAX_LANG_PAGES
+        usable = [usable[int(i * step)] for i in range(MAX_LANG_PAGES)]
+    votes: Counter[str] = Counter()
+    for t in usable:
+        try:
+            votes[detect(t)] += 1
+        except Exception:
+            continue
+    return votes.most_common(1)[0][0] if votes else None
+
+
 def probe_pdf(path: Path) -> PdfProbe:
     """Never raises: any failure yields readable=False."""
     try:
@@ -49,14 +67,12 @@ def probe_pdf(path: Path) -> PdfProbe:
     try:
         if doc.needs_pass:
             return PdfProbe(doc.page_count, 0, None, True, False)
-        text = "".join(page.get_text() for page in doc).strip()
-        language = None
-        if len(text) >= MIN_CHARS_FOR_LANGUAGE:
-            try:
-                language = detect(text[:LANG_SAMPLE_CHARS])
-            except Exception:
-                language = None
-        return PdfProbe(doc.page_count, len(text), language, False, True)
+        page_texts = [page.get_text().strip() for page in doc]
+        low = sum(1 for t in page_texts if len(t) < SCANNED_CHARS_PER_PAGE)
+        return PdfProbe(
+            doc.page_count, sum(len(t) for t in page_texts), _dominant_language(page_texts),
+            False, True, low,
+        )
     except Exception:
         return PdfProbe(None, 0, None, False, False)
     finally:
@@ -78,11 +94,17 @@ def scan_folder(folder: Path, conn: sqlite3.Connection) -> ScanReport:
             duplicates += 1
             continue
         seen.add(sha)
-        if conn.execute("SELECT 1 FROM papers WHERE sha256 = ?", (sha,)).fetchone():
+        known = conn.execute("SELECT path FROM papers WHERE sha256 = ?", (sha,)).fetchone()
+        if known:
+            if not Path(known["path"]).exists():  # file moved or renamed: follow it, keep the label
+                conn.execute(
+                    "UPDATE papers SET path = ?, filename = ? WHERE sha256 = ?",
+                    (str(path.resolve()), path.name, sha),
+                )
             continue
         probe = probe_pdf(path)
         is_scanned = int(
-            probe.readable and bool(probe.pages) and probe.text_chars / probe.pages < SCANNED_CHARS_PER_PAGE
+            probe.readable and bool(probe.pages) and probe.low_text_pages / probe.pages >= SCANNED_PAGE_SHARE
         )
         conn.execute(
             "INSERT INTO papers (sha256, path, filename, pages, text_chars, language, is_scanned, readable) "
