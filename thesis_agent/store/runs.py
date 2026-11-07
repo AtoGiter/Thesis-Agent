@@ -1,0 +1,114 @@
+"""Extraction runs and their normalised claims/evidence.
+
+None of these functions call commit(): each write uses one `with conn:` block,
+which commits when it exits cleanly and rolls back on error, so every call is
+atomic on its own.
+"""
+import json
+import sqlite3
+from datetime import datetime, timezone
+
+from thesis_agent.core.schema import Claim, Evidence, ExtractionRecord
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def create_run(conn: sqlite3.Connection, paper_id: int, provider: str, model: str, prompt_hash: str) -> int:
+    with conn:
+        cur = conn.execute(
+            "INSERT INTO runs (paper_id, provider, model, prompt_hash, status, started_at) "
+            "VALUES (?, ?, ?, ?, 'running', ?)",
+            (paper_id, provider, model, prompt_hash, _now()),
+        )
+    return cur.lastrowid
+
+
+def _insert_claim(conn, run_id: int, field: str, claim: Claim, position: int) -> None:
+    cur = conn.execute(
+        "INSERT INTO claims (run_id, field, kind, value, position, verified) VALUES (?,?,?,?,?,?)",
+        (run_id, field, claim.kind, claim.value, position, 1 if claim.verified else 0),
+    )
+    evidence = claim.evidence or [Evidence(quote=claim.quote, page=claim.page)]
+    for i, ev in enumerate(evidence):
+        conn.execute(
+            "INSERT INTO evidence (claim_id, quote, page, position) VALUES (?,?,?,?)",
+            (cur.lastrowid, ev.quote, ev.page, i),
+        )
+
+
+def _save(conn, run_id: int, record: ExtractionRecord) -> None:
+    conn.execute("DELETE FROM claims WHERE run_id = ?", (run_id,))
+    pos = 0
+    for field, claim in record.fields.items():
+        if claim is None:
+            continue
+        _insert_claim(conn, run_id, field, claim, pos)
+        pos += 1
+    for i, claim in enumerate(record.limitations):
+        _insert_claim(conn, run_id, "limitation", claim, i)
+
+
+def save_record(conn: sqlite3.Connection, run_id: int, record: ExtractionRecord) -> None:
+    with conn:
+        _save(conn, run_id, record)
+
+
+def finish_run(
+    conn: sqlite3.Connection, run_id: int, status: str, record: ExtractionRecord | None, error: str | None
+) -> None:
+    with conn:
+        conn.execute(
+            "UPDATE runs SET finished_at = ?, status = ?, error = ?, sector = ?, stats_json = ? WHERE id = ?",
+            (
+                _now(), status, error,
+                record.sector if record else None,
+                json.dumps(record.stats) if record else None,
+                run_id,
+            ),
+        )
+        if record is not None:
+            _save(conn, run_id, record)
+
+
+def _claim(row: sqlite3.Row, evidence: list[Evidence]) -> Claim:
+    return Claim(
+        value=row["value"], quote=evidence[0].quote, page=evidence[0].page,
+        verified=bool(row["verified"]), kind=row["kind"], evidence=evidence,
+    )
+
+
+def load_record(conn: sqlite3.Connection, run_id: int) -> ExtractionRecord:
+    conn.row_factory = conn.row_factory or sqlite3.Row
+    run = conn.execute("SELECT sector, stats_json FROM runs WHERE id = ?", (run_id,)).fetchone()
+    if run is None:
+        raise KeyError(f"no run {run_id}")
+    evidence: dict[int, list[Evidence]] = {}
+    for e in conn.execute(
+        "SELECT e.claim_id, e.quote, e.page FROM evidence e JOIN claims c ON c.id = e.claim_id "
+        "WHERE c.run_id = ? ORDER BY e.claim_id, e.position, e.id", (run_id,)
+    ):
+        evidence.setdefault(e[0], []).append(Evidence(quote=e[1], page=e[2]))
+    fields: dict[str, Claim | None] = {}
+    limitations: list[Claim] = []
+    for row in conn.execute("SELECT * FROM claims WHERE run_id = ? ORDER BY position, id", (run_id,)):
+        claim = _claim(row, evidence[row["id"]])
+        if row["field"] == "limitation":
+            limitations.append(claim)
+        else:
+            fields[row["field"]] = claim
+    return ExtractionRecord(
+        fields=fields, limitations=limitations, sector=run["sector"],
+        stats=json.loads(run["stats_json"]) if run["stats_json"] else {},
+    )
+
+
+def current_run(conn: sqlite3.Connection, paper_id: int) -> sqlite3.Row | None:
+    return conn.execute(
+        "SELECT * FROM runs WHERE paper_id = ? AND status = 'done' ORDER BY id DESC LIMIT 1", (paper_id,)
+    ).fetchone()
+
+
+def list_runs(conn: sqlite3.Connection, paper_id: int) -> list[sqlite3.Row]:
+    return conn.execute("SELECT * FROM runs WHERE paper_id = ? ORDER BY id DESC", (paper_id,)).fetchall()

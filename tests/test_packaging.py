@@ -26,3 +26,17 @@ def test_migration_sql_files_are_package_data():
     sql = ROOT / "thesis_agent" / "store" / "migrations" / "001_baseline.sql"
     rel = sql.relative_to(ROOT / "thesis_agent").as_posix()
     assert any(fnmatch.fnmatch(rel, pat) for pat in patterns), f"{rel} not covered by package-data"
+
+
+def test_packaging_covers_py_and_sql_migrations():
+    cfg = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["setuptools"]
+    patterns = cfg["package-data"]["thesis_agent"]
+    assert "store/migrations/*.sql" in patterns
+    assert "store/migrations/*.py" in patterns
+    mig = ROOT / "thesis_agent" / "store" / "migrations"
+    assert (mig / "003_import_records.py").exists()
+    for f in mig.iterdir():
+        if f.suffix in (".sql", ".py"):
+            rel = f.relative_to(ROOT / "thesis_agent").as_posix()
+            assert any(fnmatch.fnmatch(rel, pat) for pat in patterns), f"{rel} not covered"
+    assert not (mig / "__init__.py").exists()

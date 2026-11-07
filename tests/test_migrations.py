@@ -18,7 +18,7 @@ def _recorded(conn):
 
 def test_fresh_database_gets_all_tables():
     conn = sqlite3.connect(":memory:")
-    assert apply_migrations(conn) == ["001_baseline"]
+    assert apply_migrations(conn) == ["001_baseline", "002_runs_claims", "003_import_records"]
     assert {"papers", "extractions", "spend", "schema_version"} <= _tables(conn)
 
 
@@ -26,7 +26,7 @@ def test_second_call_applies_nothing():
     conn = sqlite3.connect(":memory:")
     apply_migrations(conn)
     assert apply_migrations(conn) == []
-    assert _recorded(conn) == ["001_baseline"]
+    assert _recorded(conn) == ["001_baseline", "002_runs_claims", "003_import_records"]
 
 
 def test_existing_database_with_papers_keeps_rows_and_records_baseline():
@@ -38,10 +38,10 @@ def test_existing_database_with_papers_keeps_rows_and_records_baseline():
         " VALUES (1, 'done', 'p', 'm', 'v', 'now')"
     )
     conn.commit()
-    assert apply_migrations(conn) == ["001_baseline"]
+    assert apply_migrations(conn) == ["001_baseline", "002_runs_claims", "003_import_records"]
     assert conn.execute("SELECT sha256 FROM papers").fetchall() == [("abc",)]
     assert conn.execute("SELECT status FROM extractions").fetchall() == [("done",)]
-    assert _recorded(conn) == ["001_baseline"]
+    assert _recorded(conn) == ["001_baseline", "002_runs_claims", "003_import_records"]
 
 
 def test_failed_migration_rolls_back_and_is_not_recorded(tmp_path):
@@ -101,7 +101,7 @@ def _race(tmp_path, worker, rounds=25, threads=16):
             t.join()
         assert not errors, f"round {i}: {errors[:2]}"
         check = sqlite3.connect(db)
-        assert [r[0] for r in check.execute("SELECT name FROM schema_version")] == ["001_baseline"]
+        assert [r[0] for r in check.execute("SELECT name FROM schema_version ORDER BY name")] == ["001_baseline", "002_runs_claims", "003_import_records"]
         check.close()
         yield results
 
@@ -126,5 +126,5 @@ def test_concurrent_apply_reports_applied_by_exactly_one_caller(tmp_path):
             conn.close()
 
     for results in _race(tmp_path, worker):
-        assert sorted(map(tuple, results)).count(("001_baseline",)) == 1
+        assert sum(1 for r in results if r and r[0] == "001_baseline") == 1
         assert sum(1 for r in results if r == []) == len(results) - 1

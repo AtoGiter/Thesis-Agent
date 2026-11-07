@@ -5,6 +5,9 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
+# NOTE: migrations/ is a data directory, not a package: it has no __init__.py and its
+# .py files are loaded by path (see _run_file). Adding an __init__.py would shadow
+# this module (store/migrations.py) on import.
 MIGRATIONS_DIR = Path(__file__).parent / "migrations"
 _NAME = re.compile(r"^(\d{3})_[a-z0-9_]+\.(sql|py)$")
 
