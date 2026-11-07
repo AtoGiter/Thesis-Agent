@@ -1,0 +1,8 @@
+README.md
+pyproject.toml
+tests/test_api_health.py
+thesis_agent.egg-info/PKG-INFO
+thesis_agent.egg-info/SOURCES.txt
+thesis_agent.egg-info/dependency_links.txt
+thesis_agent.egg-info/requires.txt
+thesis_agent.egg-info/top_level.txt

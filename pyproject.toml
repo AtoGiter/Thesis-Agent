@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "thesis-agent"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi",
+  "uvicorn",
+  "pydantic-settings",
+  "pymupdf",
+  "langdetect",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "httpx"]
+parse = ["docling"]
+
+[tool.setuptools]
+packages = ["thesis_agent"]
+
+[tool.setuptools.package-data]
+thesis_agent = ["static/*.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

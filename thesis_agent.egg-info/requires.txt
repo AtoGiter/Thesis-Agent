@@ -1,0 +1,12 @@
+fastapi
+uvicorn
+pydantic-settings
+pymupdf
+langdetect
+
+[dev]
+pytest
+httpx
+
+[parse]
+docling
