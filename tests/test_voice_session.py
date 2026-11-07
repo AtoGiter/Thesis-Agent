@@ -49,7 +49,7 @@ def test_data_changing_action_is_not_executed_before_confirmation():
     turn = say(s)
     assert execute.call_count == 0
     assert s.pending == ACTION
-    assert "Shall I do that?" in turn.spoken_text and "delete note 3" in turn.spoken_text
+    assert turn.spoken_text == "I can. Shall I delete note 3?"
 
 
 def test_yes_executes_exactly_once():
@@ -136,18 +136,18 @@ def test_release_without_press_raises():
 def test_german_confirmation_flow_end_to_end():
     s, _, execute, _ = make([T("Lösche es", "de"), T("Ja", "de")], AgentReply("Das geht.", ACTION))
     turn = say(s)
-    assert "Soll ich das tun?" in turn.spoken_text and "delete note 3" in turn.spoken_text
+    assert turn.spoken_text == "Das geht. Soll ich delete note 3?"
     turn = say(s)
     assert execute.call_count == 1 and turn.language == "de"
 
 
-@pytest.mark.parametrize("lang,question", [("en", "Shall I do that?"), ("de", "Soll ich das tun?")])
+@pytest.mark.parametrize("lang,question", [("en", "Shall I delete note 3?"), ("de", "Soll ich delete note 3?")])
 def test_confirmation_question_survives_shortening(lang, question):
     long = "Sentence one. " + "word " * 100
     s, *_ = make([T("go", lang)], AgentReply(long, ACTION), max_spoken_chars=30)
     turn = say(s)
     assert turn.spoken_text.startswith("Sentence one.")
-    assert turn.spoken_text.endswith("delete note 3")
+    assert turn.spoken_text.endswith(question)
     assert question in turn.spoken_text
     assert turn.display_text.startswith(long)
 
@@ -193,3 +193,9 @@ def test_tts_failure_while_asking_clears_pending():
         s.release(b"a")
     assert s.pending is None and s.state == "idle"
     assert execute.call_count == 0
+
+
+@pytest.mark.parametrize("lang,question", [("en", "Shall I do that?"), ("de", "Soll ich das tun?")])
+def test_empty_description_falls_back_to_generic_question(lang, question):
+    s, *_ = make([T("go", lang)], AgentReply("Ok.", PendingAction("", {})))
+    assert say(s).spoken_text.endswith(question)

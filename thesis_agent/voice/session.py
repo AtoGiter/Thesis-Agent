@@ -9,6 +9,12 @@ from .engines import SpeechToText, TextToSpeech
 
 @dataclass(frozen=True)
 class PendingAction:
+    """A data-changing action awaiting confirmation.
+
+    description is a short verb phrase in the conversation language, e.g.
+    "delete note 3" / "Notiz 3 löschen"; it is spoken as "Shall I {description}?".
+    """
+
     description: str
     payload: dict
 
@@ -35,14 +41,16 @@ class VoiceTurn:
 
 _MESSAGES = {
     "en": {
-        "ask": "Shall I do that? {description}",
+        "ask": "Shall I {description}?",
+        "ask_generic": "Shall I do that?",
         "cancelled": "Okay, cancelled.",
         "repeat": "Please say yes or no.",
         "empty": "I did not catch that.",
         "failed": "Sorry, something went wrong. The action was not completed.",
     },
     "de": {
-        "ask": "Soll ich das tun? {description}",
+        "ask": "Soll ich {description}?",
+        "ask_generic": "Soll ich das tun?",
         "cancelled": "Okay, abgebrochen.",
         "repeat": "Bitte sagen Sie ja oder nein.",
         "empty": "Das habe ich nicht verstanden.",
@@ -114,7 +122,10 @@ class VoiceSession:
             return reply.text, spoken_text
         self.pending = reply.pending_action
         self._unclear_count = 0
-        question = _MESSAGES[language]["ask"].format(description=reply.pending_action.description)
+        description = reply.pending_action.description.strip()
+        messages = _MESSAGES[language]
+        question = (messages["ask"].format(description=description) if description
+                    else messages["ask_generic"])
         # shorten only the agent text: the question must always be spoken in full
         return f"{reply.text} {question}", f"{spoken_text} {question}"
 
