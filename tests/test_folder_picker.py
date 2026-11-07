@@ -7,7 +7,7 @@ import sys
 
 import thesis_agent.api  # noqa: F401  (registers the submodule)
 
-api_module = sys.modules["thesis_agent.api.app"]
+api_module = sys.modules["thesis_agent.api.routes_papers"]
 from thesis_agent.api import create_app
 from thesis_agent.config import Settings
 from thesis_agent.folder_picker import pick_folder
