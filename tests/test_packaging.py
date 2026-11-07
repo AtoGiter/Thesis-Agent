@@ -1,0 +1,20 @@
+import fnmatch
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).parent.parent
+
+
+def test_pyproject_lists_every_package_dir():
+    cfg = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["setuptools"]
+    packages = cfg["packages"]
+    dirs = sorted(
+        ".".join(p.parent.relative_to(ROOT).parts) for p in (ROOT / "thesis_agent").rglob("__init__.py")
+    )
+    assert "thesis_agent.core" in dirs
+    for name in dirs:
+        if isinstance(packages, list):
+            assert name in packages, f"{name} missing from packages"
+        else:
+            include = packages["find"]["include"]
+            assert any(fnmatch.fnmatch(name, pat) for pat in include), f"{name} not matched by find.include"

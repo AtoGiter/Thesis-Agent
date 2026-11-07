@@ -20,8 +20,8 @@ dependencies = [
 dev = ["pytest", "playwright"]
 parse = ["docling"]
 
-[tool.setuptools]
-packages = ["thesis_agent"]
+[tool.setuptools.packages.find]
+include = ["thesis_agent*"]
 
 [tool.setuptools.package-data]
 thesis_agent = ["static/*.html"]
