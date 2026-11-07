@@ -36,3 +36,22 @@ def make_scanned_pdf(path: Path) -> Path:
     doc.save(path)
     doc.close()
     return path
+
+
+def make_encrypted_pdf(path: Path) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    doc = fitz.open()
+    doc.new_page().insert_textbox(fitz.Rect(50, 50, 550, 780), "secret", fontsize=10)
+    doc.save(path, encryption=fitz.PDF_ENCRYPT_AES_256, user_pw="u", owner_pw="o")
+    doc.close()
+    return path
+
+
+EN = (
+    "The model predictive controller minimizes primary energy consumption while "
+    "maximizing the self-sufficiency of the plant by using linear programming. "
+) * 6
+DE = (
+    "Der modellprädiktive Regler minimiert den Primärenergieverbrauch und erhöht "
+    "gleichzeitig die Eigenversorgung der Anlage durch lineare Optimierung. "
+) * 6
