@@ -48,3 +48,14 @@ def test_empty_pages_skipped():
 
 def test_no_pages_gives_no_chunks():
     assert make_chunks([], max_chars=100) == []
+
+
+def test_table_block_never_split_across_chunks():
+    rows = "\n".join(f"| r{i} | {i} | {i * 3} |" for i in range(40))
+    table = f"[[TABLE 1]]\n{rows}\n[[/TABLE]]"
+    page = ("word " * 120).strip() + "\n" + table + "\n" + ("tail " * 120).strip()
+    chunks = make_chunks([page], max_chars=len(table) + 100)
+    assert len(chunks) > 1
+    holders = [c for c in chunks if "[[TABLE 1]]" in c.text]
+    assert len(holders) == 1 and table in holders[0].text
+    assert sum(c.text.count("[[/TABLE]]") for c in chunks) == 1

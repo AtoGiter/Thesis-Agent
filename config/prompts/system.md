@@ -24,6 +24,10 @@ Rules:
   field; repeat a passage only if it is the sole text that answers a second field.
 - "value" is a short plain-language answer in your own words. Always include the concrete numbers and units
   the text gives (for example "12.4 % lower energy use", "24 h horizon, 15 min steps").
+- Parts of the text marked [[TABLE n]] ... [[/TABLE]] are tables rendered as Markdown rows. Results and
+  comparisons are often only there: read the column headers to know what each number is. A table row may be
+  quoted exactly as shown (with its | separators). Always state what a number compares (for example
+  baseline versus new method) and its unit.
 - Ignore reference lists and bibliographies completely.
 - limitations: weaknesses, assumptions, or shortcomings of the studied method or its evaluation.
   "author-stated" when the authors say it, "agent-inferred" when you conclude it from the quoted passage;

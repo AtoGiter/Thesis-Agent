@@ -28,16 +28,47 @@ def _squash(text: str) -> str:
     return re.sub(r"\s+", "", _LETTER_HYPHEN_LETTER.sub("", normalize_text(text)))
 
 
+_TABLE_BLOCK = re.compile(r"\[\[TABLE \d+\]\](.*?)\[\[/TABLE\]\]", re.DOTALL)
+_CELL_SPLIT = re.compile(r"(?<!\\)\|")
+
+
+def _row_cells(line: str) -> list[str]:
+    return [_squash(c.replace("\\|", "|")) for c in _CELL_SPLIT.split(line)]
+
+
+def _table_row_on_page(quote: str, page: str) -> bool:
+    cells = [c for c in _row_cells(quote) if c]
+    if not cells:
+        return False
+    for block in _TABLE_BLOCK.findall(page):
+        for line in block.splitlines():
+            have = [c for c in _row_cells(line) if c]
+            i = 0
+            for c in cells:
+                while i < len(have) and have[i] != c:
+                    i += 1
+                if i == len(have):
+                    break
+                i += 1
+            else:
+                return True
+    return False
+
+
 def verify_quote(quote: str, pages: list[str], claimed_page: int | None = None) -> int | None:
     """Return the 1-based page where the quote occurs (claimed page first), else None."""
     if len(normalize_text(quote)) < MIN_QUOTE_CHARS:
         return None
     needle = _squash(quote)
+    is_row = "|" in quote
     order = list(range(1, len(pages) + 1))
     if claimed_page is not None and 1 <= claimed_page <= len(pages):
         order.remove(claimed_page)
         order.insert(0, claimed_page)
     for n in order:
-        if needle in _squash(pages[n - 1]):
+        if is_row:
+            if _table_row_on_page(quote, pages[n - 1]):
+                return n
+        elif needle in _squash(pages[n - 1]):
             return n
     return None

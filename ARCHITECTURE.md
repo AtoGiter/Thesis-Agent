@@ -25,4 +25,5 @@ core       thesis_agent/core       schema, quotes, guard, budget, policy
 
 
 - Add or reword a field: edit `config/fields.yaml` (loaded by `thesis_agent/fields.py`).
+- Tables: `stages/parse.py` renders every table PyMuPDF finds as a `[[TABLE n]]` Markdown block appended to the page text (bump `PARSER_VERSION` when parsed text changes); `core/quotes.py` verifies a quote containing `|` as one table row.
 - Change the prompt: edit `config/prompts/system.md` or `config/fields.yaml`; the version updates by itself.

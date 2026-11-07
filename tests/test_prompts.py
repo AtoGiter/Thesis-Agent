@@ -72,3 +72,8 @@ def test_hash_changes_when_template_changes():
 def test_hash_ignores_disabled_fields():
     on = [spec("x", "Q one?")]
     assert prompt_hash(TEMPLATE, on) == prompt_hash(TEMPLATE, on + [spec("y", "Q two?", enabled=False)])
+
+
+def test_prompt_explains_table_blocks():
+    assert "[[TABLE n]]" in PROMPT and "Markdown" in PROMPT
+    assert "column headers" in PROMPT and "unit" in PROMPT

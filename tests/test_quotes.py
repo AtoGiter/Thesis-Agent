@@ -93,3 +93,35 @@ def test_range_cannot_become_one_number():
 def test_negative_number_not_confused_with_positive():
     pages = ["The correlation coefficient was found to be -0.3 overall in the sample."]
     assert verify_quote("correlation coefficient was found to be 0.3 overall", pages) is None
+
+
+_TBL = ("Runtime and savings flattened 21 14\n[[TABLE 1]]\n| Case | Hot | Cold |\n| --- | --- | --- |\n"
+        "| Runtime(days) | 21 | 14 |\n| Saving | 7.77% | -36.35% |\n[[/TABLE]]")
+
+
+def test_table_row_quote_verifies_when_all_cells_in_one_row():
+    assert verify_quote("| Runtime(days) | 21 | 14 |", ["x", _TBL], 2) == 2
+    assert verify_quote("Runtime(days) | 21 | 14", ["x", _TBL]) == 2
+
+
+def test_table_row_quote_with_one_number_changed_is_rejected():
+    assert verify_quote("| Runtime(days) | 22 | 14 |", [_TBL], 1) is None
+
+
+def test_table_row_cells_must_be_in_order():
+    assert verify_quote("| Runtime(days) | 14 | 21 |", [_TBL], 1) is None
+
+
+def test_cells_from_different_rows_do_not_verify():
+    assert verify_quote("| Runtime(days) | 7.77% | 14 |", [_TBL], 1) is None
+
+
+def test_quote_without_pipe_still_strict():
+    assert verify_quote("Runtime and savings flattened 21 14", [_TBL], 1) == 1
+    assert verify_quote("Runtime and savings flattened 21 15", [_TBL], 1) is None
+
+
+def test_percent_and_minus_signs_in_cells_survive():
+    assert verify_quote("| Saving | 7.77% | -36.35% |", [_TBL], 1) == 1
+    assert verify_quote("| Saving | 7.77% | 36.35% |", [_TBL], 1) is None
+    assert verify_quote("| Saving | 7.77 | -36.35% |", [_TBL], 1) is None

@@ -41,6 +41,34 @@ def _split_long(text: str, limit: int) -> list[str]:
     return pieces
 
 
+_TABLE = re.compile(r"\[\[TABLE \d+\]\].*?\[\[/TABLE\]\]", re.DOTALL)
+
+
+def _split_page(text: str, limit: int) -> list[str]:
+    """Split an over-long page at table-block boundaries first; a table block is never cut
+    (a single table longer than the limit stays whole in its own piece)."""
+    segments, pos = [], 0
+    for m in _TABLE.finditer(text):
+        segments += [(text[pos:m.start()], False), (m.group(), True)]
+        pos = m.end()
+    segments.append((text[pos:], False))
+    pieces: list[str] = []
+    cur = ""
+    for seg, is_table in segments:
+        seg = seg.strip()
+        if not seg:
+            continue
+        parts = [seg] if is_table else _split_long(seg, limit)
+        for part in parts:
+            if cur and len(cur) + 1 + len(part) > limit:
+                pieces.append(cur)
+                cur = ""
+            cur = f"{cur}\n{part}" if cur else part
+    if cur:
+        pieces.append(cur)
+    return pieces
+
+
 def make_chunks(pages: list[str], max_chars: int) -> list[Chunk]:
     chunks: list[Chunk] = []
     cur: list[tuple[int, str]] = []
@@ -58,7 +86,7 @@ def make_chunks(pages: list[str], max_chars: int) -> list[Chunk]:
             continue
         if len(text) > max_chars:
             flush()
-            for piece in _split_long(text, max_chars):
+            for piece in _split_page(text, max_chars):
                 chunks.append(Chunk(page_no, page_no, _marked(page_no, piece)))
             continue
         if cur and cur_len + len(text) > max_chars:
