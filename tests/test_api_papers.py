@@ -1,0 +1,73 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from tests.conftest import DE, EN, make_pdf
+from thesis_agent.api import create_app
+from thesis_agent.config import Settings
+
+
+@pytest.fixture
+def folder(tmp_path):
+    make_pdf(tmp_path / "papers" / "b_en.pdf", EN)
+    make_pdf(tmp_path / "papers" / "a_de.pdf", DE)
+    return tmp_path / "papers"
+
+
+def _client(tmp_path, **kw):
+    return TestClient(create_app(Settings(db_path=tmp_path / "t.db", cache_dir=tmp_path / "c", **kw)))
+
+
+def test_scan_then_list(tmp_path, folder):
+    c = _client(tmp_path)
+    r = c.post("/scan", json={"folder": str(folder)})
+    assert r.status_code == 200 and r.json()["total"] == 2 and r.json()["new"] == 2
+    rows = c.get("/papers").json()
+    assert [p["filename"] for p in rows] == ["a_de.pdf", "b_en.pdf"]
+    assert rows[0]["language"] == "de" and rows[0]["confidentiality"] == "unreviewed"
+
+
+def test_scan_uses_configured_folder_when_none_given(tmp_path, folder):
+    c = _client(tmp_path, papers_dir=folder)
+    assert c.post("/scan", json={"folder": None}).json()["total"] == 2
+
+
+def test_scan_without_folder_is_400(tmp_path):
+    r = _client(tmp_path).post("/scan", json={"folder": None})
+    assert r.status_code == 400 and "No papers folder set" in r.json()["detail"]
+
+
+def test_scan_missing_folder_is_404(tmp_path):
+    r = _client(tmp_path).post("/scan", json={"folder": str(tmp_path / "nope")})
+    assert r.status_code == 404 and "not found" in r.json()["detail"]
+
+
+def test_classify_updates_row(tmp_path, folder):
+    c = _client(tmp_path)
+    c.post("/scan", json={"folder": str(folder)})
+    pid = c.get("/papers").json()[0]["id"]
+    r = c.post(f"/papers/{pid}/confidentiality", json={"label": "confidential"})
+    assert r.status_code == 200 and r.json()["confidentiality"] == "confidential"
+    assert c.get("/papers").json()[0]["confidentiality"] == "confidential"
+
+
+def test_classify_unknown_id_404(tmp_path):
+    r = _client(tmp_path).post("/papers/999/confidentiality", json={"label": "unclassified"})
+    assert r.status_code == 404
+
+
+def test_classify_bad_label_422(tmp_path, folder):
+    c = _client(tmp_path)
+    c.post("/scan", json={"folder": str(folder)})
+    pid = c.get("/papers").json()[0]["id"]
+    assert c.post(f"/papers/{pid}/confidentiality", json={"label": "public"}).status_code == 422
+
+
+def test_list_hides_absolute_paths(tmp_path, folder):
+    c = _client(tmp_path)
+    c.post("/scan", json={"folder": str(folder)})
+    assert str(tmp_path) not in c.get("/papers").text
+
+
+def test_index_page_served(tmp_path):
+    r = _client(tmp_path).get("/")
+    assert r.status_code == 200 and "Scan folder" in r.text

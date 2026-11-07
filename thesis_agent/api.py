@@ -1,16 +1,77 @@
-"""FastAPI app. Routes are added task by task."""
-from fastapi import FastAPI
+"""FastAPI app: health, folder scan, paper list, confidentiality labels, and the papers page."""
+from dataclasses import asdict
+from pathlib import Path
+from typing import Iterator
+
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse
+from pydantic import BaseModel
 
 from thesis_agent.config import Settings, get_settings
+from thesis_agent.db import connect
+from thesis_agent.guard import Confidentiality, set_confidentiality
+from thesis_agent.inventory import scan_folder
+
+STATIC = Path(__file__).parent / "static"
+PAPER_FIELDS = "id, filename, pages, language, is_scanned, readable, confidentiality"
+
+
+class ScanRequest(BaseModel):
+    folder: str | None = None
+
+
+class ClassifyRequest(BaseModel):
+    label: Confidentiality
+
+
+def _paper(row) -> dict:
+    d = dict(row)
+    d["is_scanned"] = bool(d["is_scanned"])
+    d["readable"] = bool(d["readable"])
+    return d
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="Thesis Agent")
     app.state.settings = settings or get_settings()
 
+    def get_conn(request: Request) -> Iterator:
+        conn = connect(request.app.state.settings.db_path)
+        try:
+            yield conn
+        finally:
+            conn.close()
+
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.get("/", response_class=HTMLResponse)
+    def index() -> str:
+        return (STATIC / "index.html").read_text(encoding="utf-8")
+
+    @app.post("/scan")
+    def scan(body: ScanRequest, request: Request, conn=Depends(get_conn)) -> dict:
+        folder = body.folder or request.app.state.settings.papers_dir
+        if not folder:
+            raise HTTPException(400, "No papers folder set. Enter a folder path first.")
+        try:
+            return asdict(scan_folder(Path(folder), conn))
+        except FileNotFoundError as e:
+            raise HTTPException(404, str(e))
+
+    @app.get("/papers")
+    def papers(conn=Depends(get_conn)) -> list[dict]:
+        rows = conn.execute(f"SELECT {PAPER_FIELDS} FROM papers ORDER BY filename").fetchall()
+        return [_paper(r) for r in rows]
+
+    @app.post("/papers/{paper_id}/confidentiality")
+    def classify(paper_id: int, body: ClassifyRequest, conn=Depends(get_conn)) -> dict:
+        try:
+            set_confidentiality(conn, paper_id, body.label)
+        except KeyError:
+            raise HTTPException(404, f"Paper {paper_id} not found")
+        return _paper(conn.execute(f"SELECT {PAPER_FIELDS} FROM papers WHERE id = ?", (paper_id,)).fetchone())
 
     return app
 
