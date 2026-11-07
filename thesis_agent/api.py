@@ -11,7 +11,9 @@ from pydantic import BaseModel
 
 from thesis_agent.config import Settings, get_settings
 from thesis_agent.db import connect
-from thesis_agent.guard import Confidentiality, set_confidentiality
+from pydantic import Field
+
+from thesis_agent.guard import Confidentiality, set_confidentiality, set_confidentiality_many
 from thesis_agent.inventory import scan_folder
 
 STATIC = Path(__file__).parent / "static"
@@ -24,6 +26,11 @@ class ScanRequest(BaseModel):
 
 
 class ClassifyRequest(BaseModel):
+    label: Confidentiality
+
+
+class BulkClassifyRequest(BaseModel):
+    ids: list[int] = Field(min_length=1)
     label: Confidentiality
 
 
@@ -78,6 +85,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def papers(conn=Depends(get_conn)) -> list[dict]:
         rows = conn.execute(f"SELECT {PAPER_FIELDS} FROM papers ORDER BY filename").fetchall()
         return [_paper(r) for r in rows]
+
+    @app.post("/papers/confidentiality")
+    def classify_many(body: BulkClassifyRequest, conn=Depends(get_conn)) -> dict:
+        try:
+            return {"updated": set_confidentiality_many(conn, body.ids, body.label)}
+        except KeyError as e:
+            raise HTTPException(404, f"Paper {e.args[0]} not found")
 
     @app.post("/papers/{paper_id}/confidentiality")
     def classify(paper_id: int, body: ClassifyRequest, conn=Depends(get_conn)) -> dict:

@@ -95,3 +95,27 @@ def test_same_origin_post_allowed(tmp_path, folder):
         "/scan", json={"folder": str(folder)}, headers={"Origin": "http://127.0.0.1:8000"}
     )
     assert r.status_code == 200
+
+
+def test_bulk_classify(tmp_path, folder):
+    c = _client(tmp_path)
+    c.post("/scan", json={"folder": str(folder)})
+    ids = [p["id"] for p in c.get("/papers").json()]
+    r = c.post("/papers/confidentiality", json={"ids": ids, "label": "unclassified"})
+    assert r.status_code == 200 and r.json() == {"updated": 2}
+    assert {p["confidentiality"] for p in c.get("/papers").json()} == {"unclassified"}
+
+
+def test_bulk_unknown_id_404_and_nothing_changes(tmp_path, folder):
+    c = _client(tmp_path)
+    c.post("/scan", json={"folder": str(folder)})
+    ids = [p["id"] for p in c.get("/papers").json()]
+    r = c.post("/papers/confidentiality", json={"ids": [*ids, 999], "label": "unclassified"})
+    assert r.status_code == 404
+    assert {p["confidentiality"] for p in c.get("/papers").json()} == {"unreviewed"}
+
+
+def test_bulk_empty_ids_and_bad_label_422(tmp_path):
+    c = _client(tmp_path)
+    assert c.post("/papers/confidentiality", json={"ids": [], "label": "confidential"}).status_code == 422
+    assert c.post("/papers/confidentiality", json={"ids": [1], "label": "public"}).status_code == 422

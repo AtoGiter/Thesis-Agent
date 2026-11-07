@@ -32,6 +32,25 @@ def set_confidentiality(conn: sqlite3.Connection, paper_id: int, label: Confiden
     conn.commit()
 
 
+def set_confidentiality_many(
+    conn: sqlite3.Connection, paper_ids: list[int], label: Confidentiality
+) -> int:
+    """All-or-nothing: if any id is unknown, KeyError and nothing changes. Returns rows updated."""
+    if label not in _LABELS:
+        raise ValueError(f"Unknown confidentiality label: {label!r}")
+    ids = sorted(set(paper_ids))
+    if not ids:
+        raise ValueError("No papers selected.")
+    marks = ",".join("?" * len(ids))
+    found = {r["id"] for r in conn.execute(f"SELECT id FROM papers WHERE id IN ({marks})", ids)}
+    missing = [i for i in ids if i not in found]
+    if missing:
+        raise KeyError(missing[0])
+    conn.execute(f"UPDATE papers SET confidentiality = ? WHERE id IN ({marks})", [label, *ids])
+    conn.commit()
+    return len(ids)
+
+
 def assert_sendable(conn: sqlite3.Connection, paper_id: int) -> None:
     state = _state(conn, paper_id)
     if state != "unclassified":
