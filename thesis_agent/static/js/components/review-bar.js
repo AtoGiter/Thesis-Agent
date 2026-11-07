@@ -51,7 +51,12 @@ export function reviewBar(c, reload) {
   const bar = el("div", "review-bar");
   const row = el("div", "review-actions");
   const err = el("span", "review-error"); err.setAttribute("role", "alert");
-  const mk = (text) => { const b = el("button", null, text); b.setAttribute("aria-label", text + ": " + c.label); return b; };
+  const mk = (text) => {
+    const b = el("button", null, text);
+    b.setAttribute("aria-label", text + ": " + c.label);
+    b.dataset.focusKey = c.key + ":" + text.toLowerCase().replace(" ", "-");
+    return b;
+  };
   const approve = mk("Approve"), edit = mk("Edit"), note = mk("Add note");
   const url = "/api/v1/claims/" + c.claim_id + "/review";
   let form = null;
@@ -59,12 +64,14 @@ export function reviewBar(c, reload) {
   const open = (btn, label, initial, send) => {
     if (form) form.remove();
     err.textContent = "";
-    form = textForm(label, initial, async (text) => { await send(text); await reload(); }, () => close(btn));
+    form = textForm(label, initial, async (text) => {
+      await send(text); await reload(btn.dataset.focusKey, "Saved.", bar);
+    }, () => close(btn));
     bar.append(form);
   };
   approve.addEventListener("click", async () => {
     err.textContent = "";
-    try { await patch(url, { action: "approve" }); await reload(); } catch (e) { err.textContent = e.message; }
+    try { await patch(url, { action: "approve" }); await reload(approve.dataset.focusKey, "Approved.", bar); } catch (e) { err.textContent = e.message; }
   });
   edit.addEventListener("click", () => open(edit, "Your edited answer", c.value,
     (t) => patch(url, { action: "edit", edited_value: t })));
@@ -75,28 +82,32 @@ export function reviewBar(c, reload) {
   return bar;
 }
 
-// For a field the model left empty: "Add my own note", or the saved note labelled "(my own note)".
-export function ownNoteBar(f, runId, reload) {
+// For a field the model left empty: "Add my own note"; once saved, the note labelled "(my own note)" with Edit only.
+export function ownNoteBar(f, key, runId, reload) {
   const wrap = el("div", "review-bar");
+  const err = el("span", "review-error"); err.setAttribute("role", "alert");
+  const row = el("div", "review-actions");
+  let form = null;
+  const b = el("button", null, f.own_note ? "Edit" : "Add my own note");
+  b.setAttribute("aria-label", b.textContent + ": " + f.label);
+  b.dataset.focusKey = key + (f.own_note ? ":own-edit" : ":own-note");
+  const open = (initial, send) => {
+    if (form) form.remove();
+    form = textForm("Your own note", initial, async (text) => {
+      await send(text); await reload(b.dataset.focusKey, "Saved.", wrap);
+    }, () => { form.remove(); form = null; b.focus(); });
+    wrap.append(form);
+  };
   if (f.own_note) {
     const p = el("p", "own-note");
     p.append(f.own_note, " ", el("span", "own-note-label", "(my own note)"));
     wrap.append(p);
-    return wrap;
+    b.addEventListener("click", () => open(f.own_note,
+      (t) => patch("/api/v1/claims/" + f.own_note_id + "/review", { action: "edit", edited_value: t })));
+  } else {
+    b.addEventListener("click", () => open("",
+      (text) => post("/api/v1/runs/" + runId + "/fields/" + encodeURIComponent(f.name) + "/note", { text })));
   }
-  const err = el("span", "review-error"); err.setAttribute("role", "alert");
-  const b = el("button", null, "Add my own note");
-  b.setAttribute("aria-label", "Add my own note: " + f.label);
-  let form = null;
-  b.addEventListener("click", () => {
-    if (form) form.remove();
-    form = textForm("Your own note", "", async (text) => {
-      await post("/api/v1/runs/" + runId + "/fields/" + encodeURIComponent(f.name) + "/note", { text });
-      await reload();
-    }, () => { form.remove(); form = null; b.focus(); });
-    wrap.append(form);
-  });
-  const row = el("div", "review-actions");
   row.append(b, err);
   wrap.append(row);
   return wrap;

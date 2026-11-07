@@ -163,3 +163,106 @@ def test_review_ui_has_no_console_errors(make_env, browser):
     solver(pg).get_by_role("button", name="Approve").click()
     pg.wait_for_selector(".chip.approved")
     assert problems == []
+
+
+def add_own(pg, text="mine"):
+    card = unanswered(pg)
+    card.get_by_role("button", name="Add my own note").click()
+    card.get_by_label("Your own note").fill(text)
+    card.get_by_role("button", name="Save").click()
+    pg.wait_for_selector(".own-note")
+
+
+def own_card(pg):
+    return pg.locator(".field", has=pg.locator(".own-note")).first
+
+
+def active_is(loc):
+    return loc.evaluate("e => e === document.activeElement")
+
+
+def test_edit_own_note_changes_displayed_text_and_keeps_label(make_env, browser):
+    env = make_env(extracted=1)
+    pg = open_results(browser, env)
+    add_own(pg, "first")
+    card = own_card(pg)
+    card.get_by_role("button", name="Edit").click()
+    area = card.get_by_label("Your own note")
+    assert area.input_value() == "first"
+    area.fill("second")
+    card.get_by_role("button", name="Save").click()
+    pg.locator(".own-note:has-text('second')").wait_for()
+    text = pg.locator(".own-note").first.inner_text()
+    assert "(my own note)" in text and "first" not in text
+
+
+def test_own_note_has_only_an_edit_button(make_env, browser):
+    env = make_env(extracted=1)
+    pg = open_results(browser, env)
+    add_own(pg)
+    card = own_card(pg)
+    assert card.get_by_role("button", name="Edit").count() == 1
+    assert card.get_by_role("button", name="Approve").count() == 0
+    assert card.get_by_role("button", name="Add note").count() == 0
+
+
+def test_focus_returns_to_the_same_button_after_approve(make_env, browser):
+    env = make_env(extracted=1)
+    pg = open_results(browser, env)
+    solver(pg).get_by_role("button", name="Approve").click()
+    pg.wait_for_selector(".chip.approved")
+    assert active_is(solver(pg).get_by_role("button", name="Approve"))
+
+
+def test_focus_returns_to_edit_button_after_save(make_env, browser):
+    env = make_env(extracted=1)
+    pg = open_results(browser, env)
+    card = solver(pg)
+    card.get_by_role("button", name="Edit").click()
+    card.get_by_label("Your edited answer").fill("Gurobi")
+    card.get_by_role("button", name="Save").click()
+    pg.wait_for_selector(".chip.edited")
+    assert active_is(solver(pg).get_by_role("button", name="Edit"))
+
+
+def test_focus_after_add_note_lands_on_the_card_or_its_button(make_env, browser):
+    env = make_env(extracted=1)
+    pg = open_results(browser, env)
+    card = solver(pg)
+    card.get_by_role("button", name="Add note").click()
+    card.get_by_label("Your note").fill("n")
+    card.get_by_role("button", name="Save").click()
+    pg.wait_for_selector(".review-note")
+    assert pg.evaluate("document.activeElement.tagName") != "BODY"
+    assert pg.evaluate("!!document.activeElement.closest('.field') && document.activeElement.closest('.field')"
+                       ".textContent.includes('Solver')")
+
+
+def test_saved_message_is_in_a_polite_live_region(make_env, browser):
+    env = make_env(extracted=1)
+    pg = open_results(browser, env)
+    assert pg.get_attribute("#msg", "aria-live") == "polite" and pg.get_attribute("#msg", "role") == "status"
+    solver(pg).get_by_role("button", name="Approve").click()
+    pg.locator("#msg:has-text('Approved.')").wait_for()
+    card = solver(pg)
+    card.get_by_role("button", name="Edit").click()
+    card.get_by_label("Your edited answer").fill("G")
+    card.get_by_role("button", name="Save").click()
+    pg.locator("#msg:has-text('Saved.')").wait_for()
+
+
+def test_focus_not_stolen_if_user_moved_elsewhere(make_env, browser):
+    env = make_env(extracted=1)
+    pg = open_results(browser, env)
+    held = []
+    pg.route("**/api/v1/papers/1/extraction*", lambda route: held.append(route) if not held else route.continue_())
+    solver(pg).get_by_role("button", name="Approve").click()
+    for _ in range(100):
+        if held:
+            break
+        pg.wait_for_timeout(50)
+    assert held
+    pg.locator("button.back").focus()
+    held[0].continue_()
+    pg.wait_for_selector(".chip.approved")
+    assert active_is(pg.locator("button.back"))

@@ -42,7 +42,7 @@ export function resultsView({ id }) {
   const app = $("app");
   const back = el("button", "back", "← All papers");
   back.addEventListener("click", () => go("papers"));
-  const msg = el("div"); msg.id = "msg"; msg.setAttribute("role", "status");
+  const msg = el("div"); msg.id = "msg"; msg.setAttribute("role", "status"); msg.setAttribute("aria-live", "polite");
   const body = el("section"); body.id = "results";
   app.replaceChildren(back, msg, body);
   const model = modelControl();
@@ -53,9 +53,27 @@ export function resultsView({ id }) {
   };
 
   let shown = null;  // the run on screen, so a saved review reloads that run, not the newest one
-  const reload = () => load(shown);
+  // Re-render after a saved review, then put keyboard focus back where the user was (see restoreFocus).
+  const reload = async (key, message, origin) => {
+    await load(shown, () => {
+      const a = document.activeElement;  // read just before the page is replaced
+      return !a || a === document.body || (origin && origin.contains(a));
+    }, key);
+    if (key) setMsg(message || "Saved.");
+  };
 
-  async function load(runId) {
+  function restoreFocus(key) {
+    const sel = (k) => '[data-focus-key="' + k + '"]';
+    let target = body.querySelector(sel(key));
+    if (!target) {  // that button is gone (e.g. "Add my own note" after saving): use the card itself
+      const card = body.querySelector('[data-card="' + key.split(":").slice(0, 2).join(":") + '"]');
+      target = card && (card.querySelector(".fname") || card);
+      if (target) target.tabIndex = -1;
+    }
+    if (target) target.focus();
+  }
+
+  async function load(runId, mayRestore, key) {
     const runs = await get("/api/v1/papers/" + id + "/runs");
     if (!alive) return;
     if (!runs.some((r) => r.status === "done")) return showUnread();
@@ -75,9 +93,11 @@ export function resultsView({ id }) {
     }
     ex.fields.forEach((f) => parts.push(fieldCard(f, ctx)));
     if (ex.limitations.length) parts.push(limitationsCard(ex.limitations, ctx));
+    const restore = !!key && mayRestore();
     body.replaceChildren(...parts);
+    if (restore) restoreFocus(key);
     model.load();
-    setMsg("");
+    if (!key) setMsg("");
   }
 
   async function showUnread() {

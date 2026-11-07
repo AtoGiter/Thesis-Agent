@@ -42,7 +42,9 @@ def add_review(conn: sqlite3.Connection, claim_id: int, action: str, edited_valu
                note: str | None = None) -> int:
     if action not in ACTIONS:
         raise ReviewError(f'Unknown action "{action}". Use approve, edit or note.')
-    _claim(conn, claim_id)
+    claim = _claim(conn, claim_id)
+    if claim["supporting_note"] is not None and action != "edit":
+        raise ReviewError("Your own note can only be edited.")
     edited = _text(edited_value, "edited answer") if action == "edit" else None
     text = _text(note, "note") if action == "note" else None
     with conn:

@@ -62,7 +62,7 @@ def test_extraction_out_keys(client):
     assert set(body["meta"]) == {"status", "model", "prompt_version", "created_at", "error"}
     solver = next(f for f in body["fields"] if f["name"] == "solver")
     assert set(solver) == {"name", "label", "group", "question", "value", "evidence", "claim_id", "model_value",
-                      "review", "note", "own_note"}
+                      "review", "note", "own_note", "own_note_id"}
     assert set(solver["evidence"][0]) == {"quote", "page"}
     assert set(body["limitations"][0]) == {"value", "quote", "page", "verified", "kind", "evidence", "claim_id", "review",
                                            "model_value", "note"}

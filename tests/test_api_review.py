@@ -106,7 +106,7 @@ def test_extraction_keys_pinned_after_the_change(env):
     _, c = env
     body, s = _solver(c)
     assert set(s) == {"name", "label", "group", "question", "value", "evidence", "claim_id", "model_value",
-                      "review", "note", "own_note"}
+                      "review", "note", "own_note", "own_note_id"}
     assert set(body["limitations"][0]) == {"value", "quote", "page", "verified", "kind", "evidence", "claim_id",
                                            "review", "model_value", "note"}
 
@@ -134,3 +134,37 @@ def test_review_routes_do_not_create_runs_or_jobs(env):
 def test_old_paths_do_not_exist_for_review_routes(env):
     _, c = env
     assert c.patch("/claims/1/review", json={"action": "approve"}).status_code in (404, 405)
+
+
+def _own(c):
+    body, _s = _solver(c)
+    empty = next(f for f in body["fields"] if f["model_value"] is None)
+    cid = c.post(f"/api/v1/runs/{body['run_id']}/fields/{empty['name']}/note", json={"text": "first"}).json()["claim_id"]
+    return empty["name"], cid
+
+
+def test_patch_edit_on_own_note_claim_updates_own_note_in_extraction(env):
+    _, c = env
+    name, cid = _own(c)
+    r = c.patch(f"/api/v1/claims/{cid}/review", json={"action": "edit", "edited_value": "second"})
+    assert r.status_code == 200
+    assert r.json() == {"claim_id": cid, "review": "edited", "value": "second", "model_value": "first", "note": None}
+    f = next(x for x in c.get("/api/v1/papers/1/extraction").json()["fields"] if x["name"] == name)
+    assert f["own_note"] == "second" and f["own_note_id"] == cid and f["value"] is None and f["claim_id"] is None
+
+
+def test_patch_approve_on_own_note_is_422_plain(env):
+    _, c = env
+    _n, cid = _own(c)
+    for body in ({"action": "approve"}, {"action": "note", "note": "x"}):
+        r = c.patch(f"/api/v1/claims/{cid}/review", json=body)
+        assert r.status_code == 422 and r.json()["detail"] == "Your own note can only be edited."
+
+
+def test_extraction_exposes_own_note_id_and_none_otherwise(env):
+    _, c = env
+    body, s = _solver(c)
+    assert all(f["own_note_id"] is None for f in body["fields"])
+    name, cid = _own(c)
+    fields = c.get("/api/v1/papers/1/extraction").json()["fields"]
+    assert {f["name"]: f["own_note_id"] for f in fields if f["own_note_id"]} == {name: cid}

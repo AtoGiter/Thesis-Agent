@@ -44,7 +44,8 @@ class FieldOut(BaseModel):
     model_value: str | None
     review: ReviewState
     note: str | None
-    own_note: str | None  # the author's own note for a field the model left empty
+    own_note: str | None  # the author's own note for a field the model left empty (its effective text)
+    own_note_id: int | None
 
 
 class ClaimOut(BaseModel):

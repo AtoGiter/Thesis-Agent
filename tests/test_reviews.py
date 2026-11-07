@@ -142,3 +142,21 @@ def test_save_record_on_a_reviewed_run_deletes_its_reviews_documented(conn):
     add_review(conn, cid, "approve")
     runs.save_record(conn, rid, ExtractionRecord(fields={"solver": _claim()}))
     assert conn.execute("SELECT COUNT(*) FROM reviews").fetchone()[0] == 0  # documented warning, not a feature
+
+
+def test_own_note_can_be_edited_and_effective_text_is_the_edit(conn):
+    rid = _run(conn)
+    nid = add_own_note(conn, rid, "gap", "first")
+    add_review(conn, nid, "edit", edited_value="  second ")
+    assert effective_value(conn, nid) == "second"
+    assert conn.execute("SELECT value FROM claims WHERE id = ?", (nid,)).fetchone()[0] == "first"
+    assert review_state(conn, nid) == "edited"
+
+
+def test_own_note_refuses_approve_and_note_actions(conn):
+    rid = _run(conn)
+    nid = add_own_note(conn, rid, "gap", "first")
+    for action, kw in (("approve", {}), ("note", {"note": "x"})):
+        with pytest.raises(ReviewError, match="Your own note can only be edited."):
+            add_review(conn, nid, action, **kw)
+    assert conn.execute("SELECT COUNT(*) FROM reviews").fetchone()[0] == 0

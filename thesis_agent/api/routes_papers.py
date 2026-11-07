@@ -110,7 +110,8 @@ def routes(get_conn) -> APIRouter:
                 "claim_id": cid, "model_value": claim.value if claim else None,
                 "review": review_state(conn, cid) if cid else "none",
                 "note": latest_note(conn, cid) if cid else None,
-                "own_note": notes[spec.name][1] if not claim and spec.name in notes else None,
+                "own_note": effective_value(conn, notes[spec.name][0]) if not claim and spec.name in notes else None,
+                "own_note_id": notes[spec.name][0] if not claim and spec.name in notes else None,
             })
         limitations = [{**c.model_dump(), "claim_id": cid, "model_value": c.value,
                         "value": effective_value(conn, cid), "review": review_state(conn, cid),
