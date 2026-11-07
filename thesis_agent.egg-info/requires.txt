@@ -7,6 +7,7 @@ langdetect
 [dev]
 pytest
 httpx
+playwright
 
 [parse]
 docling

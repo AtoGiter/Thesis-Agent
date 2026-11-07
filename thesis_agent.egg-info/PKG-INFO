@@ -10,5 +10,6 @@ Requires-Dist: langdetect
 Provides-Extra: dev
 Requires-Dist: pytest; extra == "dev"
 Requires-Dist: httpx; extra == "dev"
+Requires-Dist: playwright; extra == "dev"
 Provides-Extra: parse
 Requires-Dist: docling; extra == "parse"

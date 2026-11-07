@@ -1,1 +1,173 @@
-<!doctype html><title>Thesis Agent</title><button>Scan folder</button>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thesis Agent</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --surface: #ffffff; --text: #1b1f24; --muted: #5d6673; --line: #e2e6eb;
+    --accent: #1d5fd1; --accent-text: #ffffff;
+    --ok-bg: #e3f4e8; --ok-text: #14602b;
+    --warn-bg: #fdf0d5; --warn-text: #7a4d00;
+    --lock-bg: #fbe3e3; --lock-text: #8a1c1c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14171b; --surface: #1d2127; --text: #e8ebef; --muted: #98a2b0; --line: #2f353d;
+      --accent: #6aa0f5; --accent-text: #0d1a30;
+      --ok-bg: #173a24; --ok-text: #8fe0a8;
+      --warn-bg: #43330f; --warn-text: #f2cf84;
+      --lock-bg: #461b1b; --lock-text: #f4a3a3;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 20px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .card b { display: block; font-size: 24px; line-height: 1.2; }
+  .card span { color: var(--muted); font-size: 13px; }
+  .bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+  input[type=text] { flex: 1 1 280px; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--line);
+                     background: var(--surface); color: var(--text); font: inherit; }
+  button { padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface);
+           color: var(--text); font: inherit; cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  button:disabled { opacity: .55; cursor: default; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #msg { min-height: 22px; margin: 6px 0 16px; color: var(--muted); }
+  #msg.error { color: var(--lock-text); }
+  .tablewrap { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  tr:last-child td { border-bottom: 0; }
+  td.name { word-break: break-word; }
+  .chip { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .chip.unclassified { background: var(--ok-bg); color: var(--ok-text); }
+  .chip.unreviewed { background: var(--warn-bg); color: var(--warn-text); }
+  .chip.confidential { background: var(--lock-bg); color: var(--lock-text); }
+  .flag { color: var(--muted); font-size: 12px; }
+  .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  .empty { padding: 28px; text-align: center; color: var(--muted); }
+  @media (max-width: 560px) { th:nth-child(2), td:nth-child(2), th:nth-child(3), td:nth-child(3) { display: none; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Thesis Agent</h1>
+  <p class="sub">Your papers. Nothing leaves this computer unless you mark a paper <b>OK to send</b>.</p>
+
+  <div class="cards" id="cards"></div>
+
+  <div class="bar">
+    <input type="text" id="folder" placeholder="Folder with your PDFs, e.g. /Users/you/papers" aria-label="Papers folder">
+    <button class="primary" id="scan">Scan folder</button>
+  </div>
+  <div id="msg" role="status"></div>
+
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Paper</th><th>Pages</th><th>Language</th><th>Status</th><th>Mark as</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const LABEL = { unreviewed: "Not reviewed", confidential: "Confidential", unclassified: "OK to send" };
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function setMsg(text, isError) {
+  $("msg").textContent = text;
+  $("msg").className = isError ? "error" : "";
+}
+
+async function api(path, body) {
+  const res = await fetch(path, body ? {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  } : undefined);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Request failed");
+  return data;
+}
+
+function renderCards(papers) {
+  const langs = {};
+  papers.forEach((p) => { if (p.language) langs[p.language] = (langs[p.language] || 0) + 1; });
+  const items = [
+    [papers.length, "papers"],
+    [papers.filter((p) => p.confidentiality === "unreviewed").length, "not reviewed yet"],
+    [papers.filter((p) => p.confidentiality === "confidential").length, "confidential"],
+    [papers.filter((p) => p.is_scanned).length, "scanned (no text)"],
+    [papers.filter((p) => !p.readable).length, "unreadable"],
+    [Object.entries(langs).map(([k, v]) => k.toUpperCase() + " " + v).join(" · ") || "–", "languages"],
+  ];
+  const box = $("cards");
+  box.replaceChildren(...items.map(([n, label]) => {
+    const c = el("div", "card");
+    c.append(el("b", null, String(n)), el("span", null, label));
+    return c;
+  }));
+}
+
+function renderRows(papers) {
+  const body = $("rows");
+  if (!papers.length) {
+    const tr = el("tr"); const td = el("td", "empty", "No papers yet. Enter a folder above and press Scan folder.");
+    td.colSpan = 5; tr.append(td); body.replaceChildren(tr); return;
+  }
+  body.replaceChildren(...papers.map((p) => {
+    const tr = el("tr");
+    const name = el("td", "name", p.filename);
+    if (!p.readable) name.append(el("div", "flag", "Unreadable (damaged or password-protected)"));
+    else if (p.is_scanned) name.append(el("div", "flag", "Scanned: no text layer, needs OCR"));
+    const status = el("td"); status.append(el("span", "chip " + p.confidentiality, LABEL[p.confidentiality]));
+    const actions = el("td"); const wrap = el("div", "actions");
+    [["confidential", "Confidential"], ["unclassified", "OK to send"]].forEach(([label, text]) => {
+      const b = el("button", null, text);
+      b.disabled = p.confidentiality === label;
+      b.addEventListener("click", () => classify(p.id, label));
+      wrap.append(b);
+    });
+    actions.append(wrap);
+    tr.append(name, el("td", null, p.pages ?? "–"), el("td", null, p.language ? p.language.toUpperCase() : "–"), status, actions);
+    return tr;
+  }));
+}
+
+async function refresh() {
+  const papers = await api("/papers");
+  renderCards(papers); renderRows(papers);
+}
+
+async function classify(id, label) {
+  try { await api("/papers/" + id + "/confidentiality", { label }); await refresh(); setMsg("Saved."); }
+  catch (e) { setMsg(e.message, true); }
+}
+
+$("scan").addEventListener("click", async () => {
+  const btn = $("scan"); btn.disabled = true; setMsg("Scanning…");
+  try {
+    const r = await api("/scan", { folder: $("folder").value.trim() || null });
+    await refresh();
+    setMsg("Scan finished: " + r.new + " new, " + r.duplicates + " duplicate copies skipped.");
+  } catch (e) { setMsg(e.message, true); }
+  finally { btn.disabled = false; }
+});
+
+refresh().catch((e) => setMsg(e.message, true));
+</script>
+</body>
+</html>
