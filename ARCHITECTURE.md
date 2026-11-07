@@ -25,3 +25,4 @@ core       thesis_agent/core       schema, quotes, guard, budget, policy
 
 
 - Add or reword a field: edit `config/fields.yaml` (loaded by `thesis_agent/fields.py`).
+- Change the prompt: edit `config/prompts/system.md` or `config/fields.yaml`; the version updates by itself.

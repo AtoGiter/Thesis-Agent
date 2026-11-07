@@ -7,6 +7,7 @@ import sys
 
 from thesis_agent.core.budget import BudgetExceeded, BudgetGuard
 from thesis_agent.config import Settings
+from thesis_agent.fields import ConfigError, load_fields
 from thesis_agent.store.db import connect
 from thesis_agent.stages.extract import extract_paper
 from thesis_agent.core.guard import ConfidentialPaperError
@@ -27,6 +28,15 @@ def main(argv: list[str] | None = None, provider: LLMProvider | None = None) -> 
         print("Choose --paper ID (repeatable) or --all.", file=sys.stderr)
         return 2
     settings = Settings()
+    try:
+        fields = load_fields(settings.fields_path)
+        template = settings.template_path.read_text(encoding="utf-8")
+    except ConfigError as e:
+        print(" ".join(str(e).split()), file=sys.stderr)
+        return 2
+    except OSError:
+        print(f"Prompt template not found: {settings.template_path}. It should be at config/prompts/system.md.", file=sys.stderr)
+        return 2
     if provider is None:
         model = args.model or settings.llm_model
         if not model:
@@ -46,7 +56,8 @@ def main(argv: list[str] | None = None, provider: LLMProvider | None = None) -> 
             failed += 1
             continue
         try:
-            res = extract_paper(conn, pid, provider, settings, budget=budget, force=args.force)
+            res = extract_paper(conn, pid, provider, settings, budget=budget, force=args.force,
+                               fields=fields, template=template)
         except (ConfidentialPaperError, ProviderPolicyError, BudgetExceeded) as e:
             print(f"{pid}  {names[pid]}  refused: {e}")
             failed += 1

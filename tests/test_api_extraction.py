@@ -7,9 +7,9 @@ from tests.fakes import FakeProvider
 from thesis_agent.api import create_app
 from thesis_agent.config import Settings
 from thesis_agent.store.db import connect
+from thesis_agent.fields import load_fields
 from thesis_agent.stages.extract import extract_paper
 from thesis_agent.stages.ingest import scan_folder
-from thesis_agent.core.schema import FIELD_NAMES, FIELD_QUESTIONS
 
 PAGE = "Method. We solve a linear program with the HiGHS solver over a rolling horizon of twenty-four hours."
 
@@ -21,7 +21,8 @@ def _client_with_extraction(tmp_path):
     scan_folder(tmp_path / "p", conn)
     reply = json.dumps({"fields": {"solver": {"value": "HiGHS", "evidence": [
         {"quote": "solve a linear program with the HiGHS solver", "page": 1}]}}, "limitations": [], "sector": None})
-    extract_paper(conn, 1, FakeProvider([reply]), settings)
+    extract_paper(conn, 1, FakeProvider([reply]), settings,
+                  fields=load_fields(settings.fields_path), template=settings.template_path.read_text())
     conn.close()
     return TestClient(create_app(settings), base_url="http://127.0.0.1")
 
@@ -31,9 +32,9 @@ def test_extraction_endpoint_lists_every_field_with_question_and_evidence(tmp_pa
     r = c.get("/papers/1/extraction")
     assert r.status_code == 200
     body = r.json()
-    assert [f["name"] for f in body["fields"]] == list(FIELD_NAMES)
+    assert [f["name"] for f in body["fields"]] == [f.name for f in load_fields(Settings().fields_path)]
     solver = next(f for f in body["fields"] if f["name"] == "solver")
-    assert solver["question"] == FIELD_QUESTIONS["solver"] and solver["value"] == "HiGHS"
+    assert solver["question"] == next(f.question for f in load_fields(Settings().fields_path) if f.name == "solver") and solver["value"] == "HiGHS"
     assert solver["evidence"] == [{"quote": "solve a linear program with the HiGHS solver", "page": 1}]
     assert next(f for f in body["fields"] if f["name"] == "economics")["evidence"] == []
     assert body["meta"]["prompt_version"] and body["meta"]["model"] == "fake-model"

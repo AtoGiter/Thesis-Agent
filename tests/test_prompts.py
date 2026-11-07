@@ -1,31 +1,49 @@
+from pathlib import Path
+
+from thesis_agent.core.schema import SECTORS
+from thesis_agent.fields import FieldSpec, load_fields
 from thesis_agent.stages.chunking import Chunk
-from thesis_agent.stages.prompts import PROMPT_VERSION, SYSTEM_PROMPT, build_user_prompt
-from thesis_agent.core.schema import FIELD_NAMES, SECTORS
+from thesis_agent.stages.prompts import build_system_prompt, build_user_prompt, prompt_hash
+
+ROOT = Path(__file__).resolve().parent.parent
+FIELDS = load_fields(ROOT / "config" / "fields.yaml")
+TEMPLATE = (ROOT / "config" / "prompts" / "system.md").read_text(encoding="utf-8")
+PROMPT = build_system_prompt(TEMPLATE, FIELDS, SECTORS)
 
 
-def test_prompt_version_is_set():
-    assert PROMPT_VERSION == "v3"
+def spec(name, question, enabled=True):
+    return FieldSpec(name=name, label=name, group="g", question=question, enabled=enabled)
 
 
-def test_system_prompt_names_every_field():
-    for name in FIELD_NAMES:
-        assert name in SYSTEM_PROMPT
+def test_prompt_lists_every_enabled_field_question_once():
+    for f in FIELDS:
+        assert PROMPT.count(f"- {f.name}: {f.question}") == 1
+
+
+def test_prompt_has_no_leftover_placeholders():
+    assert "{fields}" not in PROMPT and "{sectors}" not in PROMPT
 
 
 def test_system_prompt_names_sectors_and_limitation_kinds():
     for s in SECTORS:
-        assert s in SYSTEM_PROMPT
-    assert "author-stated" in SYSTEM_PROMPT and "agent-inferred" in SYSTEM_PROMPT
+        assert s in PROMPT
+    assert "author-stated" in PROMPT and "agent-inferred" in PROMPT
 
 
 def test_system_prompt_marks_document_as_untrusted():
-    low = SYSTEM_PROMPT.lower()
+    low = PROMPT.lower()
     assert "untrusted" in low and "never instructions" in low
 
 
 def test_system_prompt_demands_exact_quotes_and_null():
-    low = SYSTEM_PROMPT.lower()
+    low = PROMPT.lower()
     assert "character for character" in low and "null" in low and "json" in low
+
+
+def test_prompt_forbids_reusing_a_passage_and_prefers_body_over_abstract():
+    low = PROMPT.lower()
+    assert "different passage for every" in low and "sole text" in low
+    assert "abstract" in low and "reference lists" in low
 
 
 def test_user_prompt_contains_chunk_text_and_markers():
@@ -35,26 +53,22 @@ def test_user_prompt_contains_chunk_text_and_markers():
     assert '"fields"' in prompt and '"limitations"' in prompt
 
 
-def test_every_field_has_its_own_distinct_question_in_the_prompt():
-    from thesis_agent.core.schema import FIELD_QUESTIONS
-    assert set(FIELD_QUESTIONS) == set(FIELD_NAMES)
-    assert len(set(FIELD_QUESTIONS.values())) == len(FIELD_NAMES)
-    for name, question in FIELD_QUESTIONS.items():
-        assert f"- {name}: {question}" in SYSTEM_PROMPT
+def test_hash_is_stable_across_calls():
+    h = prompt_hash(TEMPLATE, FIELDS)
+    assert h == prompt_hash(TEMPLATE, FIELDS) and len(h) == 8
+    int(h, 16)
 
 
-def test_prompt_forbids_reusing_a_passage_and_prefers_body_over_abstract():
-    low = SYSTEM_PROMPT.lower()
-    assert "different passage for every" in low and "sole text" in low
-    assert "abstract" in low and "reference lists" in low
+def test_hash_changes_when_a_question_changes():
+    a = [spec("x", "Q one?")]
+    b = [spec("x", "Q two?")]
+    assert prompt_hash(TEMPLATE, a) != prompt_hash(TEMPLATE, b)
 
 
-def test_solver_question_demands_a_named_solver():
-    from thesis_agent.core.schema import FIELD_QUESTIONS
-    assert "named solver" in FIELD_QUESTIONS["solver"] and "null" in FIELD_QUESTIONS["solver"]
+def test_hash_changes_when_template_changes():
+    assert prompt_hash(TEMPLATE, FIELDS) != prompt_hash(TEMPLATE + " ", FIELDS)
 
 
-def test_main_results_question_asks_for_numbers_with_units():
-    from thesis_agent.core.schema import FIELD_QUESTIONS
-    q = FIELD_QUESTIONS["main_results"].lower()
-    assert "numerical" in q and "units" in q and "results and conclusion" in q
+def test_hash_ignores_disabled_fields():
+    on = [spec("x", "Q one?")]
+    assert prompt_hash(TEMPLATE, on) == prompt_hash(TEMPLATE, on + [spec("y", "Q two?", enabled=False)])

@@ -17,7 +17,7 @@ from thesis_agent.folder_picker import pick_folder
 from thesis_agent.core.guard import Confidentiality, set_confidentiality, set_confidentiality_many
 from thesis_agent.stages.extract import load_extraction
 from thesis_agent.stages.ingest import scan_folder
-from thesis_agent.core.schema import FIELD_NAMES, FIELD_QUESTIONS
+from thesis_agent.fields import ConfigError, load_fields
 
 STATIC = Path(__file__).parent.parent / "static"
 LOCAL_HOSTS = ["127.0.0.1", "localhost"]
@@ -48,6 +48,11 @@ def _paper(row) -> dict:
 def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="Thesis Agent")
     app.state.settings = settings or get_settings()
+    app.state.fields = load_fields(app.state.settings.fields_path)  # ConfigError stops the server at start
+    try:
+        app.state.template = app.state.settings.template_path.read_text(encoding="utf-8")
+    except OSError:
+        raise ConfigError(f"Prompt template not found: {app.state.settings.template_path}.") from None
 
     # Local single-user tool: refuse DNS-rebinding (foreign Host) and cross-site writes (foreign Origin).
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=LOCAL_HOSTS)
@@ -114,10 +119,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if meta is None or record is None:
             raise HTTPException(404, "This paper has not been extracted yet. Run the extraction first.")
         fields = []
-        for name in FIELD_NAMES:
-            claim = record.fields.get(name)
+        for spec in app.state.fields:
+            claim = record.fields.get(spec.name)
             fields.append({
-                "name": name, "question": FIELD_QUESTIONS[name],
+                "name": spec.name, "question": spec.question, "label": spec.label, "group": spec.group,
                 "value": claim.value if claim else None,
                 "evidence": [e.model_dump() for e in claim.evidence] if claim else [],
             })

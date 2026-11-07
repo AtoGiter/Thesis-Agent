@@ -10,6 +10,7 @@ class Settings(BaseSettings):
 
     db_path: Path = Path("data/thesis.db")
     fields_path: Path = Path("config/fields.yaml")
+    template_path: Path = Path("config/prompts/system.md")
     cache_dir: Path = Path("data/cache")
     papers_dir: Path | None = None
     monthly_cap_eur: float = 0.0

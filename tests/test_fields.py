@@ -18,13 +18,11 @@ def entry(name, question, extra=""):
 
 
 def test_shipped_fields_file_matches_current_16_fields():
-    # Task 3 deletes FIELD_NAMES / FIELD_QUESTIONS from core.schema; rewrite this test then.
-    from thesis_agent.core.schema import FIELD_NAMES, FIELD_QUESTIONS
-
-    fields = load_fields(SHIPPED)
-    assert [f.name for f in fields] == list(FIELD_NAMES)
-    assert {f.name: f.question for f in fields} == FIELD_QUESTIONS
-    assert len(fields) == 16
+    names = ["contribution", "methodology", "main_results", "outlook_and_future_work", "formulation",
+             "objective", "solver", "horizon_and_timestep", "forecasting", "system_assets",
+             "setting_and_sector", "process_constraints", "fuels_and_emissions", "metrics_and_definitions",
+             "economics", "validation_and_baseline"]
+    assert [f.name for f in load_fields(SHIPPED)] == names
 
 
 def test_duplicate_name_raises_config_error(tmp_path):

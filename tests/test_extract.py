@@ -7,11 +7,24 @@ from tests.conftest import make_lang_pdf, make_scanned_pdf
 from tests.fakes import FakeProvider
 from thesis_agent.core.budget import BudgetGuard
 from thesis_agent.config import Settings
-from thesis_agent.stages.extract import extract_paper, load_extraction
+from pathlib import Path
+
+from thesis_agent.fields import FieldSpec, load_fields
+from thesis_agent.stages.extract import extract_paper as _extract_paper, load_extraction
 from thesis_agent.core.guard import ConfidentialPaperError, set_confidentiality
 from thesis_agent.stages.ingest import scan_folder
 from thesis_agent.providers.base import ProviderUnavailable
-from thesis_agent.stages.prompts import PROMPT_VERSION
+from thesis_agent.stages.prompts import prompt_hash
+
+ROOT = Path(__file__).resolve().parent.parent
+FIELDS = load_fields(ROOT / "config" / "fields.yaml")
+TEMPLATE = (ROOT / "config" / "prompts" / "system.md").read_text(encoding="utf-8")
+
+
+def extract_paper(conn, pid, provider, settings, **kw):
+    kw.setdefault("fields", FIELDS)
+    kw.setdefault("template", TEMPLATE)
+    return _extract_paper(conn, pid, provider, settings, **kw)
 
 PAGE1 = "Introduction. The controller minimizes the primary energy consumption of the brick plant while raising self-sufficiency."
 PAGE2 = "Method. We solve a linear program with the HiGHS solver over a rolling horizon of twenty-four hours with hourly steps."
@@ -199,7 +212,7 @@ def test_record_includes_provider_model_prompt_version(tmp_path, conn):
     extract_paper(conn, pid, FakeProvider([_reply()], model="qwen-test"), st)
     row = _rows(conn)[0]
     assert (row["provider"], row["model"], row["prompt_version"], row["status"]) == (
-        "fake", "qwen-test", PROMPT_VERSION, "done")
+        "fake", "qwen-test", prompt_hash(TEMPLATE, FIELDS), "done")
     assert row["created_at"]
 
 
@@ -301,3 +314,18 @@ def test_reference_pages_are_not_sent_to_the_model(tmp_path, conn):
     extract_paper(conn, pid, fake, st)
     sent = " ".join(user for _, user in fake.calls)
     assert "Journal 5" not in sent and "brick plant" in sent
+
+
+def test_extract_uses_fields_passed_in(tmp_path, conn):
+    pid, st = _setup(tmp_path, conn)
+    two = [FieldSpec(name="solver", label="Solver", group="g", question="Which solver?"),
+           FieldSpec(name="objective", label="Objective", group="g", question="What is minimized?")]
+    rec = extract_paper(conn, pid, FakeProvider([_reply()]), st, fields=two).record
+    assert list(rec.fields) == ["solver", "objective"]
+
+
+def test_changed_template_is_not_skipped(tmp_path, conn):
+    pid, st = _setup(tmp_path, conn)
+    extract_paper(conn, pid, FakeProvider([_reply()]), st)
+    res = extract_paper(conn, pid, FakeProvider([_reply()]), st, template=TEMPLATE + "\nExtra rule.")
+    assert res.status == "done"

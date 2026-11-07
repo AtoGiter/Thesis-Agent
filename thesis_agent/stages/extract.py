@@ -13,9 +13,10 @@ from thesis_agent.config import Settings
 from thesis_agent.core.policy import ensure_allowed
 from thesis_agent.providers.base import LLMProvider, ProviderUnavailable
 from thesis_agent.stages.parse import ScannedPaperError, parse_paper
-from thesis_agent.stages.prompts import PROMPT_VERSION, SYSTEM_PROMPT, build_user_prompt
+from thesis_agent.fields import FieldSpec
+from thesis_agent.stages.prompts import build_system_prompt, build_user_prompt, prompt_hash
 from thesis_agent.core.quotes import normalize_text, verify_quote
-from thesis_agent.core.schema import FIELD_NAMES, SECTORS, Claim, Evidence, ExtractionRecord
+from thesis_agent.core.schema import SECTORS, Claim, Evidence, ExtractionRecord
 
 RETRY_HINT = "\n\nYour last answer was not valid JSON. Return only JSON."
 
@@ -34,21 +35,21 @@ def load_extraction(conn: sqlite3.Connection, paper_id: int) -> ExtractionRecord
     return ExtractionRecord.model_validate_json(row["record_json"]) if row and row["record_json"] else None
 
 
-def _store(conn, paper_id, status, provider, record=None, error=None) -> None:
+def _store(conn, paper_id, status, provider, version, record=None, error=None) -> None:
     conn.execute(
         "INSERT OR REPLACE INTO extractions "
         "(paper_id, status, provider, model, prompt_version, created_at, record_json, error) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        (paper_id, status, provider.name, provider.model, PROMPT_VERSION,
+        (paper_id, status, provider.name, provider.model, version,
          datetime.now().isoformat(), record.model_dump_json() if record else None, error),
     )
     conn.commit()
 
 
-def _ask(provider: LLMProvider, user: str) -> dict | None:
+def _ask(provider: LLMProvider, system: str, user: str) -> dict | None:
     """One chunk: ask, and on invalid JSON ask once more. None if still invalid."""
     for attempt in range(2):
-        raw = provider.complete_json(SYSTEM_PROMPT, user if attempt == 0 else user + RETRY_HINT)
+        raw = provider.complete_json(system, user if attempt == 0 else user + RETRY_HINT)
         try:
             data = json.loads(raw)
         except (json.JSONDecodeError, TypeError):
@@ -129,13 +130,13 @@ def _merge_field(candidates: list[Claim]) -> Claim | None:
     return chosen.model_copy(update={"evidence": evidence[:MAX_EVIDENCE]})
 
 
-def _assign_without_reuse(merged: dict[str, Claim | None], stats: Counter) -> dict[str, Claim | None]:
-    """Prefer a different passage for every field: the first field (in FIELD_NAMES order) keeps a passage.
+def _assign_without_reuse(merged: dict[str, Claim | None], names: list[str], stats: Counter) -> dict[str, Claim | None]:
+    """Prefer a different passage for every field: the first field (in the given name order) keeps a passage.
     A field whose every passage is already taken keeps its own passages anyway (counted as `shared`),
     because an answer with shared evidence is better than no answer."""
     used: set[str] = set()
     out: dict[str, Claim | None] = {}
-    for name in FIELD_NAMES:
+    for name in names:
         claim = merged.get(name)
         if claim is None:
             out[name] = None
@@ -156,6 +157,9 @@ def extract_paper(
     settings: Settings,
     budget: BudgetGuard | None = None,
     force: bool = False,
+    *,
+    fields: list[FieldSpec],
+    template: str,
 ) -> ExtractionStatus:
     row = conn.execute(
         "SELECT pages, is_scanned, readable FROM papers WHERE id = ?", (paper_id,)
@@ -163,21 +167,24 @@ def extract_paper(
     if row is None:
         raise KeyError(paper_id)
     ensure_allowed(conn, provider, paper_id, budget)
+    version = prompt_hash(template, fields)
+    names = [f.name for f in fields]
+    system = build_system_prompt(template, fields, SECTORS)
 
     if not row["readable"]:
         return ExtractionStatus("failed", error=f"Paper {paper_id} is unreadable (corrupt or password-protected).")
     if row["is_scanned"]:
-        _store(conn, paper_id, "skipped_scanned", provider, error="Scanned paper: OCR is not set up yet.")
+        _store(conn, paper_id, "skipped_scanned", provider, version, error="Scanned paper: OCR is not set up yet.")
         return ExtractionStatus("skipped_scanned")
     if (row["pages"] or 0) > settings.max_pages:
-        _store(conn, paper_id, "skipped_long", provider,
+        _store(conn, paper_id, "skipped_long", provider, version,
                error=f"{row['pages']} pages is over the {settings.max_pages}-page limit.")
         return ExtractionStatus("skipped_long")
 
     if not force:
         prev = conn.execute(
             "SELECT 1 FROM extractions WHERE paper_id = ? AND status = 'done' AND prompt_version = ? AND model = ?",
-            (paper_id, PROMPT_VERSION, provider.model),
+            (paper_id, version, provider.model),
         ).fetchone()
         if prev:
             return ExtractionStatus("skipped_unchanged", load_extraction(conn, paper_id))
@@ -192,18 +199,18 @@ def extract_paper(
 
     stats: Counter = Counter()
     stats["chunks"] = len(chunks)
-    candidates: dict[str, list[Claim]] = {name: [] for name in FIELD_NAMES}
+    candidates: dict[str, list[Claim]] = {name: [] for name in names}
     limitations: list[Claim] = []
     seen_limits: set[str] = set()
     sectors: Counter = Counter()
     try:
         for chunk in chunks:
-            data = _ask(provider, build_user_prompt(chunk))
+            data = _ask(provider, system, build_user_prompt(chunk))
             if data is None:
                 stats["chunk_errors"] += 1
                 continue
             raw_fields = data.get("fields") if isinstance(data.get("fields"), dict) else {}
-            for name in FIELD_NAMES:
+            for name in names:
                 if raw_fields.get(name) is None:
                     continue
                 claim = _check_field(raw_fields[name], pages, stats)
@@ -221,7 +228,7 @@ def extract_paper(
     except ProviderUnavailable as e:
         return ExtractionStatus("failed", error=str(e))
 
-    fields = _assign_without_reuse({n: _merge_field(c) for n, c in candidates.items()}, stats)
+    fields = _assign_without_reuse({n: _merge_field(c) for n, c in candidates.items()}, names, stats)
     stats.setdefault("shared", 0)
     stats.setdefault("verified", 0)
     stats.setdefault("rejected", 0)
@@ -232,5 +239,5 @@ def extract_paper(
         sector=sectors.most_common(1)[0][0] if sectors else None,
         stats=dict(stats),
     )
-    _store(conn, paper_id, "done", provider, record)
+    _store(conn, paper_id, "done", provider, version, record)
     return ExtractionStatus("done", record)

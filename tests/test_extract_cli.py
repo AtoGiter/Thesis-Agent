@@ -80,3 +80,12 @@ def test_one_crashing_paper_does_not_stop_the_run(env, tmp_path, capsys):
     rc = main(["--all"], provider=Flaky([GOOD]))
     out = capsys.readouterr().out
     assert rc == 1 and "kaboom" in out and "done" in out
+
+
+def test_bad_fields_file_prints_one_line_and_exits_2(env, tmp_path, monkeypatch, capsys):
+    bad = tmp_path / "fields.yaml"
+    bad.write_text("fields: [unclosed\n", encoding="utf-8")
+    monkeypatch.setenv("THESIS_FIELDS_PATH", str(bad))
+    rc = main(["--all"], provider=FakeProvider([GOOD]))
+    err = capsys.readouterr().err
+    assert rc == 2 and "fields.yaml" in err and len(err.strip().splitlines()) == 1

@@ -14,6 +14,7 @@ from tests.fakes import FakeProvider
 from thesis_agent.api import create_app
 from thesis_agent.config import Settings
 from thesis_agent.store.db import connect
+from thesis_agent.fields import load_fields
 from thesis_agent.stages.extract import extract_paper
 from thesis_agent.stages.ingest import scan_folder
 
@@ -28,7 +29,8 @@ def results_url(tmp_path):
     scan_folder(tmp_path / "p", conn)
     reply = json.dumps({"fields": {"solver": {"value": "HiGHS", "evidence": [
         {"quote": "solve a linear program with the HiGHS solver", "page": 1}]}}, "limitations": [], "sector": None})
-    extract_paper(conn, 1, FakeProvider([reply]), settings)
+    extract_paper(conn, 1, FakeProvider([reply]), settings,
+                  fields=load_fields(settings.fields_path), template=settings.template_path.read_text())
     conn.close()
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
