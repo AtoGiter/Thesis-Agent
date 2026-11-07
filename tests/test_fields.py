@@ -76,3 +76,41 @@ def test_invalid_yaml_raises(tmp_path):
 def test_fieldspec_defaults():
     f = FieldSpec(name="a", label="A", group="g", question="Q?")
     assert f.hint == "" and f.enabled is True
+
+
+def _question(fields, name):
+    return next(f.question for f in fields if f.name == name).lower()
+
+
+def check_solver(fields):
+    q = _question(fields, "solver")
+    assert "named solver" in q and "null" in q
+
+
+def check_main_results(fields):
+    q = _question(fields, "main_results")
+    assert "numerical" in q and "units" in q and "results and conclusion" in q
+
+
+def test_solver_question_demands_a_named_solver_and_allows_null():
+    check_solver(load_fields(SHIPPED))
+
+
+def test_main_results_question_asks_for_numbers_with_units_from_results_sections():
+    check_main_results(load_fields(SHIPPED))
+
+
+def test_shipped_questions_are_all_distinct():
+    questions = [f.question for f in load_fields(SHIPPED)]
+    assert len(questions) == len(set(questions)) == 16
+
+
+def test_wording_checks_fail_when_wording_is_weakened(tmp_path):
+    text = SHIPPED.read_text(encoding="utf-8")
+    weak = tmp_path / "fields.yaml"
+    weak.write_text(text.replace("named solver", "solver").replace("results and conclusion", "paper"), encoding="utf-8")
+    fields = load_fields(weak)
+    with pytest.raises(AssertionError):
+        check_solver(fields)
+    with pytest.raises(AssertionError):
+        check_main_results(fields)
