@@ -51,39 +51,78 @@ def explain_error(exc: BaseException) -> str:
     return f"Something unexpected went wrong ({type(exc).__name__}: {exc})."
 
 
-def run_turn(session, record, play) -> None:
+NO_KEYBOARD_MESSAGE = ("No keyboard is attached to this window, so I cannot wait for Enter. "
+                       "Open the Terminal app and run the demo there.")
+
+
+class NoKeyboardError(Exception):
+    """input() hit end-of-file: there is no keyboard to wait on."""
+
+
+MAX_ERRORS_IN_A_ROW = 3
+
+
+def run_turn(session, record, play) -> bool:
     """One push-to-talk round. Errors are printed as one plain line and the loop goes on,
     except a microphone failure, which raises DeviceError (retrying a denied mic is pointless)."""
     try:
         audio = record()
+    except EOFError as exc:
+        print(NO_KEYBOARD_MESSAGE)
+        raise NoKeyboardError() from exc
     except Exception as exc:  # not BaseException: Ctrl-C must still reach main()
         print(explain_error(exc))
         if is_device_error(exc) or isinstance(exc, OSError):
             print(MIC_HINT)
             raise DeviceError() from exc
-        return
+        return False
     if not audio:
         print("I did not hear anything.")
-        return
+        return True
     try:
         session.press()
         turn = session.release(audio, 16000)
         if not turn.user_text:
             print("I did not hear anything.")
             session.finish_speaking()
-            return
+            return True
         print(f"Heard ({turn.language}): {turn.user_text}")
         print(turn.display_text)  # show the answer (and any question) before playback can fail
         if turn.audio:
             play(turn.audio)
         session.finish_speaking()
         print()
+        return True
     except KeyboardInterrupt:
         raise
+    except EOFError as exc:
+        print(NO_KEYBOARD_MESSAGE)
+        raise NoKeyboardError() from exc
     except Exception as exc:
         session.state = "idle"
         session.pending = None  # never leave an action armed after a failed turn
         print(explain_error(exc))
+        return False
+
+
+def run_loop(session, record, play, turn=run_turn) -> int:
+    """Run turns until Ctrl-C (0), a microphone failure (1), too many errors (1) or no keyboard (2)."""
+    errors_in_a_row = 0
+    try:
+        while True:
+            try:
+                ok = turn(session, record, play)
+            except DeviceError:
+                return 1
+            except NoKeyboardError:
+                return 2
+            errors_in_a_row = 0 if ok else errors_in_a_row + 1
+            if errors_in_a_row >= MAX_ERRORS_IN_A_ROW:
+                print("Too many errors in a row, stopping.")
+                return 1
+    except KeyboardInterrupt:
+        print("\nBye.")
+        return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -108,14 +147,7 @@ def main(argv: list[str] | None = None) -> int:
             play_audio_file(path)
 
     print("Press Enter and speak, press Enter again to stop (Ctrl-C to quit)")
-    try:
-        while True:
-            run_turn(session, record, play)
-    except DeviceError:
-        return 1
-    except KeyboardInterrupt:
-        print("\nBye.")
-    return 0
+    return run_loop(session, record, play)
 
 
 if __name__ == "__main__":

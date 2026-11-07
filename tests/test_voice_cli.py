@@ -96,3 +96,75 @@ def test_playback_failure_disarms_pending_action(capsys):
     assert session.pending is None
     cli.run_turn(session, record=lambda: b"\x01\x00" * 10, play=lambda b: None)
     assert executed == []
+
+
+NO_KEYBOARD = "No keyboard is attached to this window"
+
+
+def test_eof_on_start_prompt_ends_loop_with_status_2_and_one_line(capsys):
+    def record():
+        raise EOFError("EOF when reading a line")
+    status = cli.run_loop(SpySession(), record, play=lambda b: None)
+    out = capsys.readouterr().out
+    assert status == 2
+    assert NO_KEYBOARD in out and "Something unexpected" not in out
+    assert len([line for line in out.splitlines() if line.strip()]) == 1
+
+
+def test_eof_during_stop_prompt_ends_loop_cleanly(monkeypatch, capsys):
+    from thesis_agent.voice import audio_io
+
+    class Stream:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    sd = __import__("types").SimpleNamespace(InputStream=lambda **kw: Stream())
+    monkeypatch.setattr(audio_io, "_import_sounddevice", lambda: sd)
+
+    def stop():
+        raise EOFError("EOF when reading a line")
+
+    def record():
+        return audio_io.record_push_to_talk(16000, start=lambda: None, stop=stop)
+
+    assert cli.run_loop(SpySession(), record, play=lambda b: None) == 2
+    assert NO_KEYBOARD in capsys.readouterr().out
+
+
+class CountingSession(SpySession):
+    state = "idle"
+    pending = None
+
+    def release(self, audio, rate):
+        raise ValueError("boom")
+
+
+def test_three_unexpected_errors_in_a_row_stop_the_loop(capsys):
+    calls = []
+
+    def record():
+        calls.append(1)
+        return b"\x01\x00" * 10
+
+    status = cli.run_loop(CountingSession(), record, play=lambda b: None)
+    assert status == 1 and len(calls) == 3
+    assert "Too many errors in a row, stopping." in capsys.readouterr().out
+
+
+def test_success_resets_the_error_counter(capsys):
+    results = iter([False, False, True, False, False, "stop"])
+    calls = []
+
+    def fake_turn(session, record, play):
+        calls.append(1)
+        r = next(results)
+        if r == "stop":
+            raise KeyboardInterrupt
+        return r
+
+    status = cli.run_loop(SpySession(), None, None, turn=fake_turn)
+    assert status == 0 and len(calls) == 6
+    assert "Too many errors" not in capsys.readouterr().out

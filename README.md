@@ -53,4 +53,5 @@ Start the server, open http://127.0.0.1:8000/ and press **View results** on an e
 - Download the speech model once (about 547 MiB, saved to `~/.thesis-agent/models/`) with `python scripts/download_whisper_model.py`.
 - Start the push-to-talk demo with `python -m thesis_agent.voice.cli`, then press Enter, speak, and press Enter again.
 - The first run asks macOS for microphone permission for the Terminal app (System Settings > Privacy & Security > Microphone); click Allow.
+- Start the demo in the Terminal app (an interactive window with a keyboard), not through a tool that has no keyboard; without one it stops with a short message.
 - The demo only repeats what you said and pretends to delete a note; it changes no data.

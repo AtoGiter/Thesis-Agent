@@ -63,10 +63,13 @@ def record_push_to_talk(sample_rate: int = 16000, *, start: Callable[[], None] |
 
     start()
     done = threading.Event()
+    stop_error: list[BaseException] = []
 
     def wait_for_stop() -> None:
         try:
             stop()
+        except BaseException as exc:  # hand it to the caller, e.g. EOFError with no keyboard
+            stop_error.append(exc)
         finally:
             done.set()
 
@@ -74,6 +77,8 @@ def record_push_to_talk(sample_rate: int = 16000, *, start: Callable[[], None] |
                         blocksize=sample_rate // 10, callback=on_audio):
         threading.Thread(target=wait_for_stop, daemon=True).start()
         done.wait(timeout=max_seconds)
+    if stop_error:
+        raise stop_error[0]
     with lock:
         return b"".join(chunks)
 
