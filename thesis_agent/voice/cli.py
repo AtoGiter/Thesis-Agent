@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import tempfile
 from pathlib import Path
 
 from .audio_io import play_audio_file, record_push_to_talk
-from .mac_tts import MacSayTTS
+from .mac_tts import MacSayTTS, resolve_voices
 from .session import AgentReply, PendingAction, VoiceSession
 from .whisper_stt import DEFAULT_MODEL_PATH, WhisperCppSTT
 
@@ -128,13 +129,15 @@ def run_loop(session, record, play, turn=run_turn) -> int:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--model", type=Path, default=DEFAULT_MODEL_PATH)
+    ap.add_argument("--voice-en", help="English voice name (see `say -v '?'`)")
+    ap.add_argument("--voice-de", help="German voice name (see `say -v '?'`)")
     args = ap.parse_args(argv)
     try:
         stt = WhisperCppSTT(args.model)
     except FileNotFoundError as exc:
         print(exc)
         return 1
-    session = VoiceSession(stt, MacSayTTS(), demo_agent, demo_execute)
+    session = VoiceSession(stt, MacSayTTS(resolve_voices(os.environ, args.voice_en, args.voice_de)), demo_agent, demo_execute)
 
     def record() -> bytes:
         print("Listening... press Enter, speak, press Enter again to stop")
