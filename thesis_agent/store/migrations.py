@@ -44,10 +44,17 @@ def apply_migrations(conn: sqlite3.Connection, directory: Path | None = None) ->
     directory = Path(directory) if directory is not None else MIGRATIONS_DIR
     conn.commit()
     conn.execute("PRAGMA busy_timeout = 5000")
+    files = _discover(directory)
+    # Fast path (every API request lands here): read-only, no BEGIN and no write lock. Only when the
+    # table is missing or a migration is pending do we fall through to the locked path below.
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_version'").fetchone():
+        recorded = {r[0] for r in conn.execute("SELECT name FROM schema_version")}
+        if all(p.stem in recorded for p in files):
+            return []
     conn.execute("CREATE TABLE IF NOT EXISTS schema_version (name TEXT PRIMARY KEY, applied_at TEXT)")
     conn.commit()
     applied: list[str] = []
-    for path in _discover(directory):
+    for path in files:
         conn.execute("BEGIN IMMEDIATE")
         try:
             if conn.execute("SELECT 1 FROM schema_version WHERE name = ?", (path.stem,)).fetchone():

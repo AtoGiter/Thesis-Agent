@@ -128,3 +128,39 @@ def test_concurrent_apply_reports_applied_by_exactly_one_caller(tmp_path):
     for results in _race(tmp_path, worker):
         applied = sorted(name for r in results for name in r)
         assert applied == ["001_baseline", "002_runs_claims", "003_import_records", "004_jobs"]  # each applied exactly once
+
+
+def test_up_to_date_database_takes_no_write_lock(tmp_path):
+    db = tmp_path / "t.db"
+    first = sqlite3.connect(db)
+    apply_migrations(first)
+    first.close()
+    holder = sqlite3.connect(db, isolation_level=None)
+    holder.execute("BEGIN IMMEDIATE")  # another connection holds the write lock
+    try:
+        conn = sqlite3.connect(db)
+        conn.execute("PRAGMA busy_timeout = 0")
+        # apply_migrations sets its own busy_timeout (5 s); a write attempt would wait that long and fail
+        import time
+        start = time.monotonic()
+        assert apply_migrations(conn) == []
+        assert time.monotonic() - start < 1.0
+        conn.close()
+    finally:
+        holder.execute("ROLLBACK")
+        holder.close()
+
+
+def test_pending_migration_still_applied_after_fast_path_added(tmp_path):
+    db = tmp_path / "t.db"
+    conn = sqlite3.connect(db)
+    apply_migrations(conn)
+    d = tmp_path / "extra"
+    d.mkdir()
+    for p in (Path(__file__).parent.parent / "thesis_agent" / "store" / "migrations").iterdir():
+        if p.is_file():
+            (d / p.name).write_text(p.read_text(encoding="utf-8"))
+    (d / "005_extra.sql").write_text("CREATE TABLE extra (x INTEGER);")
+    assert apply_migrations(conn, d) == ["005_extra"]
+    assert apply_migrations(conn, d) == []
+    assert "extra" in _tables(conn)

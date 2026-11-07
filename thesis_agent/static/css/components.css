@@ -24,12 +24,13 @@ th, td { text-align: left; padding: var(--space-5) var(--space-6); border-bottom
 th { font-size: var(--fs-tiny); text-transform: uppercase; letter-spacing: var(--letter-spacing-caps); color: var(--muted); }
 tr:last-child td { border-bottom: 0; }
 td.name { word-break: break-word; }
-.chip { display: inline-block; padding: var(--space-1) var(--pad-chip-x); border-radius: var(--radius-pill); font-size: var(--fs-tiny); font-weight: 600; }
+.chip { display: inline-block; padding: var(--space-1) var(--pad-chip-x); border-radius: var(--radius-pill); font-size: var(--fs-tiny); font-weight: 600; white-space: nowrap; }
 .chip.unclassified { background: var(--ok-bg); color: var(--ok-text); }
 .chip.unreviewed { background: var(--warn-bg); color: var(--warn-text); }
 .chip.confidential { background: var(--lock-bg); color: var(--lock-text); }
 .flag { color: var(--muted); font-size: var(--fs-tiny); }
-.actions { display: flex; gap: var(--space-3); flex-wrap: wrap; }
+.actions { display: flex; gap: var(--space-3); flex-wrap: nowrap; }
+.actions button { white-space: nowrap; }
 td.pick, th.pick { width: var(--pick-width); padding-right: 0; }
 input[type=checkbox] { width: var(--checkbox-size); height: var(--checkbox-size); accent-color: var(--accent); cursor: pointer; }
 tr.selected td { background: color-mix(in srgb, var(--accent) var(--selected-mix), var(--surface)); }
@@ -70,6 +71,8 @@ dialog .dialog-actions { display: flex; gap: var(--space-4); justify-content: fl
 .model-control input[type=text] { flex: 0 1 var(--input-min); }
 .model-control .hint { color: var(--lock-text); font-size: var(--fs-small); }
 /* results view */
+.results-actions { display: flex; align-items: center; gap: var(--space-5); flex-wrap: wrap; margin-bottom: var(--space-6); }
+.results-actions .model-control { margin-bottom: 0; }
 .results-head h2 { font-size: var(--fs-h2); margin: 0 0 var(--space-1); word-break: break-word; }
 .results-head .meta { color: var(--muted); font-size: var(--fs-small); margin: 0 0 var(--space-6); }
 .run-picker { display: flex; align-items: center; gap: var(--space-4); margin-bottom: var(--space-6); flex-wrap: wrap; }
@@ -82,4 +85,5 @@ select:focus-visible { outline: var(--focus-width) solid var(--accent); outline-
 .job-results { margin-top: var(--space-3); font-size: var(--fs-small); }
 .job-results summary { cursor: pointer; color: var(--accent); }
 .job-results li.failed { color: var(--lock-text); }
-@media (max-width: 560px) { th:nth-child(3), td:nth-child(3), th:nth-child(4), td:nth-child(4) { display: none; } }
+@media (max-width: 560px) { .actions { flex-wrap: wrap; }
+  th:nth-child(3), td:nth-child(3), th:nth-child(4), td:nth-child(4) { display: none; } }

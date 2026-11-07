@@ -6,11 +6,13 @@ import { el } from "./el.js";
 import { set, state } from "../store.js";
 
 export const POLL_MS = 2000;
+const CANCELLING = "Cancelling… (it stops after the current step)";
 const ACTIVE = ["queued", "running"];
 let box = null;
 let jobId = null;
 let timer = null;
 let inflight = false;
+let cancelling = false;  // a cancel request was accepted; the job may still be finishing its current step
 let line = null;   // { root, text, cancel } of the running-job line, reused between polls
 
 export function describe(job) {
@@ -50,7 +52,8 @@ function showActive(job) {
     box.replaceChildren(root);
     line = { root, text, cancel };
   }
-  line.text.textContent = describe(job);
+  line.text.textContent = cancelling ? CANCELLING : describe(job);
+  line.cancel.disabled = cancelling;
 }
 
 function showText(text, finished) {
@@ -72,6 +75,7 @@ async function tick() {
   if (failed) { schedule(); return; }  // a hiccup: keep the last line and try again
   if (ACTIVE.includes(job.status)) { showActive(job); schedule(); return; }
   jobId = null;
+  cancelling = false;
   stop();
   showText(summarize(job), true);
   set({ jobsFinished: (state.jobsFinished || 0) + 1 });  // views refresh their data
@@ -80,14 +84,15 @@ async function tick() {
 async function onCancel() {
   if (jobId === null || !line) return;
   line.cancel.disabled = true;
-  line.text.textContent = "Cancelling…";
-  try { await post("/api/v1/jobs/" + jobId + "/cancel"); } catch { /* already finished: the next poll shows how it ended */ }
+  try { await post("/api/v1/jobs/" + jobId + "/cancel"); cancelling = true; if (line) line.text.textContent = CANCELLING; }
+  catch { /* already finished: the next poll shows how it ended */ }
   stop();
   tick();
 }
 
 export function trackJob(id) {
   jobId = id;
+  cancelling = false;
   line = null;
   stop();
   tick();

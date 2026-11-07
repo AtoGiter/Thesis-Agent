@@ -20,14 +20,16 @@ QUOTE = "solve a linear program with the HiGHS solver"
 T = 10_000  # ms; every wait is bounded
 
 
-def reply(value="HiGHS"):
+def reply(value="HiGHS", sector=None):
     return json.dumps({"fields": {"solver": {"value": value, "evidence": [{"quote": QUOTE, "page": 1}]}},
-                       "limitations": [], "sector": None})
+                       "limitations": [], "sector": sector})
 
 
 class Env:
     def __init__(self, tmp_path, papers=1, extracted=0, scanned=False):
-        self.settings = Settings(db_path=tmp_path / "t.db", cache_dir=tmp_path / "c")
+        template = tmp_path / "system.md"  # a private copy, so a test may edit the prompt
+        template.write_text(Settings().template_path.read_text(encoding="utf-8"), encoding="utf-8")
+        self.settings = Settings(db_path=tmp_path / "t.db", cache_dir=tmp_path / "c", template_path=template)
         for i in range(papers):
             make_lang_pdf(tmp_path / "p" / f"{'abc'[i]}.pdf", [PAGE + " " + "xyz"[i] * 3])
         if scanned:
@@ -35,7 +37,7 @@ class Env:
         conn = connect(self.settings.db_path)
         scan_folder(tmp_path / "p", conn)
         for n in range(extracted):
-            extract_paper(conn, 1, FakeProvider([reply(f"HiGHS{n}")]), self.settings, force=True,
+            extract_paper(conn, 1, FakeProvider([reply(f"HiGHS{n}", "same sector")]), self.settings, force=True,
                           fields=load_fields(self.settings.fields_path),
                           template=self.settings.template_path.read_text())
         conn.close()
@@ -354,3 +356,106 @@ def test_model_choice_is_remembered_and_works_with_storage_blocked(make_env, bro
     blocked.wait_for_selector("#job-bar:has-text('Paper 1 of 1')")
     assert not errors, errors
     ctx.close()
+
+
+# ---- fix round 1 ----
+
+def test_results_header_shows_the_complete_text(make_env, browser):
+    import re
+    env = make_env(extracted=1)
+    run = httpx.get(env.base + "/api/v1/papers/1/extraction").json()
+    assert run["sector"] == "same sector"
+    n, m = run["stats"]["verified"], run["stats"]["rejected"]
+    pg = page_of(browser, env, "#/papers/1")
+    pg.wait_for_selector(".results-head .meta")
+    text = pg.inner_text(".results-head .meta")
+    expected = re.compile("^" + re.escape(f"Read by fake-model · prompt {run['prompt_hash']} · ") + r"\d{4}-\d{2}-\d{2}"
+                          + re.escape(f" · {n} answers verified, {m} rejected · sector: same sector") + "$")
+    assert expected.match(text), text
+    assert pg.inner_text(".results-head h2") == "a.pdf"
+
+
+def test_extract_again_button_updates_an_out_of_date_paper(make_env, browser):
+    env = make_env(extracted=1)
+    changed = env.settings.template_path.read_text(encoding="utf-8") + "\nAlso mention the year."
+    env.settings.template_path.write_text(changed, encoding="utf-8")
+    env.app.state.template = changed
+    pg = page_of(browser, env, "#/papers/1")
+    pg.wait_for_selector(".notice")
+    btn = pg.locator("#extract-again")
+    assert btn.inner_text() == "Extract again" and "primary" in btn.get_attribute("class")
+    pg.fill("#model", "fake-model")
+    with pg.expect_request(lambda r: r.method == "POST" and r.url.endswith("/api/v1/jobs")) as info:
+        btn.click()
+    assert info.value.post_data_json == {"type": "extract", "paper_ids": [1], "model": "fake-model", "force": False}
+    pg.wait_for_selector("#job-bar:has-text('Paper 1 of 1')")
+    env.provider.gate.set()
+    pg.wait_for_selector("#job-bar:has-text('Done:')")
+    pg.wait_for_function("document.querySelector('.notice') === null")
+    assert pg.locator(".run-picker option").count() == 2
+
+
+def test_extract_again_is_plain_when_up_to_date(make_env, browser):
+    env = make_env(extracted=1)
+    pg = page_of(browser, env, "#/papers/1")
+    pg.wait_for_selector("#extract-again")
+    assert "primary" not in (pg.get_attribute("#extract-again", "class") or "")
+    assert pg.locator(".notice").count() == 0
+
+
+def test_cancelling_text_stays_until_the_job_ends(make_env, browser):
+    env = make_env()
+    pg = page_of(browser, env)
+    pg.wait_for_selector("#rows input[type=checkbox]")
+    pg.fill("#model", "fake-model")
+    row(pg, "a.pdf").get_by_role("button", name="Extract", exact=False).first.click()
+    pg.wait_for_selector("#job-bar:has-text('Paper 1 of 1')")
+    with pg.expect_response(lambda r: r.url.endswith("/api/v1/jobs/1/cancel")):
+        pg.click("#job-bar button:has-text('Cancel')")
+    want = "Cancelling… (it stops after the current step)"
+    assert pg.inner_text("#job-bar .job-text") == want
+    with pg.expect_response(lambda r: r.url.split("?")[0].endswith("/api/v1/jobs/1") and r.request.method == "GET"):
+        pass  # one more poll happens while the model call is still blocked
+    assert pg.inner_text("#job-bar .job-text") == want
+    assert pg.locator("#job-bar button").is_disabled()
+    env.provider.gate.set()
+    pg.wait_for_selector("#job-bar:has-text('Cancelled.')")
+
+
+def test_status_chip_is_one_line_and_mark_as_buttons_sit_side_by_side(make_env, browser):
+    env = make_env(papers=2)
+    pg = page_of(browser, env, viewport={"width": 1100, "height": 800})
+    pg.wait_for_selector("#rows input[type=checkbox]")
+    pg.evaluate("document.fonts.ready")
+    chip_h = pg.evaluate("""() => { const c = document.querySelector('#rows .chip');
+        return [c.getBoundingClientRect().height, parseFloat(getComputedStyle(c).lineHeight) || parseFloat(getComputedStyle(c).fontSize) * 1.5]; }""")
+    assert chip_h[0] < 1.6 * chip_h[1] + 8  # one line plus its padding, never two lines
+    assert pg.evaluate("getComputedStyle(document.querySelector('#rows .chip')).whiteSpace") == "nowrap"
+    tops = pg.evaluate("""() => [...document.querySelectorAll('#rows tr:first-child .actions button')]
+        .filter(b => b.textContent === 'Confidential' || b.textContent === 'OK to send').map(b => b.getBoundingClientRect().top)""")
+    assert len(tops) == 2 and abs(tops[0] - tops[1]) <= 2, tops
+
+
+def test_layout_works_at_phone_width(make_env, browser):
+    env = make_env(papers=2)
+    pg = page_of(browser, env, viewport={"width": 420, "height": 800})
+    pg.wait_for_selector("#rows input[type=checkbox]")
+    assert pg.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth")
+
+
+def test_page_load_has_no_console_errors_or_failed_requests(make_env, browser):
+    env = make_env(extracted=1)
+    pg = browser.new_page()
+    pg.set_default_timeout(T)
+    problems = []
+    pg.on("console", lambda m: problems.append("console: " + m.text) if m.type == "error" else None)
+    pg.on("pageerror", lambda e: problems.append("pageerror: " + str(e)))
+    pg.on("requestfailed", lambda r: problems.append("failed: " + r.url))
+    pg.on("response", lambda r: problems.append(f"{r.status}: {r.url}") if r.status >= 400 else None)
+    for hash_, sel in (("#/papers", "#rows input[type=checkbox]"), ("#/jobs", "#job-rows"),
+                       ("#/fields", ".coming-soon"), ("#/papers/1", "#results .field")):
+        pg.goto(env.base + "/" + hash_)
+        pg.reload()
+        pg.wait_for_selector(sel)
+        pg.wait_for_load_state("networkidle")
+    assert not problems, problems

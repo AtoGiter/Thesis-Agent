@@ -58,7 +58,11 @@ export function resultsView({ id }) {
     if (!runs.some((r) => r.status === "done")) return showUnread();
     const ex = await get("/api/v1/papers/" + id + "/extraction" + (runId ? "?run_id=" + encodeURIComponent(runId) : ""));
     if (!alive) return;
-    const parts = [header(ex), picker(runs, ex.run_id, pick)];
+    const again = el("button", ex.out_of_date ? "primary" : null, "Extract again"); again.id = "extract-again";
+    again.addEventListener("click", () => startExtract([Number(id)], model, setMsg));
+    const actions = el("div", "results-actions");
+    actions.append(again, model.root);
+    const parts = [header(ex), actions, picker(runs, ex.run_id, pick)];
     if (ex.out_of_date) {
       const n = el("p", "notice", "Read with an older prompt version — extract again to update.");
       n.setAttribute("role", "status");
@@ -67,6 +71,7 @@ export function resultsView({ id }) {
     ex.fields.forEach((f) => parts.push(fieldCard(f)));
     if (ex.limitations.length) parts.push(limitationsCard(ex.limitations));
     body.replaceChildren(...parts);
+    model.load();
     setMsg("");
   }
 
