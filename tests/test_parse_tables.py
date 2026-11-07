@@ -80,6 +80,3 @@ def test_old_cache_without_parser_version_is_reparsed(tmp_path, conn):
     assert parsed.pages != ["OLD"] and "PAGE1" in parsed.pages[0]
     assert json.loads(f.read_text())["parser_version"] == 2
 
-
-def test_render_table_rejoins_split_decimal_point():
-    assert "| +7.77% |" in render_table([["d"], ["+7 .77%"]])

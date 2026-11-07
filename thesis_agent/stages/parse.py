@@ -1,6 +1,5 @@
 """Parse a paper's PDF into per-page text, cached once per file (keyed by SHA-256)."""
 import json
-import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime
@@ -22,14 +21,10 @@ class ParsedPaper:
     pages: list[str]  # index 0 is page 1
 
 
-_SPLIT_DECIMAL = re.compile(r"(?<=\d) \.(?=\d)")  # PDFs often emit "7 .77" for 7.77
-
-
 def render_table(rows: list[list[str | None]]) -> str:
     """Markdown rows with a header separator after the first row; cells whitespace-collapsed."""
     def cell(c: str | None) -> str:
-        text = " ".join((c or "").split())
-        return _SPLIT_DECIMAL.sub(".", text).replace("|", "\\|")
+        return " ".join((c or "").split()).replace("|", "\\|")
 
     lines = ["| " + " | ".join(cell(c) for c in row) + " |" for row in rows]
     if lines:
