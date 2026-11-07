@@ -56,11 +56,12 @@ def run_turn(session, record, play) -> None:
     except a microphone failure, which raises DeviceError (retrying a denied mic is pointless)."""
     try:
         audio = record()
-    except (OSError, RuntimeError) as exc:
+    except Exception as exc:  # not BaseException: Ctrl-C must still reach main()
         print(explain_error(exc))
-        if not is_device_error(exc):
+        if is_device_error(exc) or isinstance(exc, OSError):
             print(MIC_HINT)
-        raise DeviceError() from exc
+            raise DeviceError() from exc
+        return
     if not audio:
         print("I did not hear anything.")
         return
@@ -72,15 +73,16 @@ def run_turn(session, record, play) -> None:
             session.finish_speaking()
             return
         print(f"Heard ({turn.language}): {turn.user_text}")
+        print(turn.display_text)  # show the answer (and any question) before playback can fail
         if turn.audio:
             play(turn.audio)
         session.finish_speaking()
-        print(turn.display_text)
         print()
     except KeyboardInterrupt:
         raise
     except Exception as exc:
         session.state = "idle"
+        session.pending = None  # never leave an action armed after a failed turn
         print(explain_error(exc))
 
 
