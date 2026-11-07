@@ -35,3 +35,21 @@ def test_wrong_size_is_refused_and_part_file_removed(tmp_path):
     assert r.returncode != 0
     assert "size" in (r.stdout + r.stderr).lower()
     assert not dest.exists() and not Path(str(dest) + ".part").exists()
+
+
+def test_certificate_error_gives_plain_message_and_nonzero_exit(tmp_path, capsys):
+    import importlib.util
+    import ssl
+
+    spec = importlib.util.spec_from_file_location("dl", SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    def bad_opener(url, context=None):
+        raise ssl.SSLCertVerificationError("bad cert")
+
+    dest = tmp_path / "m.bin"
+    assert mod.main(["--dest", str(dest)], opener=bad_opener) != 0
+    err = capsys.readouterr().err
+    assert "pip install certifi" in err and "certificate" in err
+    assert not dest.exists() and not Path(str(dest) + ".part").exists()

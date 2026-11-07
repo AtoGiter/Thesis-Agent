@@ -46,3 +46,11 @@ Start the server, open http://127.0.0.1:8000/ and press **View results** on an e
 - Run 1 (paper 5, thinking on): failed, model took longer than 300 seconds. Nothing stored.
 - Run 2 (paper 5, `think: false`): done in 12.6 minutes, 43 claims verified, 12 rejected, 0 chunk errors. Draft quality notes (owner verdict pending): solver field only says MILP (no solver named); economics and forecasting are thin; one junk limitation came from the references page; the same quote backs several fields.
 - Remaining papers (`--all`): not run yet.
+
+## Voice (experimental)
+
+- Install the voice packages with `pip install -e ".[voice]"`.
+- Download the speech model once (about 547 MiB, saved to `~/.thesis-agent/models/`) with `python scripts/download_whisper_model.py`.
+- Start the push-to-talk demo with `python -m thesis_agent.voice.cli`, then press Enter, speak, and press Enter again.
+- The first run asks macOS for microphone permission for the Terminal app (System Settings > Privacy & Security > Microphone); click Allow.
+- The demo only repeats what you said and pretends to delete a note; it changes no data.

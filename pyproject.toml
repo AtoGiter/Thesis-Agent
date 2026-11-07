@@ -19,7 +19,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest", "playwright"]
 parse = ["docling"]
-voice = ["pywhispercpp==1.5.1", "sounddevice", "numpy"]
+voice = ["pywhispercpp==1.5.1", "sounddevice", "numpy", "certifi"]
 
 [tool.setuptools]
 packages = ["thesis_agent"]

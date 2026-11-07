@@ -5,6 +5,7 @@ import argparse
 import os
 import ssl
 import sys
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -22,7 +23,7 @@ def _ssl_context() -> ssl.SSLContext:
         return ssl.create_default_context()
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, opener=urllib.request.urlopen) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--url", default=URL)
     ap.add_argument("--dest", type=Path, default=DEFAULT_DEST)
@@ -41,7 +42,7 @@ def main(argv: list[str] | None = None) -> int:
     part = Path(str(dest) + ".part")
     try:
         done = 0
-        with urllib.request.urlopen(args.url, context=_ssl_context()) as resp, open(part, "wb") as out:
+        with opener(args.url, context=_ssl_context()) as resp, open(part, "wb") as out:
             while chunk := resp.read(1024 * 1024):
                 out.write(chunk)
                 done += len(chunk)
@@ -53,6 +54,16 @@ def main(argv: list[str] | None = None) -> int:
                   "were expected. The partial file was deleted.", file=sys.stderr)
             return 1
         os.replace(part, dest)
+    except (ssl.SSLCertVerificationError, urllib.error.URLError) as exc:
+        reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+        if isinstance(reason, ssl.SSLCertVerificationError):
+            print("\nThis Python cannot verify the website's security certificate, so the download was "
+                  "stopped for your safety. Fix: run `pip install certifi` "
+                  "(or `pip install -e \".[voice]\"`) and try again.", file=sys.stderr)
+        else:
+            print(f"\nThe download failed: {reason}. Check your internet connection and try again.",
+                  file=sys.stderr)
+        return 1
     except OSError as exc:
         print(f"\nThe download failed: {exc}. Check your internet connection and try again.", file=sys.stderr)
         return 1

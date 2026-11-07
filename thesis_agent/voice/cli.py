@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -26,6 +27,63 @@ def demo_execute(action: PendingAction) -> str:
     return "Done (demo only, nothing was changed)."
 
 
+class DeviceError(Exception):
+    """The microphone could not be used; retrying will not help."""
+
+
+def is_device_error(exc: BaseException) -> bool:
+    return type(exc).__name__ == "PortAudioError"
+
+
+MIC_HINT = ("Check System Settings > Privacy & Security > Microphone and allow the Terminal app.")
+
+
+def explain_error(exc: BaseException) -> str:
+    """One plain-English line for an error."""
+    if is_device_error(exc):
+        return f"The microphone could not be used. {MIC_HINT}"
+    if isinstance(exc, subprocess.CalledProcessError):
+        return "The Mac could not speak the answer."
+    if isinstance(exc, FileNotFoundError):
+        return "A macOS sound tool was not found, so the answer could not be played."
+    if isinstance(exc, RuntimeError):
+        return f"Something went wrong: {exc}"
+    return f"Something unexpected went wrong ({type(exc).__name__}: {exc})."
+
+
+def run_turn(session, record, play) -> None:
+    """One push-to-talk round. Errors are printed as one plain line and the loop goes on,
+    except a microphone failure, which raises DeviceError (retrying a denied mic is pointless)."""
+    try:
+        audio = record()
+    except (OSError, RuntimeError) as exc:
+        print(explain_error(exc))
+        if not is_device_error(exc):
+            print(MIC_HINT)
+        raise DeviceError() from exc
+    if not audio:
+        print("I did not hear anything.")
+        return
+    try:
+        session.press()
+        turn = session.release(audio, 16000)
+        if not turn.user_text:
+            print("I did not hear anything.")
+            session.finish_speaking()
+            return
+        print(f"Heard ({turn.language}): {turn.user_text}")
+        if turn.audio:
+            play(turn.audio)
+        session.finish_speaking()
+        print(turn.display_text)
+        print()
+    except KeyboardInterrupt:
+        raise
+    except Exception as exc:
+        session.state = "idle"
+        print(explain_error(exc))
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--model", type=Path, default=DEFAULT_MODEL_PATH)
@@ -36,22 +94,23 @@ def main(argv: list[str] | None = None) -> int:
         print(exc)
         return 1
     session = VoiceSession(stt, MacSayTTS(), demo_agent, demo_execute)
+
+    def record() -> bytes:
+        print("Listening... press Enter, speak, press Enter again to stop")
+        return record_push_to_talk(16000)
+
+    def play(data: bytes) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "reply.aiff"
+            path.write_bytes(data)
+            play_audio_file(path)
+
     print("Press Enter and speak, press Enter again to stop (Ctrl-C to quit)")
     try:
         while True:
-            session.press()
-            print("Listening... (press Enter to stop)")
-            audio = record_push_to_talk(16000)
-            turn = session.release(audio, 16000)
-            print(f"Heard ({turn.language}): {turn.user_text}")
-            if turn.audio:
-                with tempfile.TemporaryDirectory() as tmp:
-                    path = Path(tmp) / "reply.aiff"
-                    path.write_bytes(turn.audio)
-                    play_audio_file(path)
-            session.finish_speaking()
-            print(turn.display_text)
-            print()
+            run_turn(session, record, play)
+    except DeviceError:
+        return 1
     except KeyboardInterrupt:
         print("\nBye.")
     return 0
