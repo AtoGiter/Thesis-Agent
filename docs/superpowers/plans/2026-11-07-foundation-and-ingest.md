@@ -17,7 +17,7 @@
 - Papers must handle English and German.
 - Every paper has a confidentiality state in `{"unreviewed","confidential","unclassified"}`; new papers start `unreviewed`.
 - Only `unclassified` papers may ever be sent to an API. `unreviewed` and `confidential` are both blocked.
-- Monthly API budget cap: 10 euro, enforced in code (`monthly_cap_eur = 10.0`).
+- **Free mode (owner's choice):** monthly API budget cap defaults to 0 euro (`monthly_cap_eur = 0.0`), enforced in code, so any paid API call is blocked until the owner raises it. The owner's eventual ceiling is 10 euro per month. Everything in this plan uses free, open-source tools only.
 - Parsed text is cached once per paper (keyed by file SHA-256) and never re-parsed unless the file changes.
 - Thesis PDFs are read, never moved or modified. The server binds to `127.0.0.1` only.
 - The owner is a beginner: every task ends with a command the owner could run to see it working, and the README gets a "what this does" line for each new command.
@@ -60,9 +60,9 @@ tests/test_*.py                     one file per module
 - Modify: `README.md`
 
 **Interfaces:**
-- Produces: `Settings(db_path: Path = Path("data/thesis.db"), cache_dir: Path = Path("data/cache"), papers_dir: Path | None = None, monthly_cap_eur: float = 10.0)` read from env prefix `THESIS_` and `.env`; `get_settings() -> Settings` (cached); `create_app(settings: Settings | None = None) -> FastAPI`; module-level `app = create_app()`.
+- Produces: `Settings(db_path: Path = Path("data/thesis.db"), cache_dir: Path = Path("data/cache"), papers_dir: Path | None = None, monthly_cap_eur: float = 0.0)` read from env prefix `THESIS_` and `.env`; `get_settings() -> Settings` (cached); `create_app(settings: Settings | None = None) -> FastAPI`; module-level `app = create_app()`.
 
-- [ ] **Step 1: Write the failing test** `test_health_ok`: `TestClient(create_app(Settings(db_path=tmp/"t.db"))).get("/health").json() == {"status": "ok"}`; and `test_defaults`: `Settings().monthly_cap_eur == 10.0`.
+- [ ] **Step 1: Write the failing test** `test_health_ok`: `TestClient(create_app(Settings(db_path=tmp/"t.db"))).get("/health").json() == {"status": "ok"}`; and `test_defaults`: `Settings().monthly_cap_eur == 0.0`.
 - [ ] **Step 2: Create the environment.** Run `python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"` with dependencies fastapi, uvicorn, pydantic-settings, pymupdf, langdetect, docling (runtime) and pytest, httpx (dev) declared in `pyproject.toml`. Docling is large (several hundred MB); tell the owner this before installing.
 - [ ] **Step 3: Run** `.venv/bin/pytest tests/test_api_health.py -v`. Expected: FAIL (module missing).
 - [ ] **Step 4: Implement** `Settings`, `get_settings`, `create_app` with `GET /health`.
