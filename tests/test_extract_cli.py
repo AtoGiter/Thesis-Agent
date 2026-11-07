@@ -1,0 +1,64 @@
+import json
+
+import pytest
+
+from tests.conftest import make_lang_pdf, make_scanned_pdf
+from tests.fakes import FakeProvider
+from thesis_agent.db import connect
+from thesis_agent.extract_cli import main
+from thesis_agent.inventory import scan_folder
+from thesis_agent.llm import ProviderUnavailable
+
+PAGE = "Introduction. The controller minimizes the primary energy consumption of the brick plant while raising self-sufficiency."
+GOOD = json.dumps({"fields": {"objective": {"value": "x", "quote": "minimizes the primary energy consumption of the brick plant", "page": 1}},
+                   "limitations": [], "sector": None})
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    monkeypatch.setenv("THESIS_DB_PATH", str(tmp_path / "t.db"))
+    monkeypatch.setenv("THESIS_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.delenv("THESIS_LLM_MODEL", raising=False)
+    make_lang_pdf(tmp_path / "p" / "a.pdf", [PAGE])
+    make_scanned_pdf(tmp_path / "p" / "s.pdf")
+    conn = connect(tmp_path / "t.db")
+    scan_folder(tmp_path / "p", conn)
+    ids = {r["filename"]: r["id"] for r in conn.execute("SELECT id, filename FROM papers")}
+    conn.close()
+    return ids
+
+
+def test_extracts_single_paper_and_prints_summary(env, capsys):
+    rc = main(["--paper", str(env["a.pdf"])], provider=FakeProvider([GOOD]))
+    out = capsys.readouterr().out
+    assert rc == 0 and "a.pdf" in out and "done" in out and "verified=1" in out
+
+
+def test_all_skips_scanned_and_reports_it(env, capsys):
+    rc = main(["--all"], provider=FakeProvider([GOOD]))
+    out = capsys.readouterr().out
+    assert rc == 0 and "skipped_scanned" in out and "1 extracted" in out
+
+
+def test_missing_model_is_usage_error(env, capsys):
+    rc = main(["--paper", "1"])
+    assert rc == 2 and "--model" in capsys.readouterr().err
+
+
+def test_neither_paper_nor_all_is_usage_error(env, capsys):
+    assert main([], provider=FakeProvider([GOOD])) == 2
+    assert "--paper" in capsys.readouterr().err
+
+
+def test_unknown_paper_id_reported_not_crash(env, capsys):
+    rc = main(["--paper", "999"], provider=FakeProvider([GOOD]))
+    assert rc == 1 and "not found" in capsys.readouterr().out
+
+
+def test_exit_code_1_when_provider_unavailable(env, capsys):
+    class Down(FakeProvider):
+        def complete_json(self, system, user):
+            raise ProviderUnavailable("Ollama is not running. Start the Ollama app, then try again.")
+
+    rc = main(["--paper", str(env["a.pdf"])], provider=Down([GOOD]))
+    assert rc == 1 and "Ollama is not running" in capsys.readouterr().out

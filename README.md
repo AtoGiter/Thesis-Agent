@@ -17,3 +17,9 @@ Status: project setup. Design document comes next.
 ## Corpus status
 
 First scan of Zotero storage (2026-11-07): 14 PDFs, all readable with a text layer, all English, 0 duplicates, 0 scanned. Papers are classified Confidential / OK to send on the papers page; nothing is sent to any API in this version.
+
+## Extraction (stage 3)
+
+- `.venv/bin/python -m thesis_agent.extract_cli --paper 3 --model NAME` : reads one paper with a local Ollama model and stores methods, findings and limitations, each with an exact quote and page that the code has checked against the PDF. `NAME` is the model shown by `ollama list`.
+- `.venv/bin/python -m thesis_agent.extract_cli --all --model NAME` : the same for every paper (books over 80 pages and scanned files are skipped and reported).
+- Add `--force` to run a paper again. Claims whose quote is not found in the paper are dropped and counted as `rejected`.
