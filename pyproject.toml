@@ -12,10 +12,12 @@ dependencies = [
   "pydantic-settings",
   "pymupdf",
   "langdetect",
+  "httpx",
+  "pydantic",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest", "httpx", "playwright"]
+dev = ["pytest", "playwright"]
 parse = ["docling"]
 
 [tool.setuptools]

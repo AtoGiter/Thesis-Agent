@@ -12,6 +12,11 @@ class Settings(BaseSettings):
     cache_dir: Path = Path("data/cache")
     papers_dir: Path | None = None
     monthly_cap_eur: float = 0.0
+    llm_provider: str = "ollama"
+    llm_model: str | None = None
+    ollama_host: str = "http://127.0.0.1:11434"
+    max_pages: int = 80
+    chunk_chars: int = 12000
 
 
 @lru_cache

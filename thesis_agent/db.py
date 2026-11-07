@@ -17,6 +17,16 @@ CREATE TABLE IF NOT EXISTS papers (
         CHECK (confidentiality IN ('unreviewed','confidential','unclassified')),
     parsed_at TEXT
 );
+CREATE TABLE IF NOT EXISTS extractions (
+    paper_id INTEGER PRIMARY KEY REFERENCES papers(id),
+    status TEXT NOT NULL CHECK (status IN ('done','skipped_long','skipped_scanned','failed')),
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL,
+    prompt_version TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    record_json TEXT,
+    error TEXT
+);
 CREATE TABLE IF NOT EXISTS spend (
     id INTEGER PRIMARY KEY,
     at TEXT NOT NULL,
