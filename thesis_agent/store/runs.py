@@ -40,6 +40,7 @@ def _insert_claim(conn, run_id: int, field: str, claim: Claim, position: int) ->
 
 def _save(conn, run_id: int, record: ExtractionRecord) -> None:
     conn.execute("DELETE FROM claims WHERE run_id = ?", (run_id,))
+    conn.execute("UPDATE runs SET field_order = ? WHERE id = ?", (json.dumps(list(record.fields)), run_id))
     pos = 0
     for field, claim in record.fields.items():
         if claim is None:
@@ -51,6 +52,12 @@ def _save(conn, run_id: int, record: ExtractionRecord) -> None:
 
 
 def save_record(conn: sqlite3.Connection, run_id: int, record: ExtractionRecord) -> None:
+    """Replace the run's claims with `record`.
+
+    Warning: this deletes the old claims and, by cascade, their reviews. A claim
+    with `evidence=[]` is stored with one evidence row built from its quote/page,
+    so it loads back with that single evidence entry.
+    """
     with conn:
         _save(conn, run_id, record)
 
@@ -81,7 +88,7 @@ def _claim(row: sqlite3.Row, evidence: list[Evidence]) -> Claim:
 
 def load_record(conn: sqlite3.Connection, run_id: int) -> ExtractionRecord:
     conn.row_factory = conn.row_factory or sqlite3.Row
-    run = conn.execute("SELECT sector, stats_json FROM runs WHERE id = ?", (run_id,)).fetchone()
+    run = conn.execute("SELECT sector, stats_json, field_order FROM runs WHERE id = ?", (run_id,)).fetchone()
     if run is None:
         raise KeyError(f"no run {run_id}")
     evidence: dict[int, list[Evidence]] = {}
@@ -90,14 +97,18 @@ def load_record(conn: sqlite3.Connection, run_id: int) -> ExtractionRecord:
         "WHERE c.run_id = ? ORDER BY e.claim_id, e.position, e.id", (run_id,)
     ):
         evidence.setdefault(e[0], []).append(Evidence(quote=e[1], page=e[2]))
-    fields: dict[str, Claim | None] = {}
+    found: dict[str, Claim] = {}
     limitations: list[Claim] = []
     for row in conn.execute("SELECT * FROM claims WHERE run_id = ? ORDER BY position, id", (run_id,)):
         claim = _claim(row, evidence[row["id"]])
         if row["field"] == "limitation":
             limitations.append(claim)
         else:
-            fields[row["field"]] = claim
+            found[row["field"]] = claim
+    order = json.loads(run["field_order"]) if run["field_order"] else list(found)
+    fields: dict[str, Claim | None] = {name: found.get(name) for name in order}
+    for name, claim in found.items():  # defensive: a claim not named in field_order
+        fields.setdefault(name, claim)
     return ExtractionRecord(
         fields=fields, limitations=limitations, sector=run["sector"],
         stats=json.loads(run["stats_json"]) if run["stats_json"] else {},

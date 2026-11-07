@@ -8,6 +8,7 @@ CREATE TABLE runs (
     error TEXT,
     sector TEXT,
     stats_json TEXT,
+    field_order TEXT,
     started_at TEXT NOT NULL,
     finished_at TEXT
 );

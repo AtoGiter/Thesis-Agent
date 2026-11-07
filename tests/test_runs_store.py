@@ -47,13 +47,31 @@ def test_record_round_trips_through_tables(conn):
     rec = _record()
     runs.finish_run(conn, rid, "done", rec, None)
     back = runs.load_record(conn, rid)
-    assert list(back.fields) == ["zeta", "beta"]  # null field is not stored
+    assert back == rec  # lossless, None fields included
+    assert back.fields["alpha"] is None
     assert back.fields["zeta"] == rec.fields["zeta"]
     assert [e.quote for e in back.fields["zeta"].evidence] == ["q1", "q0", "q9"]
     assert back.limitations == rec.limitations
     assert back.sector == "same sector" and back.stats == rec.stats
     row = runs.current_run(conn, 1)
     assert row["id"] == rid and row["finished_at"] and row["prompt_hash"] == "abcd1234"
+
+
+def test_field_order_preserved_exactly(conn):
+    _paper(conn)
+    names = ["m", "a", "z", "b", "k"]
+    rec = ExtractionRecord(fields={
+        "m": None,
+        "a": Claim(value="x", quote="q", page=1, evidence=[Evidence(quote="q", page=1)]),
+        "z": None,
+        "b": Claim(value="y", quote="q2", page=2, evidence=[Evidence(quote="q2", page=2)]),
+        "k": None,
+    })
+    rid = runs.create_run(conn, 1, "p", "m", "h")
+    assert list(runs.load_record(conn, rid).fields) == []  # never saved: NULL field_order, no claims
+    runs.finish_run(conn, rid, "done", rec, None)
+    assert list(runs.load_record(conn, rid).fields) == names
+    assert runs.load_record(conn, rid) == rec
 
 
 def test_save_record_replaces_existing_claims(conn):
@@ -157,9 +175,7 @@ def test_import_copies_existing_extractions_exactly(tmp_path):
     assert (rows[3]["status"], rows[3]["error"]) == ("skipped_long", "too long")
     assert (rows[4]["status"], rows[4]["error"]) == ("failed", "kaput")
     assert conn.execute("SELECT COUNT(*) FROM claims WHERE run_id IN (?, ?)", (rows[3]["id"], rows[4]["id"])).fetchone()[0] == 0
-    expected = ExtractionRecord.model_validate(new_style)
-    expected.fields = {k: v for k, v in expected.fields.items() if v is not None}  # null fields are not stored
-    assert runs.load_record(conn, rows[2]["id"]) == expected
+    assert runs.load_record(conn, rows[2]["id"]) == ExtractionRecord.model_validate(new_style)
     assert runs.current_run(conn, 3) is None
     assert runs.current_run(conn, 2)["id"] == rows[2]["id"]
     assert conn.execute("SELECT COUNT(*) FROM extractions").fetchone()[0] == 4  # old table untouched
@@ -188,7 +204,8 @@ def test_old_style_claim_without_evidence_imports_one_evidence_row(tmp_path):
     ).fetchall()
     assert [tuple(r) for r in ev] == [("old quote", 4, 0)]
     rec = runs.load_record(conn, rid)
-    assert list(rec.fields) == ["b_field", "c_field"]
+    assert list(rec.fields) == ["b_field", "a_field", "c_field"]
+    assert rec.fields["a_field"] is None
     b = rec.fields["b_field"]
     assert (b.quote, b.page, b.verified) == ("old quote", 4, True)
     assert b.evidence == [Evidence(quote="old quote", page=4)]
@@ -225,3 +242,85 @@ def test_003_rolls_back_with_its_own_transaction(tmp_path):
     assert conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0] == 0
     assert conn.execute("SELECT COUNT(*) FROM claims").fetchone()[0] == 0
     assert "003_import_records" not in [r[0] for r in conn.execute("SELECT name FROM schema_version")]
+
+
+# ---- messy old data must never brick the import ----
+
+GOOD = {"value": "ok", "quote": "q", "page": 1, "verified": True}
+
+
+def _messy(tmp_path, rows):
+    """rows: list of (paper_id, record_json str or None)."""
+    conn, _, _ = _old_db(tmp_path)
+    conn.execute("DELETE FROM extractions")
+    for pid, rj in rows:
+        conn.execute(
+            "INSERT INTO extractions (paper_id, status, provider, model, prompt_version, created_at, record_json) "
+            "VALUES (?, 'done', 'prov', 'mm', 'v3', ?, ?)", (pid, f"2026-02-0{pid}", rj),
+        )
+    conn.commit()
+    return conn
+
+
+@pytest.mark.parametrize("raw,reason", [
+    ("{not json", "import:"),
+    (json.dumps([1, 2]), "import: record is not an object"),
+    (json.dumps("text"), "import: record is not an object"),
+    (json.dumps({"fields": [1]}), "import: fields is not an object"),
+    (json.dumps({"fields": {}, "limitations": "x"}), "import: limitations is not a list"),
+])
+def test_unusable_record_becomes_failed_run(tmp_path, raw, reason):
+    conn = _messy(tmp_path, [(1, raw)])
+    assert apply_migrations(conn)[-1] == "003_import_records"
+    r = conn.execute("SELECT * FROM runs").fetchall()
+    assert len(r) == 1 and r[0]["status"] == "failed" and r[0]["error"].startswith(reason)
+    assert (r[0]["provider"], r[0]["model"], r[0]["prompt_hash"], r[0]["started_at"]) == ("prov", "mm", "v3", "2026-02-01")
+    assert conn.execute("SELECT COUNT(*) FROM claims").fetchone()[0] == 0
+    assert conn.execute("SELECT 1 FROM schema_version WHERE name = '003_import_records'").fetchone()
+
+
+@pytest.mark.parametrize("bad", [
+    "just a string",
+    {"value": "v", "page": 1},                       # missing quote
+    {"value": None, "quote": "q", "page": 1},        # null value
+    {"value": "v", "quote": "q", "page": 0},         # bad page
+    {"value": "v", "quote": "q", "page": 1, "evidence": ["nope", 5]},  # evidence not dicts: falls back to quote/page
+])
+def test_bad_claim_is_skipped_good_one_kept(tmp_path, bad):
+    rec = {"fields": {"bad": bad, "good": GOOD}, "limitations": [bad, GOOD]}
+    conn = _messy(tmp_path, [(1, json.dumps(rec))])
+    apply_migrations(conn)
+    r = conn.execute("SELECT * FROM runs").fetchone()
+    assert r["status"] == "done"
+    loaded = runs.load_record(conn, r["id"])
+    assert loaded.fields["good"].value == "ok"
+    assert [c.value for c in loaded.limitations].count("ok") == 1
+    if isinstance(bad, dict) and bad.get("evidence"):  # salvageable: evidence entries dropped, quote/page used
+        assert loaded.fields["bad"].evidence == [Evidence(quote="q", page=1)]
+    else:
+        assert loaded.fields["bad"] is None  # name kept in field_order, no claim
+
+
+def test_bad_row_followed_by_good_row(tmp_path):
+    good = json.dumps({"fields": {"f": GOOD}})
+    conn = _messy(tmp_path, [(1, "{broken"), (2, good)])
+    assert apply_migrations(conn)[-1] == "003_import_records"
+    by_paper = {r["paper_id"]: r for r in conn.execute("SELECT * FROM runs")}
+    assert by_paper[1]["status"] == "failed" and by_paper[2]["status"] == "done"
+    assert runs.load_record(conn, by_paper[2]["id"]).fields["f"].value == "ok"
+
+
+def test_done_row_with_null_record_imports_as_done_without_claims(tmp_path):
+    conn = _messy(tmp_path, [(1, None)])
+    apply_migrations(conn)
+    r = conn.execute("SELECT * FROM runs").fetchone()
+    assert r["status"] == "done" and conn.execute("SELECT COUNT(*) FROM claims").fetchone()[0] == 0
+
+
+def test_connect_survives_messy_database(tmp_path):
+    from thesis_agent.store.db import connect
+    conn = _messy(tmp_path, [(1, "{broken"), (2, json.dumps([]))])
+    conn.close()
+    c = connect(tmp_path / "old.db")
+    assert c.execute("SELECT COUNT(*) FROM runs WHERE status = 'failed'").fetchone()[0] == 2
+    c.close()

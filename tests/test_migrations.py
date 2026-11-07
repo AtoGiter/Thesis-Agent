@@ -126,5 +126,5 @@ def test_concurrent_apply_reports_applied_by_exactly_one_caller(tmp_path):
             conn.close()
 
     for results in _race(tmp_path, worker):
-        assert sum(1 for r in results if r and r[0] == "001_baseline") == 1
-        assert sum(1 for r in results if r == []) == len(results) - 1
+        applied = sorted(name for r in results for name in r)
+        assert applied == ["001_baseline", "002_runs_claims", "003_import_records"]  # each applied exactly once
