@@ -4,7 +4,7 @@ import sqlite3
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import fitz
+import pymupdf as fitz
 from langdetect import DetectorFactory, detect
 
 DetectorFactory.seed = 0
