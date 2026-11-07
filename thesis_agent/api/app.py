@@ -14,6 +14,7 @@ from thesis_agent.config import Settings, get_settings
 from thesis_agent.store.db import connect
 from thesis_agent.fields import ConfigError, load_fields
 from thesis_agent.api.routes_jobs import routes as job_routes
+from thesis_agent.api.routes_models import routes as model_routes
 from thesis_agent.api.routes_papers import routes as paper_routes
 from thesis_agent.jobs.runner import JobRunner
 from thesis_agent.providers.base import LLMProvider
@@ -37,6 +38,7 @@ def create_app(settings: Settings | None = None,
     app = FastAPI(title="Thesis Agent", lifespan=lifespan)
     app.state.settings = settings or get_settings()
     app.state.jobs = JobRunner(app.state.settings.db_path, app.state.settings, provider_factory)
+    app.state.http_transport = None  # tests set an httpx.MockTransport so no real Ollama is contacted
     app.state.fields = load_fields(app.state.settings.fields_path)  # ConfigError stops the server at start
     try:
         app.state.template = app.state.settings.template_path.read_text(encoding="utf-8")
@@ -55,7 +57,9 @@ def create_app(settings: Settings | None = None,
         return await call_next(request)
 
     def get_conn(request: Request) -> Iterator:
-        conn = connect(request.app.state.settings.db_path)
+        # FastAPI may run a dependency's setup, the handler and its cleanup on different worker threads;
+        # the connection is still used by one request at a time, so cross-thread use is safe here.
+        conn = connect(request.app.state.settings.db_path, check_same_thread=False)
         try:
             yield conn
         finally:
@@ -68,6 +72,7 @@ def create_app(settings: Settings | None = None,
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
     app.include_router(paper_routes(get_conn))
     app.include_router(job_routes(get_conn))
+    app.include_router(model_routes())
     return app
 
 

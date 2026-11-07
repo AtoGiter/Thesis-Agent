@@ -1,7 +1,11 @@
 import { get, post } from "../api.js";
 import { el } from "../components/el.js";
 import { chip, LABEL } from "../components/chip.js";
-import { showExtraction } from "../components/results-panel.js";
+import { go } from "../router.js";
+import { subscribe } from "../store.js";
+import { modelControl, startExtract as start } from "../components/model-control.js";
+
+let model = null;  // the model control of the mounted view
 
 const selected = new Set();
 let currentPapers = [];
@@ -9,6 +13,7 @@ let anchorIndex = null;  // last plain-clicked row, start of a shift+click range
 const $ = (id) => document.getElementById(id);
 
 function setMsg(text, isError) {
+  if (!$("msg")) return;  // the view was left while a request was running
   $("msg").textContent = text;
   $("msg").className = isError ? "error" : "";
 }
@@ -27,10 +32,12 @@ function shell() {
   const folder = el("input"); folder.type = "text"; folder.id = "folder";
   folder.placeholder = "Folder with your PDFs, e.g. /Users/you/papers"; folder.setAttribute("aria-label", "Papers folder");
   bar.append(folder, button("browse", "Browse…"), button("scan", "Scan folder", "primary"));
+  model = modelControl();
   const msg = el("div"); msg.id = "msg"; msg.setAttribute("role", "status");
   const selbar = el("div"); selbar.id = "selbar"; selbar.setAttribute("role", "region"); selbar.setAttribute("aria-label", "Selected papers");
   const count = el("span", "count"); count.id = "selcount";
-  selbar.append(count, button("bulk-conf", "Confidential"), button("bulk-ok", "OK to send"), button("bulk-clear", "Clear"));
+  selbar.append(count, button("bulk-extract", "Extract selected", "primary"), button("bulk-conf", "Confidential"),
+    button("bulk-ok", "OK to send"), button("bulk-clear", "Clear"));
   const wrap = el("div", "tablewrap");
   const table = el("table");
   const head = el("tr");
@@ -41,8 +48,7 @@ function shell() {
   const thead = el("thead"); thead.append(head);
   const tbody = el("tbody"); tbody.id = "rows";
   table.append(thead, tbody); wrap.append(table);
-  const detail = el("section"); detail.id = "detail"; detail.setAttribute("aria-live", "polite");
-  frag.append(sub, cards, bar, msg, selbar, wrap, detail);
+  frag.append(sub, cards, bar, model.root, msg, selbar, wrap);
   return frag;
 }
 
@@ -88,9 +94,15 @@ function renderRows(papers) {
       b.addEventListener("click", () => classify(p.id, label));
       wrap.append(b);
     });
+    const ex = el("button", null, "Extract");
+    ex.setAttribute("aria-label", "Extract " + p.filename);
+    ex.disabled = !canExtract(p);
+    ex.addEventListener("click", () => startExtract([p.id]));
+    wrap.append(ex);
     if (p.extracted) {
       const v = el("button", null, "View results");
-      v.addEventListener("click", () => showExtraction(p.id, setMsg));
+      v.setAttribute("aria-label", "View results for " + p.filename);
+      v.addEventListener("click", () => go("papers/" + p.id));
       wrap.append(v);
     }
     actions.append(wrap);
@@ -126,8 +138,19 @@ function updateSelection() {
   });
 }
 
+const canExtract = (p) => p.readable && !p.is_scanned;
+
+const startExtract = (ids) => start(ids, model, setMsg);
+
+function extractSelected() {
+  const ids = currentPapers.filter((p) => selected.has(p.id) && canExtract(p)).map((p) => p.id);
+  if (!ids.length) { setMsg("None of the selected papers can be read (scanned or unreadable).", true); return; }
+  startExtract(ids);
+}
+
 async function refresh() {
   const papers = await get("/api/v1/papers");
+  if (!$("rows")) return;  // the view was left while the request ran
   currentPapers = papers;
   const ids = new Set(papers.map((p) => p.id));
   [...selected].forEach((id) => { if (!ids.has(id)) selected.delete(id); });
@@ -156,6 +179,7 @@ function wire() {
     if (ev.target.checked) currentPapers.forEach((p) => selected.add(p.id));
     renderRows(currentPapers); updateSelection();
   });
+  $("bulk-extract").addEventListener("click", extractSelected);
   $("bulk-conf").addEventListener("click", () => bulk("confidential"));
   $("bulk-ok").addEventListener("click", () => bulk("unclassified"));
   $("bulk-clear").addEventListener("click", () => { selected.clear(); anchorIndex = null; renderRows(currentPapers); updateSelection(); });
@@ -181,11 +205,12 @@ function wire() {
   });
 }
 
-export function papersView(params = {}) {
+export function papersView() {
   anchorIndex = null;
   $("app").replaceChildren(shell());
   wire();
-  refresh()
-    .then(() => { if (params.id) return showExtraction(params.id, setMsg); })
-    .catch((e) => setMsg(e.message, true));
+  model.load();
+  const stopWatching = subscribe(() => { refresh().catch((e) => setMsg(e.message, true)); });  // a job finished
+  refresh().catch((e) => setMsg(e.message, true));
+  return stopWatching;
 }

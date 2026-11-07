@@ -105,3 +105,13 @@ class UpdatedOut(BaseModel):
 
 class FolderOut(BaseModel):
     folder: str | None
+
+
+class ModelInfoOut(BaseModel):
+    name: str
+    size_bytes: int | None
+
+
+class ModelsOut(BaseModel):
+    models: list[ModelInfoOut]
+    error: str | None

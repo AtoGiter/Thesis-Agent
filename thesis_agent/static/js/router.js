@@ -2,6 +2,7 @@ import { el } from "./components/el.js";
 
 const routes = new Map();
 const DEFAULT = "papers";
+let unmount = null;
 
 export function register(route, view) { routes.set(route, view); }
 
@@ -21,9 +22,15 @@ function parse() {
   return { name, params: routes.has(parts[0]) ? paramsFor(parts[1]) : {} };
 }
 
+// A view may return an unmount function; it runs before the next view renders (stops timers, subscriptions).
 export function render() {
   const { name, params } = parse();
-  routes.get(name)?.(params);
+  if (unmount) { try { unmount(); } catch { /* a failing cleanup must not block navigation */ } unmount = null; }
+  document.querySelectorAll(".app-header nav a").forEach((a) => {
+    if (a.dataset.route === name) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  });
+  const result = routes.get(name)?.(params);
+  unmount = typeof result === "function" ? result : null;
 }
 
 export function placeholder(title) {

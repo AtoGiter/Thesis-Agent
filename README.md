@@ -48,6 +48,8 @@ Each field has its own question (listed in `config/fields.yaml`, shown on the re
 
 ## Results page
 
+You can also start extraction from the page: choose a model in the **Model** box (the list comes from Ollama), then press **Extract** on a paper, or tick papers and press **Extract selected**. Progress shows at the top of every page, and the **Jobs** page lists every run.
+
 Start the server, open http://127.0.0.1:8000/ and press **View results** on an extracted paper. Under each field, click the arrow ("Based on N passages") to see the quotes and pages the answer comes from.
 
 ## Extraction status

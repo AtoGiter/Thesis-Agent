@@ -34,3 +34,25 @@ def test_sha256_unique(conn):
     _insert(conn)
     with pytest.raises(sqlite3.IntegrityError):
         _insert(conn)
+
+
+def test_connection_can_cross_threads_only_when_asked(tmp_path):
+    import threading
+    from thesis_agent.store.db import connect
+
+    def use_elsewhere(conn):
+        out = []
+        t = threading.Thread(target=lambda: out.append(_try(conn)))
+        t.start(); t.join()
+        return out[0]
+
+    def _try(conn):
+        try:
+            conn.execute("SELECT 1").fetchone()
+            conn.close()
+            return "ok"
+        except Exception as e:
+            return type(e).__name__
+
+    assert use_elsewhere(connect(tmp_path / "a.db")) == "ProgrammingError"
+    assert use_elsewhere(connect(tmp_path / "b.db", check_same_thread=False)) == "ok"

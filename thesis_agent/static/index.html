@@ -8,7 +8,11 @@
 <link rel="stylesheet" href="/static/css/components.css">
 </head>
 <body>
-<header class="app-header"><h1>Thesis Agent</h1></header>
+<header class="app-header">
+<h1>Thesis Agent</h1>
+<nav aria-label="Main"><a href="#/papers" data-route="papers">Papers</a><a href="#/fields" data-route="fields">Fields</a><a href="#/jobs" data-route="jobs">Jobs</a></nav>
+<div id="job-bar" aria-live="polite"></div>
+</header>
 <main id="app"></main>
 <script type="module" src="/static/js/main.js"></script>
 </body>

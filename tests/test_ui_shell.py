@@ -111,10 +111,37 @@ def test_tokens_define_dark_mode():
         assert k in light_p
 
 
+NAMED_COLOURS = "white|black|red|blue|green|gray|grey|yellow|orange|purple"
+
+
 def test_components_css_uses_no_hard_coded_colours():
     css = (STATIC / "css" / "components.css").read_text(encoding="utf-8")
     assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(", css)
+    assert not re.search(rf"(?<![\w-])({NAMED_COLOURS})(?![\w-])", re.sub(r"/\*.*?\*/", "", css, flags=re.S))
     assert "var(--" in css
+
+
+def test_every_var_used_in_components_css_is_defined_in_tokens():
+    tokens = (STATIC / "css" / "tokens.css").read_text(encoding="utf-8")
+    defined = set(_props(_blocks(tokens)[0]))
+    used = set(re.findall(r"var\((--[\w-]+)", (STATIC / "css" / "components.css").read_text(encoding="utf-8")))
+    assert used and used <= defined, used - defined
+
+
+def test_components_css_has_no_hard_coded_sizes():
+    css = (STATIC / "css" / "components.css").read_text(encoding="utf-8")
+    body = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    body = re.sub(r"@media[^{]*\{", "{", body)  # breakpoints may be literal
+    assert not re.findall(r"(?<![\w.-])(?:\d*\.\d+|\d+(?:px|em|rem))(?:px|em|rem)?\b", re.sub(r"var\([^)]*\)", "", body)), \
+        "move sizes into tokens.css"
+
+
+def test_js_uses_no_hard_coded_colours():
+    for f in (STATIC / "js").rglob("*.js"):
+        text = f.read_text(encoding="utf-8")
+        assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(", text), f.name
+        for m in re.finditer(r"style\.[\w]+\s*=\s*[\"']([^\"']*)[\"']|style\.cssText[^;]*", text):
+            assert not re.search(rf"(?<![\w-])({NAMED_COLOURS})(?![\w-])", m.group(0)), f"{m.group(0)} in {f.name}"
 
 
 def test_no_innerhtml_in_static_js():
@@ -122,7 +149,8 @@ def test_no_innerhtml_in_static_js():
     assert files
     for f in files:
         text = f.read_text(encoding="utf-8")
-        for bad in ("innerHTML", "insertAdjacentHTML", "outerHTML", "document.write"):
+        for bad in ("innerHTML", "insertAdjacentHTML", "outerHTML", "document.write", "createContextualFragment",
+                    "DOMParser", "eval(", "new Function", 'setAttribute("on', "setAttribute('on"):
             assert bad not in text, f"{bad} in {f.name}"
 
 
@@ -149,12 +177,13 @@ def test_quote_with_html_renders_as_text(evil_url, browser_page):
     pg = browser_page.new_page()
     pg.goto(evil_url)
     pg.click("text=View results")
-    pg.wait_for_selector("#detail.on")
+    pg.wait_for_selector(".field")
+    assert pg.url.endswith("#/papers/1")
     solver = pg.locator(".field", has_text="solver").first
     solver.locator("details.evidence summary").click()
     assert "<b>bold</b>" in solver.locator(".fval").first.inner_text()
     assert solver.locator("b").count() == 0
-    assert pg.locator("#detail img").count() == 0
+    assert pg.locator("#results img").count() == 0
     assert EVIL_QUOTE in solver.locator("blockquote.quote").inner_text()
     assert pg.locator("img").count() == 0
 
@@ -166,29 +195,41 @@ def test_router_unknown_route_falls_back_to_papers(base_url, browser_page):
     assert pg.locator("#rows").count() == 1
 
 
-def test_fields_and_jobs_routes_show_placeholder(base_url, browser_page):
+def test_fields_route_shows_placeholder_and_jobs_route_shows_jobs(base_url, browser_page):
     pg = browser_page.new_page()
     pg.goto(base_url + "/#/fields")
     pg.wait_for_selector("text=Coming soon")
     pg.goto(base_url + "/#/jobs")
-    pg.wait_for_selector(".coming-soon h2:has-text('Jobs')")
+    pg.wait_for_selector("#job-rows")
+    assert "No jobs yet" in pg.locator("#job-rows").inner_text()
+    assert pg.locator(".app-header nav a[aria-current=page]").inner_text() == "Jobs"
     pg.evaluate("location.hash = '#/papers'")
     pg.wait_for_selector("#selall")
 
 
-def test_page_uses_only_api_v1_calls(evil_url, browser_page):
+def test_page_uses_only_api_v1_calls(evil_url, browser_page, tmp_path, monkeypatch):
+    import thesis_agent.api.routes_papers as routes_papers
+    monkeypatch.setattr(routes_papers, "pick_folder", lambda: str(tmp_path / "p"))
     pg = browser_page.new_page()
     urls = []
     pg.on("request", lambda r: urls.append(r.url))
     pg.goto(evil_url)
     pg.wait_for_selector("#rows input[type=checkbox]")
+    pg.click("#browse")
+    pg.wait_for_function("document.getElementById('folder').value !== ''")
+    pg.click("#scan")
+    pg.wait_for_selector("#msg:has-text('Scan finished')")
     pg.click("text=View results")
-    pg.wait_for_selector("#detail.on")
+    pg.wait_for_selector(".field")
+    pg.go_back()
+    pg.wait_for_selector("#rows input[type=checkbox]")
     pg.locator("#rows input[type=checkbox]").first.check()
     pg.click("#bulk-conf")
     pg.wait_for_selector("#msg:has-text('Saved')")
-    api = [u for u in urls if "/api" in u or u.rstrip("/").endswith(("/papers", "/scan", "/pick-folder"))]
-    assert api
+    api = [u for u in urls if "/api/v1/" in u]
+    for needle in ("/papers", "/pick-folder", "/scan", "/models", "/papers/1/extraction", "/papers/1/runs",
+                   "/papers/confidentiality"):
+        assert any(u.split("?")[0].endswith("/api/v1" + needle) for u in api), needle
     for u in urls:
         path = u.split("//", 1)[1].split("/", 1)[1]
         if path and not path.startswith(("static/", "#")) and not path.endswith("favicon.ico"):
@@ -250,10 +291,52 @@ def test_router_invalid_paper_id_falls_back_to_papers_list(evil_url, browser_pag
     assert pg.locator("#app").inner_text().strip()
     assert not errors, errors
     assert not [u for u in urls if re.search(r"/api/v1/papers/(?!\d{1,9}(/|$|\?))", u)], urls
-    assert pg.locator("#detail.on").count() == 0
+    assert pg.locator("#results").count() == 0
 
 
 def test_router_numeric_id_opens_results(evil_url, browser_page):
     pg = browser_page.new_page()
     pg.goto(evil_url + "/#/papers/1")
-    pg.wait_for_selector("#detail.on")
+    pg.wait_for_selector("#results .field")
+    assert pg.locator("#rows").count() == 0
+
+
+def _open_dialog(pg, **opts):
+    pg.evaluate("""async (opts) => {
+        const m = await import('/static/js/components/dialog.js');
+        window.__result = undefined;
+        m.openDialog(opts).then((r) => { window.__result = r; });
+    }""", {"title": "Sure?", "body": "Really?", **opts})
+    pg.wait_for_selector("dialog[open]")
+
+
+def test_dialog_escape_and_backdrop_click_resolve_false(base_url, browser_page):
+    pg = browser_page.new_page()
+    pg.goto(base_url)
+    pg.wait_for_selector("#selall")
+    _open_dialog(pg)
+    pg.keyboard.press("Escape")
+    pg.wait_for_function("window.__result !== undefined")
+    assert pg.evaluate("window.__result") is False
+    _open_dialog(pg)
+    pg.mouse.click(2, 2)  # outside the dialog box: the backdrop
+    pg.wait_for_function("window.__result !== undefined")
+    assert pg.evaluate("window.__result") is False
+
+
+def test_dialog_titles_are_unique_and_destructive_focuses_cancel(base_url, browser_page):
+    pg = browser_page.new_page()
+    pg.goto(base_url)
+    pg.wait_for_selector("#selall")
+    _open_dialog(pg)
+    assert pg.evaluate("document.activeElement.textContent") == "OK"
+    pg.evaluate("window.__result = undefined")
+    _open_dialog(pg, destructive=True, confirmText="Delete")
+    ids = pg.evaluate("[...document.querySelectorAll('dialog')].map(d => d.getAttribute('aria-labelledby'))")
+    assert len(ids) == 2 and len(set(ids)) == 2
+    for i in ids:
+        assert pg.locator("#" + i).count() == 1
+    assert pg.evaluate("document.activeElement.textContent") == "Cancel"
+    pg.keyboard.press("Enter")  # a stray Enter must not confirm the destructive dialog
+    pg.wait_for_function("window.__result !== undefined")
+    assert pg.evaluate("window.__result") is False
