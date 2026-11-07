@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     llm_model: str | None = None
     ollama_host: str = "http://127.0.0.1:11434"
     ollama_num_ctx: int = 16384
+    ollama_timeout_s: float = 1200.0  # one model call; 16 fields on a 12000-character chunk can exceed 300 s
     max_pages: int = 80
     chunk_chars: int = 12000
 

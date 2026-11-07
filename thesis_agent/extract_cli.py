@@ -30,7 +30,7 @@ def main(argv: list[str] | None = None, provider: LLMProvider | None = None) -> 
         if not model:
             print("Pass --model NAME (the model you downloaded; run 'ollama list' to see it).", file=sys.stderr)
             return 2
-        provider = OllamaProvider(settings.ollama_host, model, num_ctx=settings.ollama_num_ctx)
+        provider = OllamaProvider(settings.ollama_host, model, timeout_s=settings.ollama_timeout_s, num_ctx=settings.ollama_num_ctx)
 
     conn = connect(settings.db_path)
     budget = BudgetGuard(conn, settings.monthly_cap_eur)
