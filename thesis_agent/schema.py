@@ -66,7 +66,7 @@ FIELD_QUESTIONS: dict[str, str] = {
     "contribution": "What is new in this paper? What do the authors say they contribute that earlier work did not?",
     "methodology": "What is the main mathematical and physical approach? Name the model equations, the physical "
                    "balances or laws (e.g. energy balance, heat transfer), and how the control or optimization problem is built from them.",
-    "main_results": "What did the authors find? Give the key numerical results (savings, errors, improvements) with their units.",
+    "main_results": "What did the authors find? Give the key numerical results with units (percent savings, kWh, EUR, temperatures, error values, number of switching operations), taken from the results and conclusion sections.",
     "outlook_and_future_work": "What do the authors propose as future work, open problems or next steps?",
     "formulation": "What type of optimization problem is it (LP, MILP, QP, nonlinear, stochastic...) and what are its decision variables?",
     "objective": "What exactly is minimized or maximized (cost, energy, emissions, peak load, switching)?",

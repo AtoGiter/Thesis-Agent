@@ -4,7 +4,7 @@ from thesis_agent.schema import FIELD_NAMES, SECTORS
 
 
 def test_prompt_version_is_set():
-    assert PROMPT_VERSION == "v2"
+    assert PROMPT_VERSION == "v3"
 
 
 def test_system_prompt_names_every_field():
@@ -45,10 +45,16 @@ def test_every_field_has_its_own_distinct_question_in_the_prompt():
 
 def test_prompt_forbids_reusing_a_passage_and_prefers_body_over_abstract():
     low = SYSTEM_PROMPT.lower()
-    assert "only one field" in low and "never quote the same passage" in low
+    assert "different passage for every" in low and "sole text" in low
     assert "abstract" in low and "reference lists" in low
 
 
 def test_solver_question_demands_a_named_solver():
     from thesis_agent.schema import FIELD_QUESTIONS
     assert "named solver" in FIELD_QUESTIONS["solver"] and "null" in FIELD_QUESTIONS["solver"]
+
+
+def test_main_results_question_asks_for_numbers_with_units():
+    from thesis_agent.schema import FIELD_QUESTIONS
+    q = FIELD_QUESTIONS["main_results"].lower()
+    assert "numerical" in q and "units" in q and "results and conclusion" in q

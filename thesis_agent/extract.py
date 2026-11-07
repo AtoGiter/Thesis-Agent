@@ -129,7 +129,9 @@ def _merge_field(candidates: list[Claim]) -> Claim | None:
 
 
 def _assign_without_reuse(merged: dict[str, Claim | None], stats: Counter) -> dict[str, Claim | None]:
-    """A passage may back only one field: first field (in FIELD_NAMES order) keeps it."""
+    """Prefer a different passage for every field: the first field (in FIELD_NAMES order) keeps a passage.
+    A field whose every passage is already taken keeps its own passages anyway (counted as `shared`),
+    because an answer with shared evidence is better than no answer."""
     used: set[str] = set()
     out: dict[str, Claim | None] = {}
     for name in FIELD_NAMES:
@@ -139,9 +141,8 @@ def _assign_without_reuse(merged: dict[str, Claim | None], stats: Counter) -> di
             continue
         free = [e for e in claim.evidence if normalize_text(e.quote) not in used]
         if not free:
-            stats["reused"] += 1
-            out[name] = None
-            continue
+            stats["shared"] += 1
+            free = claim.evidence
         used.update(normalize_text(e.quote) for e in free)
         out[name] = claim.model_copy(update={"evidence": free, "quote": free[0].quote, "page": free[0].page})
     return out
@@ -220,7 +221,7 @@ def extract_paper(
         return ExtractionStatus("failed", error=str(e))
 
     fields = _assign_without_reuse({n: _merge_field(c) for n, c in candidates.items()}, stats)
-    stats.setdefault("reused", 0)
+    stats.setdefault("shared", 0)
     stats.setdefault("verified", 0)
     stats.setdefault("rejected", 0)
     stats.setdefault("chunk_errors", 0)

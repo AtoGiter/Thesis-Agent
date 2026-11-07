@@ -275,13 +275,14 @@ def test_page_one_answer_is_kept_when_nothing_else_exists(tmp_path, conn):
     assert extract_paper(conn, pid, fake, st).record.fields["objective"].value == "only"
 
 
-def test_one_passage_cannot_back_two_fields(tmp_path, conn):
+def test_shared_passage_is_kept_as_last_resort_not_dropped(tmp_path, conn):
     pid, st = _setup(tmp_path, conn)
     same = ("solve a linear program with the HiGHS solver", 2)
     fake = FakeProvider([_reply({"formulation": _ev("LP", same), "solver": _ev("HiGHS", same)})])
     rec = extract_paper(conn, pid, fake, st).record
-    assert rec.fields["formulation"] is not None and rec.fields["solver"] is None
-    assert rec.stats["reused"] == 1
+    assert rec.fields["formulation"] is not None and rec.fields["solver"].value == "HiGHS"
+    assert rec.fields["solver"].evidence[0].quote == same[0]
+    assert rec.stats["shared"] == 1
 
 
 def test_second_field_keeps_its_other_evidence_when_one_passage_is_taken(tmp_path, conn):
