@@ -1,0 +1,78 @@
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from thesis_agent.store.migrations import apply_migrations
+
+BASELINE = Path(__file__).parent.parent / "thesis_agent" / "store" / "migrations" / "001_baseline.sql"
+
+
+def _tables(conn):
+    return {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+
+
+def _recorded(conn):
+    return [r[0] for r in conn.execute("SELECT name FROM schema_version ORDER BY name")]
+
+
+def test_fresh_database_gets_all_tables():
+    conn = sqlite3.connect(":memory:")
+    assert apply_migrations(conn) == ["001_baseline"]
+    assert {"papers", "extractions", "spend", "schema_version"} <= _tables(conn)
+
+
+def test_second_call_applies_nothing():
+    conn = sqlite3.connect(":memory:")
+    apply_migrations(conn)
+    assert apply_migrations(conn) == []
+    assert _recorded(conn) == ["001_baseline"]
+
+
+def test_existing_database_with_papers_keeps_rows_and_records_baseline():
+    conn = sqlite3.connect(":memory:")
+    conn.executescript(BASELINE.read_text(encoding="utf-8"))
+    conn.execute("INSERT INTO papers (sha256, path, filename) VALUES ('abc', '/x.pdf', 'x.pdf')")
+    conn.execute(
+        "INSERT INTO extractions (paper_id, status, provider, model, prompt_version, created_at)"
+        " VALUES (1, 'done', 'p', 'm', 'v', 'now')"
+    )
+    conn.commit()
+    assert apply_migrations(conn) == ["001_baseline"]
+    assert conn.execute("SELECT sha256 FROM papers").fetchall() == [("abc",)]
+    assert conn.execute("SELECT status FROM extractions").fetchall() == [("done",)]
+    assert _recorded(conn) == ["001_baseline"]
+
+
+def test_failed_migration_rolls_back_and_is_not_recorded(tmp_path):
+    (tmp_path / "001_ok.sql").write_text("CREATE TABLE a (x INTEGER);")
+    (tmp_path / "002_bad.sql").write_text("CREATE TABLE b (x INTEGER); INSERT INTO nope VALUES (1);")
+    conn = sqlite3.connect(":memory:")
+    with pytest.raises(Exception, match="002_bad"):
+        apply_migrations(conn, tmp_path)
+    assert "a" in _tables(conn)
+    assert "b" not in _tables(conn)
+    assert _recorded(conn) == ["001_ok"]
+    assert not conn.in_transaction
+
+
+def test_migrations_run_in_numeric_order(tmp_path):
+    (tmp_path / "010_third.sql").write_text("INSERT INTO log VALUES ('third');")
+    (tmp_path / "002_second.py").write_text(
+        "def run(conn):\n    conn.execute(\"INSERT INTO log VALUES ('second')\")\n"
+    )
+    (tmp_path / "001_first.sql").write_text("CREATE TABLE log (n TEXT); INSERT INTO log VALUES ('first');")
+    conn = sqlite3.connect(":memory:")
+    assert apply_migrations(conn, tmp_path) == ["001_first", "002_second", "010_third"]
+    assert [r[0] for r in conn.execute("SELECT n FROM log ORDER BY rowid")] == ["first", "second", "third"]
+
+
+def test_non_migration_files_are_ignored(tmp_path):
+    (tmp_path / "__init__.py").write_text("raise RuntimeError('never imported')")
+    (tmp_path / "notes.sql").write_text("DROP TABLE everything;")
+    (tmp_path / "1_short.sql").write_text("DROP TABLE everything;")
+    (tmp_path / "001_Upper.sql").write_text("DROP TABLE everything;")
+    (tmp_path / "__pycache__").mkdir()
+    (tmp_path / "001_real.sql").write_text("CREATE TABLE t (x INTEGER);")
+    conn = sqlite3.connect(":memory:")
+    assert apply_migrations(conn, tmp_path) == ["001_real"]

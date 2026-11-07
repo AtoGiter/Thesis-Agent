@@ -23,7 +23,7 @@ core       thesis_agent/core       schema, quotes, guard, budget, policy
 
 ## Recipes
 
-
+- Change the database: add a numbered file in `store/migrations/` (`NNN_name.sql`, or `NNN_name.py` exposing `run(conn)`). Never edit an applied one. Each runs once in its own transaction and is recorded in `schema_version`; `connect()` applies pending ones.
 - Add or reword a field: edit `config/fields.yaml` (loaded by `thesis_agent/fields.py`).
 - Tables: `stages/parse.py` renders every table PyMuPDF finds as a `[[TABLE n]]` Markdown block appended to the page text (bump `PARSER_VERSION` when parsed text changes); `core/quotes.py` verifies a quote containing `|` as one table row.
 - Change the prompt: edit `config/prompts/system.md` or `config/fields.yaml`; the version updates by itself.

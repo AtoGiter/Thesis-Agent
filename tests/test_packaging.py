@@ -18,3 +18,11 @@ def test_pyproject_lists_every_package_dir():
         else:
             include = packages["find"]["include"]
             assert any(fnmatch.fnmatch(name, pat) for pat in include), f"{name} not matched by find.include"
+
+
+def test_migration_sql_files_are_package_data():
+    cfg = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["setuptools"]
+    patterns = cfg["package-data"]["thesis_agent"]
+    sql = ROOT / "thesis_agent" / "store" / "migrations" / "001_baseline.sql"
+    rel = sql.relative_to(ROOT / "thesis_agent").as_posix()
+    assert any(fnmatch.fnmatch(rel, pat) for pat in patterns), f"{rel} not covered by package-data"
