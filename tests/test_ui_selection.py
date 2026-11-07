@@ -84,3 +84,21 @@ def test_shift_click_unticks_range(page):
 def test_shift_click_without_anchor_acts_like_plain_click(page):
     page.locator("#rows input[type=checkbox]").nth(2).click(modifiers=["Shift"])
     assert _checked(page) == [False, False, True, False, False]
+
+
+def test_browse_button_fills_folder_field(page, monkeypatch):
+    page.route(
+        "**/pick-folder",
+        lambda route: route.fulfill(json={"folder": "/Users/me/Desktop/Papers"}),
+    )
+    page.click("#browse")
+    page.wait_for_function("document.getElementById('folder').value !== ''")
+    assert page.input_value("#folder") == "/Users/me/Desktop/Papers"
+
+
+def test_browse_cancel_keeps_field(page):
+    page.fill("#folder", "/keep/me")
+    page.route("**/pick-folder", lambda route: route.fulfill(json={"folder": None}))
+    page.click("#browse")
+    page.wait_for_timeout(300)
+    assert page.input_value("#folder") == "/keep/me"

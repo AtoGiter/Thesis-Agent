@@ -73,6 +73,7 @@
 
   <div class="bar">
     <input type="text" id="folder" placeholder="Folder with your PDFs, e.g. /Users/you/papers" aria-label="Papers folder">
+    <button id="browse">Browse…</button>
     <button class="primary" id="scan">Scan folder</button>
   </div>
   <div id="msg" role="status"></div>
@@ -229,6 +230,16 @@ async function classify(id, label) {
   try { await api("/papers/" + id + "/confidentiality", { label }); await refresh(); setMsg("Saved."); }
   catch (e) { setMsg(e.message, true); }
 }
+
+$("browse").addEventListener("click", async () => {
+  const btn = $("browse"); btn.disabled = true; setMsg("Choose a folder in the window that just opened…");
+  try {
+    const r = await api("/pick-folder", {});
+    if (r.folder) { $("folder").value = r.folder; setMsg("Folder chosen. Press Scan folder to read it."); }
+    else setMsg("");
+  } catch (e) { setMsg(e.message, true); }
+  finally { btn.disabled = false; }
+});
 
 $("scan").addEventListener("click", async () => {
   const btn = $("scan"); btn.disabled = true; setMsg("Scanning…");

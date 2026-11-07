@@ -13,6 +13,7 @@ from thesis_agent.config import Settings, get_settings
 from thesis_agent.db import connect
 from pydantic import Field
 
+from thesis_agent.folder_picker import pick_folder
 from thesis_agent.guard import Confidentiality, set_confidentiality, set_confidentiality_many
 from thesis_agent.inventory import scan_folder
 
@@ -70,6 +71,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/", response_class=HTMLResponse)
     def index() -> str:
         return (STATIC / "index.html").read_text(encoding="utf-8")
+
+    @app.post("/pick-folder")
+    def pick() -> dict:
+        try:
+            return {"folder": pick_folder()}
+        except NotImplementedError:
+            raise HTTPException(501, "Folder dialog is not available here; type the folder path instead.")
+        except RuntimeError as e:
+            raise HTTPException(500, str(e))
 
     @app.post("/scan")
     def scan(body: ScanRequest, request: Request, conn=Depends(get_conn)) -> dict:
