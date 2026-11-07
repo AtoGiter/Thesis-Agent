@@ -80,8 +80,9 @@ def finish_run(
 
 
 def _claim(row: sqlite3.Row, evidence: list[Evidence]) -> Claim:
+    first = evidence[0] if evidence else Evidence(quote="", page=1)
     return Claim(
-        value=row["value"], quote=evidence[0].quote, page=evidence[0].page,
+        value=row["value"], quote=first.quote, page=first.page,
         verified=bool(row["verified"]), kind=row["kind"], evidence=evidence,
     )
 
@@ -99,8 +100,10 @@ def load_record(conn: sqlite3.Connection, run_id: int) -> ExtractionRecord:
         evidence.setdefault(e[0], []).append(Evidence(quote=e[1], page=e[2]))
     found: dict[str, Claim] = {}
     limitations: list[Claim] = []
-    for row in conn.execute("SELECT * FROM claims WHERE run_id = ? ORDER BY position, id", (run_id,)):
-        claim = _claim(row, evidence[row["id"]])
+    for row in conn.execute(
+        "SELECT * FROM claims WHERE run_id = ? AND supporting_note IS NULL ORDER BY position, id", (run_id,)
+    ):  # own notes (supporting_note set) are the author's, not the model's: see store/reviews.py
+        claim = _claim(row, evidence.get(row["id"], []))
         if row["field"] == "limitation":
             limitations.append(claim)
         else:

@@ -61,11 +61,18 @@ def test_extraction_out_keys(client):
     assert set(body["paper"]) == {"id", "filename"}
     assert set(body["meta"]) == {"status", "model", "prompt_version", "created_at", "error"}
     solver = next(f for f in body["fields"] if f["name"] == "solver")
-    assert set(solver) == {"name", "label", "group", "question", "value", "evidence"}
+    assert set(solver) == {"name", "label", "group", "question", "value", "evidence", "claim_id", "model_value",
+                      "review", "note", "own_note"}
     assert set(solver["evidence"][0]) == {"quote", "page"}
-    assert set(body["limitations"][0]) == {"value", "quote", "page", "verified", "kind", "evidence"}
+    assert set(body["limitations"][0]) == {"value", "quote", "page", "verified", "kind", "evidence", "claim_id", "review",
+                                           "model_value", "note"}
     assert set(body["limitations"][0]["evidence"][0]) == {"quote", "page"}
     assert any(f["value"] is None for f in body["fields"])
+    review = client.patch(f"/api/v1/claims/{solver['claim_id']}/review", json={"action": "approve"}).json()
+    assert set(review) == {"claim_id", "review", "value", "model_value", "note"}
+    empty = next(f for f in body["fields"] if f["value"] is None)
+    own = client.post(f"/api/v1/runs/{body['run_id']}/fields/{empty['name']}/note", json={"text": "x"})
+    assert set(own.json()) == {"claim_id", "field", "text"}
     assert all(isinstance(v, int) for v in body["stats"].values())
 
 

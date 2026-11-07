@@ -1,0 +1,103 @@
+// Approve / Edit / Add note under an answer. A review never replaces the model's answer: the page shows the
+// effective value and keeps "model said: …" one click away. All text goes in with textContent (see el.js).
+import { patch, post } from "../api.js";
+import { chip } from "./chip.js";
+import { el } from "./el.js";
+
+let counter = 0;
+
+// A labelled textarea with Save / Cancel. Escape cancels. onSave(text) may throw; the message is shown.
+function textForm(label, initial, onSave, onClose) {
+  const form = el("div", "review-form");
+  const id = "review-text-" + ++counter;
+  const lab = el("label", null, label); lab.htmlFor = id;
+  const area = el("textarea"); area.id = id; area.rows = 3; area.value = initial;
+  const err = el("span", "review-error"); err.setAttribute("role", "alert");
+  const save = el("button", "primary", "Save");
+  const cancel = el("button", null, "Cancel");
+  save.addEventListener("click", async () => {
+    save.disabled = true; err.textContent = "";
+    try { await onSave(area.value); }
+    catch (e) { err.textContent = e.message; save.disabled = false; }
+  });
+  cancel.addEventListener("click", onClose);
+  form.addEventListener("keydown", (ev) => { if (ev.key === "Escape") { ev.stopPropagation(); onClose(); } });
+  form.append(lab, area, el("div", "review-actions"), err);
+  form.children[2].append(save, cancel);
+  queueMicrotask(() => area.focus());
+  return form;
+}
+
+// Shows the chips, the model's original and the note for an answered claim.
+export function reviewState(c) {
+  const wrap = el("div", "review-state");
+  if (c.review === "edited") wrap.append(chip("edited", "(edited by you)"));
+  if (c.review === "approved") wrap.append(chip("approved", "approved"));
+  if (c.value !== c.model_value) {
+    const d = el("details", "model-said");
+    d.append(el("summary", null, "model said: " + c.model_value));
+    wrap.append(d);
+  }
+  if (c.note) {
+    const n = el("p", "review-note");
+    n.append(el("strong", null, "Your note:"), " ", c.note);
+    wrap.append(n);
+  }
+  return wrap;
+}
+
+// c: {claim_id, value, label}; reload(): called after a save so counts and labels stay right.
+export function reviewBar(c, reload) {
+  const bar = el("div", "review-bar");
+  const row = el("div", "review-actions");
+  const err = el("span", "review-error"); err.setAttribute("role", "alert");
+  const mk = (text) => { const b = el("button", null, text); b.setAttribute("aria-label", text + ": " + c.label); return b; };
+  const approve = mk("Approve"), edit = mk("Edit"), note = mk("Add note");
+  const url = "/api/v1/claims/" + c.claim_id + "/review";
+  let form = null;
+  const close = (btn) => { if (form) form.remove(); form = null; btn.focus(); };
+  const open = (btn, label, initial, send) => {
+    if (form) form.remove();
+    err.textContent = "";
+    form = textForm(label, initial, async (text) => { await send(text); await reload(); }, () => close(btn));
+    bar.append(form);
+  };
+  approve.addEventListener("click", async () => {
+    err.textContent = "";
+    try { await patch(url, { action: "approve" }); await reload(); } catch (e) { err.textContent = e.message; }
+  });
+  edit.addEventListener("click", () => open(edit, "Your edited answer", c.value,
+    (t) => patch(url, { action: "edit", edited_value: t })));
+  note.addEventListener("click", () => open(note, "Your note", "",
+    (t) => patch(url, { action: "note", note: t })));
+  row.append(approve, edit, note, err);
+  bar.append(row);
+  return bar;
+}
+
+// For a field the model left empty: "Add my own note", or the saved note labelled "(my own note)".
+export function ownNoteBar(f, runId, reload) {
+  const wrap = el("div", "review-bar");
+  if (f.own_note) {
+    const p = el("p", "own-note");
+    p.append(f.own_note, " ", el("span", "own-note-label", "(my own note)"));
+    wrap.append(p);
+    return wrap;
+  }
+  const err = el("span", "review-error"); err.setAttribute("role", "alert");
+  const b = el("button", null, "Add my own note");
+  b.setAttribute("aria-label", "Add my own note: " + f.label);
+  let form = null;
+  b.addEventListener("click", () => {
+    if (form) form.remove();
+    form = textForm("Your own note", "", async (text) => {
+      await post("/api/v1/runs/" + runId + "/fields/" + encodeURIComponent(f.name) + "/note", { text });
+      await reload();
+    }, () => { form.remove(); form = null; b.focus(); });
+    wrap.append(form);
+  });
+  const row = el("div", "review-actions");
+  row.append(b, err);
+  wrap.append(row);
+  return wrap;
+}

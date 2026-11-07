@@ -15,6 +15,7 @@ from thesis_agent.store.db import connect
 from thesis_agent.fields import ConfigError, load_fields
 from thesis_agent.api.routes_jobs import routes as job_routes
 from thesis_agent.api.routes_models import routes as model_routes
+from thesis_agent.api.routes_review import routes as review_routes
 from thesis_agent.api.routes_papers import routes as paper_routes
 from thesis_agent.jobs.runner import JobRunner
 from thesis_agent.providers.base import LLMProvider
@@ -72,6 +73,7 @@ def create_app(settings: Settings | None = None,
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
     app.include_router(paper_routes(get_conn))
     app.include_router(job_routes(get_conn))
+    app.include_router(review_routes(get_conn, app.state))
     app.include_router(model_routes())
     return app
 

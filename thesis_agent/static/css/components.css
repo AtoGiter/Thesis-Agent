@@ -27,6 +27,8 @@ td.name { word-break: break-word; }
 .chip { display: inline-block; padding: var(--space-1) var(--pad-chip-x); border-radius: var(--radius-pill); font-size: var(--fs-tiny); font-weight: 600; white-space: nowrap; }
 .chip.unclassified { background: var(--ok-bg); color: var(--ok-text); }
 .chip.unreviewed { background: var(--warn-bg); color: var(--warn-text); }
+.chip.edited { background: var(--warn-bg); color: var(--warn-text); }
+.chip.approved { background: var(--ok-bg); color: var(--ok-text); }
 .chip.confidential { background: var(--lock-bg); color: var(--lock-text); }
 .flag { color: var(--muted); font-size: var(--fs-tiny); }
 .actions { display: flex; gap: var(--space-3); flex-wrap: nowrap; }
@@ -87,3 +89,18 @@ select:focus-visible { outline: var(--focus-width) solid var(--accent); outline-
 .job-results li.failed { color: var(--lock-text); }
 @media (max-width: 560px) { .actions { flex-wrap: wrap; }
   th:nth-child(3), td:nth-child(3), th:nth-child(4), td:nth-child(4) { display: none; } }
+
+.review-state { margin-top: var(--space-3); }
+.review-state .chip { margin-right: var(--space-4); }
+.review-state details.model-said { display: inline-block; color: var(--muted); font-size: var(--fs-small); }
+.review-state details.model-said summary:focus-visible { outline: var(--focus-width) solid var(--accent); outline-offset: var(--focus-offset); }
+.review-note { margin: var(--space-3) 0 0; font-size: var(--fs-small); }
+.own-note { margin: var(--space-3) 0 0; }
+.own-note .own-note-label { color: var(--muted); font-size: var(--fs-small); }
+.review-bar { margin-top: var(--space-4); }
+.review-actions { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: center; }
+.review-form { margin-top: var(--space-4); }
+.review-form label { display: block; font-size: var(--fs-small); color: var(--muted); margin-bottom: var(--space-2); }
+.review-form textarea { display: block; width: 100%; box-sizing: border-box; font: inherit; color: var(--text); background: var(--surface); border: var(--border-width) solid var(--line); border-radius: var(--radius-sm); padding: var(--space-4); margin-bottom: var(--space-4); }
+.review-form textarea:focus-visible { outline: var(--focus-width) solid var(--accent); outline-offset: var(--focus-offset); }
+.review-error { color: var(--lock-text); font-size: var(--fs-small); }

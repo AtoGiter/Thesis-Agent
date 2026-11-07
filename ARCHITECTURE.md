@@ -44,3 +44,11 @@ Export a function `(params) => void | (() => void)` that renders into `#app` (bu
 - Unmount: if the view starts timers, requests that touch the DOM afterwards, or store subscriptions, return a cleanup function; the router calls it before the next view renders. Async code must check the DOM is still there (`if (!$("msg")) return`).
 - Job bar: `components/job-bar.js` lives in the header of every view. Call `trackJob(jobId)` after `POST /api/v1/jobs`; it polls `GET /api/v1/jobs/{id}` every 2 s (one request at a time, paused while the page is hidden, stopped when the job ends), and on finish bumps `state.jobsFinished` in `store.js`. A view that shows data a job changes does `subscribe(refresh)` and returns the unsubscribe function as its cleanup (see `views/papers.js`, `views/results.js`, `views/jobs.js`). At page load the bar attaches to the newest queued or running job.
 - Model list: `GET /api/v1/models` (`api/routes_models.py`) asks the local Ollama app for its models with a 2 s timeout. Tests set `app.state.http_transport = httpx.MockTransport(...)` so no real Ollama is contacted. The `Model` input in `components/model-control.js` remembers its choice in `localStorage` (guarded; the page works with storage blocked).
+
+## Reviews never overwrite the model's answer
+
+- A review (approve, edit, note) is a row in `reviews` that points at a claim. No code path updates or deletes a model claim because of a review.
+- The page and API show the effective value: the latest edit if there is one, else the model's value. `model_value` is always sent too, and the page keeps "model said: ..." one click away.
+- The state label comes from the latest edit or approve. An edit after an approve is "edited"; an approve after an edit is "approved" but the value stays the edited text. Notes change neither.
+- A field the model left empty can get the author's own note: a claim with `supporting_note` set, no evidence, `verified = 0`. `store.runs.load_record` skips these rows, so the model's record, its stats and the verified count stay model-only.
+- A new extraction run is a new set of claims and starts without reviews; an older run keeps its reviews and stays viewable. Re-saving the claims of an existing run (`save_record`) would delete its reviews, so only a new run is ever written.

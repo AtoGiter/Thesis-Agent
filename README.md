@@ -11,6 +11,7 @@ Status: project setup. Design document comes next.
 - `.venv/bin/uvicorn thesis_agent.api.app:app --host 127.0.0.1 --port 8000` : starts the server on your Mac only; open http://127.0.0.1:8000/health to see it is alive.
 - `scripts/check` : runs all tests (same as `.venv/bin/pytest -q -W ignore`).
 - Open http://127.0.0.1:8000/ while the server runs: the papers page (scan a folder, mark papers Confidential or OK to send). The page is plain ES modules and CSS under `thesis_agent/static/` (colours and sizes in `css/tokens.css`).
+- On a paper's results page each answer has Approve, Edit and Add note buttons: your edit is shown instead of the model's answer (the model's original stays one click away under "model said"), and a field the model left empty can get your own note.
 - `THESIS_PAPERS_DIR="/path/to/pdfs" .venv/bin/uvicorn ...` : starts the server with your papers folder preset, so Scan folder needs no path typed.
 - `.venv/bin/playwright install chromium` : one-time download of the test browser (about 100 MB), used to watch the page in a real browser window.
 

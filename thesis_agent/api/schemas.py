@@ -1,4 +1,6 @@
 """Response models of the API. The contract is pinned by tests/test_api_contract.py."""
+from typing import Literal
+
 from pydantic import BaseModel
 
 
@@ -28,13 +30,21 @@ class EvidenceOut(BaseModel):
     page: int
 
 
+ReviewState = Literal["none", "approved", "edited"]
+
+
 class FieldOut(BaseModel):
     name: str
     label: str
     group: str
     question: str
-    value: str | None
+    value: str | None  # the effective value: the author's edit if there is one, else the model's
     evidence: list[EvidenceOut]
+    claim_id: int | None
+    model_value: str | None
+    review: ReviewState
+    note: str | None
+    own_note: str | None  # the author's own note for a field the model left empty
 
 
 class ClaimOut(BaseModel):
@@ -44,6 +54,24 @@ class ClaimOut(BaseModel):
     verified: bool
     kind: str
     evidence: list[EvidenceOut]
+    claim_id: int
+    review: ReviewState
+    model_value: str
+    note: str | None
+
+
+class ReviewOut(BaseModel):
+    claim_id: int
+    review: ReviewState
+    value: str
+    model_value: str
+    note: str | None
+
+
+class OwnNoteOut(BaseModel):
+    claim_id: int
+    field: str
+    text: str
 
 
 class PaperRef(BaseModel):

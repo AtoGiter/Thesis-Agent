@@ -52,12 +52,17 @@ export function resultsView({ id }) {
     $("msg").textContent = text; $("msg").className = isError ? "error" : "";
   };
 
+  let shown = null;  // the run on screen, so a saved review reloads that run, not the newest one
+  const reload = () => load(shown);
+
   async function load(runId) {
     const runs = await get("/api/v1/papers/" + id + "/runs");
     if (!alive) return;
     if (!runs.some((r) => r.status === "done")) return showUnread();
     const ex = await get("/api/v1/papers/" + id + "/extraction" + (runId ? "?run_id=" + encodeURIComponent(runId) : ""));
     if (!alive) return;
+    shown = ex.run_id;
+    const ctx = { runId: ex.run_id, reload };
     const again = el("button", ex.out_of_date ? "primary" : null, "Extract again"); again.id = "extract-again";
     again.addEventListener("click", () => startExtract([Number(id)], model, setMsg));
     const actions = el("div", "results-actions");
@@ -68,8 +73,8 @@ export function resultsView({ id }) {
       n.setAttribute("role", "status");
       parts.push(n);
     }
-    ex.fields.forEach((f) => parts.push(fieldCard(f)));
-    if (ex.limitations.length) parts.push(limitationsCard(ex.limitations));
+    ex.fields.forEach((f) => parts.push(fieldCard(f, ctx)));
+    if (ex.limitations.length) parts.push(limitationsCard(ex.limitations, ctx));
     body.replaceChildren(...parts);
     model.load();
     setMsg("");
