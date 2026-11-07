@@ -67,7 +67,7 @@
 <body>
 <main>
   <h1>Thesis Agent</h1>
-  <p class="sub">Your papers. Nothing leaves this computer unless you mark a paper <b>OK to send</b>.</p>
+  <p class="sub">Your papers. Nothing leaves this computer unless you mark a paper <b>OK to send</b>. Tip: tick one paper, then hold <b>Shift</b> and tick another to select everything in between.</p>
 
   <div class="cards" id="cards"></div>
 
@@ -96,6 +96,7 @@
 const $ = (id) => document.getElementById(id);
 const selected = new Set();
 let currentPapers = [];
+let anchorIndex = null;  // last plain-clicked row, start of a shift+click range
 const LABEL = { unreviewed: "Not reviewed", confidential: "Confidential", unclassified: "OK to send" };
 
 function el(tag, cls, text) {
@@ -149,7 +150,7 @@ function renderRows(papers) {
     const pick = el("td", "pick");
     const box = el("input"); box.type = "checkbox"; box.checked = selected.has(p.id);
     box.setAttribute("aria-label", "Select " + p.filename);
-    box.addEventListener("change", () => { box.checked ? selected.add(p.id) : selected.delete(p.id); updateSelection(); });
+    box.addEventListener("click", (ev) => pickRow(papers.indexOf(p), box.checked, ev.shiftKey));
     pick.append(box);
     const name = el("td", "name", p.filename);
     if (!p.readable) name.append(el("div", "flag", "Unreadable (damaged or password-protected)"));
@@ -168,6 +169,17 @@ function renderRows(papers) {
   }));
 }
 
+function pickRow(index, on, shift) {
+  const from = shift && anchorIndex !== null ? Math.min(anchorIndex, index) : index;
+  const to = shift && anchorIndex !== null ? Math.max(anchorIndex, index) : index;
+  for (let i = from; i <= to; i++) {
+    const id = currentPapers[i].id;
+    on ? selected.add(id) : selected.delete(id);
+  }
+  anchorIndex = index;
+  updateSelection();
+}
+
 function updateSelection() {
   const n = selected.size;
   $("selbar").className = n ? "on" : "";
@@ -177,7 +189,10 @@ function updateSelection() {
   all.indeterminate = n > 0 && n < currentPapers.length;
   document.querySelectorAll("#rows tr").forEach((tr, i) => {
     const p = currentPapers[i];
-    if (p) tr.className = selected.has(p.id) ? "selected" : "";
+    if (!p) return;
+    tr.className = selected.has(p.id) ? "selected" : "";
+    const box = tr.querySelector("input[type=checkbox]");
+    if (box) box.checked = selected.has(p.id);
   });
 }
 
@@ -194,19 +209,21 @@ async function bulk(label) {
   if (!ids.length) return;
   try {
     const r = await api("/papers/confidentiality", { ids, label });
-    selected.clear(); await refresh();
+    selected.clear(); anchorIndex = null; await refresh();
     setMsg("Saved: " + r.updated + " papers marked " + LABEL[label] + ".");
   } catch (e) { setMsg(e.message, true); }
 }
 
+$("rows").addEventListener("mousedown", (ev) => { if (ev.shiftKey) ev.preventDefault(); });  // no text highlight on shift+click
+
 $("selall").addEventListener("change", (ev) => {
-  selected.clear();
+  selected.clear(); anchorIndex = null;
   if (ev.target.checked) currentPapers.forEach((p) => selected.add(p.id));
   renderRows(currentPapers); updateSelection();
 });
 $("bulk-conf").addEventListener("click", () => bulk("confidential"));
 $("bulk-ok").addEventListener("click", () => bulk("unclassified"));
-$("bulk-clear").addEventListener("click", () => { selected.clear(); renderRows(currentPapers); updateSelection(); });
+$("bulk-clear").addEventListener("click", () => { selected.clear(); anchorIndex = null; renderRows(currentPapers); updateSelection(); });
 
 async function classify(id, label) {
   try { await api("/papers/" + id + "/confidentiality", { label }); await refresh(); setMsg("Saved."); }
