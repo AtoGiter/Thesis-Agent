@@ -127,6 +127,11 @@ to HTTP; the API never talks to a model.
 - The file is built locally and downloaded by the browser; nothing is sent anywhere. Library: `python-docx` (my call).
 - The layout lives in one file (`stages/export_docx.py`), with a recipe for changing it.
 
+### 5.9 Tables
+- Tables are rendered as Markdown blocks (`[[TABLE n]]`) next to the page text, so the model can read results whether they sit in
+  running text or in a table. A quote may be a table row; it is verified cell by cell against a single row of a table on that
+  page (numbers exact, order kept). Tables split across pages and scanned (image) tables are not handled yet.
+
 ## 6. Constraints that do not change
 Verbatim, code-verified quote with page for every model claim; default-deny for confidential papers; free mode with
 cap 0 and a 10 EUR ceiling; English and German; Apple Calendar for the planner; UI work shown in a headed Playwright

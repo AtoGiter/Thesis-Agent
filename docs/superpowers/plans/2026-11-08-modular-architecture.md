@@ -14,6 +14,7 @@
 
 - Every model claim keeps a verbatim quote with page, verified by code; a claim with no verified passage is rejected. Verification cannot be configured away.
 - Confidential or unreviewed papers never reach a remote provider; a remote provider is blocked while `monthly_cap_eur = 0` (ceiling 10 EUR/month). Policy sits around every provider call and is not configurable.
+- Results in tables must be readable by the model: tables are rendered as Markdown blocks and table rows are quotable, verified cell by cell (Task 3A).
 - Free mode default. English and German papers. Quotes stay in the paper's language.
 - No JavaScript build step or framework; UI is plain ES modules loaded by the browser. All UI text is set with `textContent`, never `innerHTML`.
 - Prompt version is a content hash of `config/prompts/system.md` + `config/fields.yaml`, never a hand-typed number.
@@ -33,6 +34,7 @@
 5. A quote or value containing `<script>` or HTML: shown as plain text (Tasks 10, 11).
 6. A re-extraction after the owner edited a claim: the old run and its edits stay viewable; the new run starts without edits (Task 12).
 7. Fields edited in the UI while a job is running: the running job uses the fields it started with (Task 13).
+9. A table whose cells contain `|`, `None`, or numbers with `%` or a minus sign; `find_tables` failing on a page: the page still reads, no crash, a changed number in a quoted row is rejected (Task 3A).
 8. Word export with a control character in a quote, a paper with no finished run, or nothing selected: no crash, skipped papers reported, empty selection refused (Task 15).
 
 ---
@@ -95,6 +97,22 @@ thesis_agent/stages/export_docx.py  thesis_agent/api/routes_export.py
 - [ ] **Step 3:** Move the current system prompt text into `config/prompts/system.md` with the two placeholders; implement the two functions; thread `fields` and `template` through `extract_paper` and the CLI (load once at start, `ConfigError` printed as one line, exit 2).
 - [ ] **Step 4:** `scripts/check` passes.
 - [ ] **Step 5:** README: "edit `config/fields.yaml` or `config/prompts/system.md`; the version updates by itself". Recipe "Change the prompt". Commit `feat: prompt template file and hash version`.
+
+### Task 3A: Read tables as well as running text
+
+**Files:** Modify `thesis_agent/stages/parse.py`, `thesis_agent/stages/chunking.py`, `thesis_agent/core/quotes.py`, `config/prompts/system.md`; create `tests/test_parse_tables.py`; modify `tests/test_chunking.py`, `tests/test_quotes.py`, `tests/test_prompts.py`.
+
+**Interfaces:**
+- Produces: `render_table(rows: list[list[str | None]]) -> str` and `page_tables_markdown(page) -> str` in `stages/parse.py`. For every table PyMuPDF's `page.find_tables()` finds, the page text gets an appended block `[[TABLE n]]` + Markdown rows (`| a | b |`, header separator after the first row, cells whitespace-collapsed, `None` -> empty, `|` inside a cell escaped as `\|`) + `[[/TABLE]]`. The original flattened page text stays as it is (numbers may then appear twice; that is accepted). A failure inside `find_tables` for one page is swallowed for that page only.
+- `chunking.make_chunks`: a `[[TABLE n]]...[[/TABLE]]` block is never cut in the middle; an over-long page splits at block boundaries first.
+- `core/quotes.verify_quote`: a quote that contains `|` is a table-row quote. It verifies when every non-empty cell of the quoted row appears, in order, in ONE row of a table block on that page (cells compared with the existing normalisation, numbers exact). Quotes without `|` keep the strict rule. The 20-character minimum still applies to the whole quote.
+- System prompt gains one rule (and the template keeps its two placeholders): parts marked `[[TABLE n]]` are tables rendered as Markdown; results and comparisons are often only there; read the column headers; a row may be quoted exactly as shown; always state what a number compares (for example baseline versus new) and its unit.
+
+- [ ] **Step 1:** Tests: `test_render_table_basic_markdown_with_header_separator`; `test_render_table_none_cells_and_pipes_in_cells`; `test_page_tables_markdown_from_fake_page_with_two_tables`; `test_find_tables_error_is_swallowed_for_that_page`; `test_real_pdf_with_ruled_table_yields_a_table_block` (draw a ruled table with PyMuPDF in the test; if the library cannot detect it, say so in the report and keep the fake-page tests); `test_table_block_never_split_across_chunks`; `test_table_row_quote_verifies_when_all_cells_in_one_row`; `test_table_row_quote_with_one_number_changed_is_rejected` ("21" -> "22"); `test_table_row_cells_must_be_in_order`; `test_cells_from_different_rows_do_not_verify`; `test_quote_without_pipe_still_strict`; `test_percent_and_minus_signs_in_cells_survive`; `test_prompt_explains_table_blocks`.
+- [ ] **Step 2:** Run; expect failures.
+- [ ] **Step 3:** Implement in the files above.
+- [ ] **Step 4:** `scripts/check` passes. Then, from the main checkout's data (read-only), print the Markdown for page 10 of paper 5 (`~/thesis-agent/data/thesis.db`, paper id 5) into the report; it must contain a row with the `Runtime(days)` values 21 and 14 and the `7.77%` figure.
+- [ ] **Step 5:** ARCHITECTURE.md note under "Add a stage": tables are rendered in `parse.py`. Commit `feat: read tables as markdown blocks`.
 
 ### Task 4: Migration runner with a baseline
 
