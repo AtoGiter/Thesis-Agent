@@ -31,7 +31,7 @@ core       thesis_agent/core       schema, quotes, guard, budget, policy
 - Add a job type: background jobs live in table `jobs` (migration 004) and run on one worker thread in `jobs/runner.py` (own sqlite connection, one job at a time). `JobRunner._run_job` dispatches on the job's `type`: add a branch and a `_run_<type>` method that loads its config once, updates `progress_json` (commit after each update), checks `self._cancelled(job_id)` / `self._stop` between steps and ends through `self._finish`. Then add the type to `JOB_TYPES` in `api/routes_jobs.py`. Startup marks leftover `running` jobs and runs `interrupted`. Start the server only when no command-line extraction is running; after a crash or restart the server marks leftover running jobs and runs as interrupted, and the next extraction resumes them.
 
 - API contract: the API contract is the tests in `tests/test_api_contract.py`; add a field to a response model (`api/schemas.py`) and its test together.
-- Paper routes live in `api/routes_papers.py`: each handler is served on `/api/v1/...` and, hidden from the docs, on its old path (the page still uses the old ones).
+- Paper routes live in `api/routes_papers.py`: each handler is served on `/api/v1/...` and, hidden from the docs, on its old path (legacy aliases kept for compatibility; the page calls only `/api/v1/...`).
 
 ### Restyle: edit `static/css/tokens.css`
 

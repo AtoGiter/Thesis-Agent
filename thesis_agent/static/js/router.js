@@ -7,11 +7,18 @@ export function register(route, view) { routes.set(route, view); }
 
 export function go(route) { location.hash = "#/" + route.replace(/^#?\/?/, ""); }
 
+// Accept only a plain numeric id (1-9 digits); anything else is ignored, never requested.
+function paramsFor(raw) {
+  if (!raw) return {};
+  let id;
+  try { id = decodeURIComponent(raw); } catch { return {}; }
+  return /^\d{1,9}$/.test(id) ? { id } : {};
+}
+
 function parse() {
   const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
   const name = routes.has(parts[0]) ? parts[0] : DEFAULT;
-  const params = routes.has(parts[0]) && parts[1] ? { id: decodeURIComponent(parts[1]) } : {};
-  return { name, params };
+  return { name, params: routes.has(parts[0]) ? paramsFor(parts[1]) : {} };
 }
 
 export function render() {

@@ -235,3 +235,25 @@ def test_dialog_resolves_true_on_confirm_and_false_on_cancel(base_url, browser_p
     pg.wait_for_function("window.__result !== undefined")
     assert pg.evaluate("window.__result") is expected
     assert pg.locator("dialog").count() == 0
+
+
+@pytest.mark.parametrize("hash_", ["#/papers/%", "#/papers/abc", "#/papers/a%2Fb", "#/papers/1.5",
+                                   "#/papers/" + "9" * 30])
+def test_router_invalid_paper_id_falls_back_to_papers_list(evil_url, browser_page, hash_):
+    pg = browser_page.new_page()
+    urls, errors = [], []
+    pg.on("request", lambda r: urls.append(r.url))
+    pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    pg.goto(evil_url + "/" + hash_)
+    pg.wait_for_selector("#rows input[type=checkbox]")
+    assert pg.locator("#app").inner_text().strip()
+    assert not errors, errors
+    assert not [u for u in urls if re.search(r"/api/v1/papers/(?!\d{1,9}(/|$|\?))", u)], urls
+    assert pg.locator("#detail.on").count() == 0
+
+
+def test_router_numeric_id_opens_results(evil_url, browser_page):
+    pg = browser_page.new_page()
+    pg.goto(evil_url + "/#/papers/1")
+    pg.wait_for_selector("#detail.on")
