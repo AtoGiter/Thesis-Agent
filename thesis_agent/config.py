@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="THESIS_", env_file=".env", extra="ignore")
 
     db_path: Path = Path("data/thesis.db")
+    fields_path: Path = Path("config/fields.yaml")
     cache_dir: Path = Path("data/cache")
     papers_dir: Path | None = None
     monthly_cap_eur: float = 0.0

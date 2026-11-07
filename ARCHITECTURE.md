@@ -23,3 +23,5 @@ core       thesis_agent/core       schema, quotes, guard, budget, policy
 
 ## Recipes
 
+
+- Add or reword a field: edit `config/fields.yaml` (loaded by `thesis_agent/fields.py`).

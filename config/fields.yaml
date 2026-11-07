@@ -1,0 +1,65 @@
+fields:
+  - name: contribution
+    label: Contribution
+    group: whole paper
+    question: "What is new in this paper? What do the authors say they contribute that earlier work did not?"
+  - name: methodology
+    label: Methodology
+    group: whole paper
+    question: "What is the main mathematical and physical approach? Name the model equations, the physical balances or laws (e.g. energy balance, heat transfer), and how the control or optimization problem is built from them."
+  - name: main_results
+    label: Main results
+    group: whole paper
+    question: "What did the authors find? Give the key numerical results with units (percent savings, kWh, EUR, temperatures, error values, number of switching operations), taken from the results and conclusion sections."
+  - name: outlook_and_future_work
+    label: Outlook and future work
+    group: whole paper
+    question: "What do the authors propose as future work, open problems or next steps?"
+  - name: formulation
+    label: Formulation
+    group: model details
+    question: "What type of optimization problem is it (LP, MILP, QP, nonlinear, stochastic...) and what are its decision variables?"
+  - name: objective
+    label: Objective
+    group: model details
+    question: "What exactly is minimized or maximized (cost, energy, emissions, peak load, switching)?"
+  - name: solver
+    label: Solver
+    group: model details
+    question: "Which named solver or software package solves the problem (e.g. Gurobi, CPLEX, HiGHS, CasADi, IPOPT)? Answer null if no solver or software is named."
+  - name: horizon_and_timestep
+    label: Horizon and timestep
+    group: model details
+    question: "What are the prediction/control horizon length and the time step or sampling time?"
+  - name: forecasting
+    label: Forecasting
+    group: model details
+    question: "How are demand, prices, weather or production predicted, and with what method or data source?"
+  - name: system_assets
+    label: System assets
+    group: model details
+    question: "Which physical equipment is modeled (heat pumps, storage, PV, kilns, chillers, boilers, batteries)?"
+  - name: setting_and_sector
+    label: Setting and sector
+    group: model details
+    question: "In which plant, building or industry is it applied or tested?"
+  - name: process_constraints
+    label: Process constraints
+    group: model details
+    question: "Which physical or operational limits are imposed (temperatures, capacities, ramp rates, schedules, comfort bands)?"
+  - name: fuels_and_emissions
+    label: Fuels and emissions
+    group: model details
+    question: "Which energy carriers and fuels are considered, and how is CO2 or primary energy counted?"
+  - name: metrics_and_definitions
+    label: Metrics and definitions
+    group: model details
+    question: "Which performance indicators are defined, and how are they calculated?"
+  - name: economics
+    label: Economics
+    group: model details
+    question: "Which tariffs, prices, costs, investments or monetary savings are reported?"
+  - name: validation_and_baseline
+    label: Validation and baseline
+    group: model details
+    question: "How was it validated (simulation, experiment, field test) and against which baseline?"
