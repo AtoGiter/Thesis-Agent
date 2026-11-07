@@ -244,3 +244,42 @@ def test_queued_job_cancel_is_immediate(env):
     r.cancel(jid)
     job = r.get(jid)
     assert job["status"] == "cancelled" and job["finished_at"]
+
+
+def test_worker_survives_an_unexpected_error_and_runs_the_next_job(env, monkeypatch):
+    settings, make = env
+    r = make()
+    r.error_pause = 0.01
+    real, calls = r._claim, []
+
+    def flaky(conn, job_id):
+        calls.append(job_id)
+        if len(calls) == 1:
+            raise RuntimeError("database is locked")
+        return real(conn, job_id)
+
+    monkeypatch.setattr(r, "_claim", flaky)
+    r.start()
+    jid = r.enqueue("extract", {"paper_ids": [1], "model": "m", "force": False})
+    assert wait_for(r, jid)["status"] == "done"
+    assert len(calls) >= 2
+
+
+def test_worker_logs_the_unexpected_error(env, monkeypatch, caplog):
+    settings, make = env
+    r = make()
+    r.error_pause = 0.01
+    real, calls = r._claim, []
+
+    def flaky(conn, job_id):
+        calls.append(job_id)
+        if len(calls) == 1:
+            raise RuntimeError("database is locked")
+        return real(conn, job_id)
+
+    monkeypatch.setattr(r, "_claim", flaky)
+    with caplog.at_level("ERROR"):
+        r.start()
+        jid = r.enqueue("extract", {"paper_ids": [1], "model": "m", "force": False})
+        wait_for(r, jid)
+    assert "database is locked" in caplog.text

@@ -4,6 +4,7 @@ The thread opens its own sqlite connection (a connection is never shared across 
 method opens a short connection of its own. Job types are dispatched in `JobRunner._run_job`.
 """
 import json
+import logging
 import sqlite3
 import threading
 from datetime import datetime, timezone
@@ -17,6 +18,7 @@ from thesis_agent.providers.base import LLMProvider
 from thesis_agent.stages.extract import extract_paper
 from thesis_agent.store.db import connect
 
+log = logging.getLogger(__name__)
 STOPPED_JOB = "The server stopped while this job was running."
 STOPPED_RUN = "Interrupted: the server stopped."
 
@@ -57,6 +59,7 @@ class JobRunner:
         self._cancel: set[int] = set()
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
+        self.error_pause = 1.0  # seconds to wait after an unexpected worker error
 
     # ---- lifecycle
     def start(self) -> None:
@@ -131,18 +134,26 @@ class JobRunner:
         conn = connect(self.db_path)
         try:
             while not self._stop.is_set():
-                row = conn.execute("SELECT * FROM jobs WHERE status = 'queued' ORDER BY id LIMIT 1").fetchone()
-                if row is None:
-                    self._wake.wait(0.5)
-                    self._wake.clear()
-                    continue
-                with conn:
-                    claimed = conn.execute("UPDATE jobs SET status = 'running' WHERE id = ? AND status = 'queued'",
-                                           (row["id"],)).rowcount
-                if claimed:
-                    self._run_job(conn, row)
+                try:
+                    row = conn.execute("SELECT * FROM jobs WHERE status = 'queued' ORDER BY id LIMIT 1").fetchone()
+                    if row is None:
+                        self._wake.wait(0.5)
+                        self._wake.clear()
+                        continue
+                    if self._claim(conn, row["id"]):
+                        self._run_job(conn, row)
+                except Exception:  # the worker must outlive any single failure
+                    log.exception("Job worker error; retrying shortly.")
+                    if conn.in_transaction:
+                        conn.rollback()
+                    self._stop.wait(self.error_pause)
         finally:
             conn.close()
+
+    def _claim(self, conn, job_id: int) -> bool:
+        with conn:
+            return bool(conn.execute("UPDATE jobs SET status = 'running' WHERE id = ? AND status = 'queued'",
+                                     (job_id,)).rowcount)
 
     def _cancelled(self, job_id: int) -> bool:
         with self._lock:

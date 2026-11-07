@@ -5,7 +5,6 @@ from pydantic import BaseModel
 
 from thesis_agent.jobs.runner import JobFinished, _decode
 
-router = APIRouter(prefix="/api/v1/jobs")
 JOB_TYPES = ("extract",)
 
 
@@ -17,6 +16,8 @@ class JobRequest(BaseModel):
 
 
 def routes(get_conn) -> APIRouter:
+    router = APIRouter(prefix="/api/v1/jobs")
+
     @router.post("", status_code=201)
     def create(body: JobRequest, request: Request, conn=Depends(get_conn)) -> dict:
         if body.type not in JOB_TYPES:

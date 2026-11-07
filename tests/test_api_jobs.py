@@ -94,3 +94,16 @@ def test_job_json_keys_pinned(client):
     assert set(job) == {"id", "type", "status", "progress", "error", "created_at", "finished_at", "params"}
     assert job["params"] == {"paper_ids": [1], "model": "m", "force": False}
     assert isinstance(job["progress"], dict)
+
+
+def test_creating_many_apps_does_not_accumulate_job_routes(tmp_path):
+    settings = Settings(db_path=tmp_path / "t.db", cache_dir=tmp_path / "c")
+    for _ in range(3):
+        app = create_app(settings)
+        flat = []
+        for r in app.routes:
+            flat.extend(r.original_router.routes if hasattr(r, "original_router") else [r])
+        routes = [(m, r.path) for r in flat if r.path.startswith("/api/v1/jobs") for m in r.methods]
+        assert sorted(routes) == sorted([
+            ("POST", "/api/v1/jobs"), ("GET", "/api/v1/jobs"),
+            ("GET", "/api/v1/jobs/{job_id}"), ("POST", "/api/v1/jobs/{job_id}/cancel")])

@@ -33,7 +33,7 @@ With the server running, this starts extraction of every readable paper in the b
 
 `curl -X POST http://127.0.0.1:8000/api/v1/jobs -H 'Content-Type: application/json' -d '{"type": "extract", "model": "NAME"}'`
 
-It answers with `{"id": 1}`. Look at progress with `curl http://127.0.0.1:8000/api/v1/jobs/1`, stop it with `curl -X POST http://127.0.0.1:8000/api/v1/jobs/1/cancel`. Add `"paper_ids": [3, 5]` to pick papers and `"force": true` to run them again. One job runs at a time; if the server stops during a job, the job is marked interrupted and a new job resumes the saved work.
+It answers with `{"id": 1}`. Look at progress with `curl http://127.0.0.1:8000/api/v1/jobs/1`, stop it with `curl -X POST http://127.0.0.1:8000/api/v1/jobs/1/cancel`. Add `"paper_ids": [3, 5]` to pick papers and `"force": true` to run them again. One job runs at a time; if the server stops during a job, the job is marked interrupted and a new job resumes the saved work. Start the server only when no command-line extraction is running; after a crash or restart the server marks leftover running jobs and runs as interrupted, and the next extraction resumes them.
 
 ## The 16 extracted fields
 
