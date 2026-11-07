@@ -139,3 +139,57 @@ def test_german_confirmation_flow_end_to_end():
     assert "Soll ich das tun?" in turn.spoken_text and "delete note 3" in turn.spoken_text
     turn = say(s)
     assert execute.call_count == 1 and turn.language == "de"
+
+
+@pytest.mark.parametrize("lang,question", [("en", "Shall I do that?"), ("de", "Soll ich das tun?")])
+def test_confirmation_question_survives_shortening(lang, question):
+    long = "Sentence one. " + "word " * 100
+    s, *_ = make([T("go", lang)], AgentReply(long, ACTION), max_spoken_chars=30)
+    turn = say(s)
+    assert turn.spoken_text.startswith("Sentence one.")
+    assert turn.spoken_text.endswith("delete note 3")
+    assert question in turn.spoken_text
+    assert turn.display_text.startswith(long)
+
+
+def test_stt_failure_does_not_wedge_session():
+    s, *_ = make([T("hi")])
+    s._stt = Mock(transcribe=Mock(side_effect=OSError("mic")))
+    s.press()
+    with pytest.raises(OSError):
+        s.release(b"a")
+    assert s.state == "idle"
+    s.press()
+    assert s.state == "listening"
+
+
+def test_agent_failure_clears_pending_and_never_executes():
+    s, agent, execute, _ = make([T("go")])
+    agent.side_effect = RuntimeError("llm")
+    s.press()
+    with pytest.raises(RuntimeError):
+        s.release(b"a")
+    assert s.pending is None and s.state == "idle"
+    assert execute.call_count == 0
+
+
+def test_error_while_pending_disarms_action():
+    s, _, execute, _ = make([T("go"), T("yes")], AgentReply("I can.", ACTION))
+    say(s)
+    assert s.pending == ACTION
+    s._stt = Mock(transcribe=Mock(side_effect=OSError("mic")))
+    s.press()
+    with pytest.raises(OSError):
+        s.release(b"a")
+    assert s.pending is None and s.state == "idle"
+    assert execute.call_count == 0
+
+
+def test_tts_failure_while_asking_clears_pending():
+    s, _, execute, _ = make([T("go")], AgentReply("I can.", ACTION))
+    s._tts = Mock(speak=Mock(side_effect=OSError("speaker")))
+    s.press()
+    with pytest.raises(OSError):
+        s.release(b"a")
+    assert s.pending is None and s.state == "idle"
+    assert execute.call_count == 0

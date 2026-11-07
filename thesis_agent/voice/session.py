@@ -74,17 +74,23 @@ class VoiceSession:
         if self.state != "listening":
             raise RuntimeError("release() called while not listening")
         self.state = "thinking"
-        transcript = self._stt.transcribe(audio, sample_rate)
-        language = transcript.language if transcript.language in _MESSAGES else "en"
-        user_text = transcript.text.strip()
-        if not user_text:
-            display = _MESSAGES[language]["empty"]
-        elif self.pending is not None:
-            display = self._handle_confirmation(user_text, language)
-        else:
-            display = self._handle_agent(user_text, language)
-        spoken = shorten(display, self._max_spoken_chars)
-        return self._speak(user_text, language, display, spoken)
+        try:
+            transcript = self._stt.transcribe(audio, sample_rate)
+            language = transcript.language if transcript.language in _MESSAGES else "en"
+            user_text = transcript.text.strip()
+            if not user_text:
+                display = spoken = _MESSAGES[language]["empty"]
+            elif self.pending is not None:
+                display = self._handle_confirmation(user_text, language)
+                spoken = shorten(display, self._max_spoken_chars)
+            else:
+                display, spoken = self._handle_agent(user_text, language)
+            return self._speak(user_text, language, display, spoken)
+        except Exception:
+            # never stay wedged, never leave an action armed the user may not have heard about
+            self.state = "idle"
+            self.pending = None
+            raise
 
     def finish_speaking(self) -> None:
         if self.state == "speaking":
@@ -101,14 +107,16 @@ class VoiceSession:
         self.last_interrupted = False
         return VoiceTurn(user_text, language, display, spoken, audio, self.state)
 
-    def _handle_agent(self, user_text: str, language: str) -> str:
+    def _handle_agent(self, user_text: str, language: str) -> tuple[str, str]:
         reply = self._agent(user_text, language)
+        spoken_text = shorten(reply.text, self._max_spoken_chars)
         if reply.pending_action is None:
-            return reply.text
+            return reply.text, spoken_text
         self.pending = reply.pending_action
         self._unclear_count = 0
         question = _MESSAGES[language]["ask"].format(description=reply.pending_action.description)
-        return f"{reply.text} {question}"
+        # shorten only the agent text: the question must always be spoken in full
+        return f"{reply.text} {question}", f"{spoken_text} {question}"
 
     def _handle_confirmation(self, user_text: str, language: str) -> str:
         messages = _MESSAGES[language]

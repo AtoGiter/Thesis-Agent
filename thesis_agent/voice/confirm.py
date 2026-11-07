@@ -6,6 +6,8 @@ from typing import Literal
 _YES = {"yes", "yeah", "yep", "ok", "okay", "confirm", "do it", "ja", "jawohl",
         "klar", "mach das", "bestätigt", "bestaetigt"}
 _NO = {"no", "nope", "cancel", "stop", "never mind", "nein", "abbrechen", "lass das"}
+_NEGATORS = {"not", "no", "never", "wait", "later", "nicht", "kein", "keine", "nie",
+             "niemals", "warte", "später"}
 _MAX_WORDS = 4
 
 
@@ -14,9 +16,11 @@ def _contains(phrase: str, padded: str) -> bool:
 
 
 def parse_confirmation(text: str) -> Literal["yes", "no", "unclear"]:
-    words = re.findall(r"[\w']+", text.lower())
+    words = re.findall(r"[\w']+", text.lower().replace("\u2019", "'"))
     if not words or len(words) > _MAX_WORDS:
         return "unclear"
+    if any(w in _NEGATORS or w.endswith("n't") for w in words):
+        return "no"  # a negator anywhere wins: the safe direction
     padded = " " + " ".join(words) + " "
     yes = any(_contains(p, padded) for p in _YES)
     no = any(_contains(p, padded) for p in _NO)
