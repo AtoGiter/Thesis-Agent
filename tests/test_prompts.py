@@ -4,7 +4,7 @@ from thesis_agent.schema import FIELD_NAMES, SECTORS
 
 
 def test_prompt_version_is_set():
-    assert PROMPT_VERSION == "v1"
+    assert PROMPT_VERSION == "v2"
 
 
 def test_system_prompt_names_every_field():
@@ -33,3 +33,22 @@ def test_user_prompt_contains_chunk_text_and_markers():
     prompt = build_user_prompt(chunk)
     assert "[[PAGE 4]]" in prompt and "hello" in prompt and "world" in prompt
     assert '"fields"' in prompt and '"limitations"' in prompt
+
+
+def test_every_field_has_its_own_distinct_question_in_the_prompt():
+    from thesis_agent.schema import FIELD_QUESTIONS
+    assert set(FIELD_QUESTIONS) == set(FIELD_NAMES)
+    assert len(set(FIELD_QUESTIONS.values())) == len(FIELD_NAMES)
+    for name, question in FIELD_QUESTIONS.items():
+        assert f"- {name}: {question}" in SYSTEM_PROMPT
+
+
+def test_prompt_forbids_reusing_a_passage_and_prefers_body_over_abstract():
+    low = SYSTEM_PROMPT.lower()
+    assert "only one field" in low and "never quote the same passage" in low
+    assert "abstract" in low and "reference lists" in low
+
+
+def test_solver_question_demands_a_named_solver():
+    from thesis_agent.schema import FIELD_QUESTIONS
+    assert "named solver" in FIELD_QUESTIONS["solver"] and "null" in FIELD_QUESTIONS["solver"]

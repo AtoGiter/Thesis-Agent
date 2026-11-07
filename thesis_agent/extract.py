@@ -14,7 +14,7 @@ from thesis_agent.llm import LLMProvider, ProviderUnavailable, ensure_allowed
 from thesis_agent.parse import ScannedPaperError, parse_paper
 from thesis_agent.prompts import PROMPT_VERSION, SYSTEM_PROMPT, build_user_prompt
 from thesis_agent.quotes import normalize_text, verify_quote
-from thesis_agent.schema import FIELD_NAMES, SECTORS, Claim, ExtractionRecord
+from thesis_agent.schema import FIELD_NAMES, SECTORS, Claim, Evidence, ExtractionRecord
 
 RETRY_HINT = "\n\nYour last answer was not valid JSON. Return only JSON."
 
@@ -75,6 +75,78 @@ def _check(raw, pages: list[str], stats: Counter) -> Claim | None:
     return claim.model_copy(update={"page": found, "verified": True})
 
 
+def _check_field(raw, pages: list[str], stats: Counter) -> Claim | None:
+    """A field answer with one to three evidence passages. Unverifiable passages are dropped; the
+    answer is rejected only when none of its passages is found in the paper."""
+    if not isinstance(raw, dict):
+        stats["rejected"] += 1
+        return None
+    items = raw.get("evidence")
+    if not isinstance(items, list):  # older shape: one quote and page on the claim itself
+        items = [{"quote": raw.get("quote"), "page": raw.get("page")}]
+    value = raw.get("value")
+    evidence: list[Evidence] = []
+    seen: set[str] = set()
+    for item in items[:5]:
+        if not isinstance(item, dict) or not isinstance(item.get("quote"), str):
+            continue
+        try:
+            claimed = int(item.get("page")) if item.get("page") is not None else None
+        except (TypeError, ValueError):
+            claimed = None
+        found = verify_quote(item["quote"], pages, claimed)
+        key = normalize_text(item["quote"])
+        if found is not None and key not in seen:
+            seen.add(key)
+            evidence.append(Evidence(quote=item["quote"], page=found))
+    if not isinstance(value, str) or not value.strip() or not evidence:
+        stats["rejected"] += 1
+        return None
+    stats["verified"] += 1
+    return Claim(value=value, quote=evidence[0].quote, page=evidence[0].page, verified=True,
+                 kind=raw.get("kind") if raw.get("kind") in ("author-stated", "agent-inferred") else "author-stated",
+                 evidence=evidence)
+
+
+MAX_EVIDENCE = 4
+
+
+def _merge_field(candidates: list[Claim]) -> Claim | None:
+    """Pick the answer for one field across chunks. An answer resting only on page 1 (usually the
+    abstract) loses to an answer from the body, but its passages stay as extra evidence."""
+    if not candidates:
+        return None
+    chosen = next((c for c in candidates if any(e.page > 1 for e in c.evidence)), candidates[0])
+    evidence: list[Evidence] = []
+    seen: set[str] = set()
+    for claim in [chosen] + [c for c in candidates if c is not chosen]:
+        for e in claim.evidence:
+            key = normalize_text(e.quote)
+            if key not in seen:
+                seen.add(key)
+                evidence.append(e)
+    return chosen.model_copy(update={"evidence": evidence[:MAX_EVIDENCE]})
+
+
+def _assign_without_reuse(merged: dict[str, Claim | None], stats: Counter) -> dict[str, Claim | None]:
+    """A passage may back only one field: first field (in FIELD_NAMES order) keeps it."""
+    used: set[str] = set()
+    out: dict[str, Claim | None] = {}
+    for name in FIELD_NAMES:
+        claim = merged.get(name)
+        if claim is None:
+            out[name] = None
+            continue
+        free = [e for e in claim.evidence if normalize_text(e.quote) not in used]
+        if not free:
+            stats["reused"] += 1
+            out[name] = None
+            continue
+        used.update(normalize_text(e.quote) for e in free)
+        out[name] = claim.model_copy(update={"evidence": free, "quote": free[0].quote, "page": free[0].page})
+    return out
+
+
 def extract_paper(
     conn: sqlite3.Connection,
     paper_id: int,
@@ -118,7 +190,7 @@ def extract_paper(
 
     stats: Counter = Counter()
     stats["chunks"] = len(chunks)
-    fields: dict[str, Claim | None] = {name: None for name in FIELD_NAMES}
+    candidates: dict[str, list[Claim]] = {name: [] for name in FIELD_NAMES}
     limitations: list[Claim] = []
     seen_limits: set[str] = set()
     sectors: Counter = Counter()
@@ -132,9 +204,9 @@ def extract_paper(
             for name in FIELD_NAMES:
                 if raw_fields.get(name) is None:
                     continue
-                claim = _check(raw_fields[name], pages, stats)
-                if claim is not None and fields[name] is None:
-                    fields[name] = claim
+                claim = _check_field(raw_fields[name], pages, stats)
+                if claim is not None:
+                    candidates[name].append(claim)
             raw_lims = data.get("limitations") if isinstance(data.get("limitations"), list) else []
             for raw in raw_lims:
                 claim = _check(raw, pages, stats)
@@ -147,6 +219,8 @@ def extract_paper(
     except ProviderUnavailable as e:
         return ExtractionStatus("failed", error=str(e))
 
+    fields = _assign_without_reuse({n: _merge_field(c) for n, c in candidates.items()}, stats)
+    stats.setdefault("reused", 0)
     stats.setdefault("verified", 0)
     stats.setdefault("rejected", 0)
     stats.setdefault("chunk_errors", 0)

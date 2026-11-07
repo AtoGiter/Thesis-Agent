@@ -27,9 +27,18 @@ First scan of Zotero storage (2026-11-07): 14 PDFs, all readable with a text lay
 - Extraction runs fully on your Mac (free, nothing is sent anywhere). A 12-page paper can take several minutes; each model call times out after 300 seconds.
 - The request sets `think: false`, because `qwen3` models otherwise "think" for minutes before answering and hit the timeout (found 2026-11-08, first run on paper 5).
 
-## The 12 extracted fields
+## The 16 extracted fields (prompt v2)
 
-formulation, objective, solver, horizon and timestep, forecasting, system assets, setting and sector, process constraints, fuels and emissions, metrics and definitions, economics, validation and baseline. Plus limitations, each labeled `author-stated` or `agent-inferred`. A field the paper does not state stays "not stated".
+Each field has its own question (listed in `thesis_agent/schema.py`, shown on the results page), and one passage of the paper can back only one field.
+
+- Whole-paper: contribution (what is new), methodology (mathematical and physical approach), main results, outlook and future work.
+- Model details: formulation, objective, solver (a named solver only), horizon and timestep, forecasting, system assets, setting and sector, process constraints, fuels and emissions, metrics and definitions, economics, validation and baseline.
+- Plus limitations, each labeled `author-stated` or `agent-inferred`. A field the paper does not answer stays "not stated".
+- Every answer lists one to four verified passages (quote + page). An answer that rests only on page 1 (usually the abstract) loses to an answer from the body; its page-1 passage stays as extra evidence. Reference-list pages are never sent to the model.
+
+## Results page
+
+Start the server, open http://127.0.0.1:8000/ and press **View results** on an extracted paper. Under each field, click the arrow ("Based on N passages") to see the quotes and pages the answer comes from.
 
 ## Extraction status
 

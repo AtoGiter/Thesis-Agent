@@ -82,7 +82,7 @@ def test_json_that_is_not_an_object_counts_as_invalid(tmp_path, conn):
     assert res.record.stats["chunk_errors"] == 1
 
 
-def test_claims_merged_across_chunks_first_verified_wins(tmp_path, conn):
+def test_claims_merged_across_chunks_body_answer_beats_page_one_answer(tmp_path, conn):
     pid, st = _setup(tmp_path, conn, chunk_chars=130)
     fake = FakeProvider([
         _reply({"objective": _c("A", "minimizes the primary energy consumption of the brick plant", 1)}),
@@ -92,7 +92,7 @@ def test_claims_merged_across_chunks_first_verified_wins(tmp_path, conn):
     ])
     rec = extract_paper(conn, pid, fake, st).record
     assert len(fake.calls) == 3
-    assert rec.fields["objective"].value == "A" and rec.fields["solver"].page == 2
+    assert rec.fields["objective"].value == "B" and rec.fields["solver"].page == 2
     assert rec.stats["chunks"] == 3
 
 
@@ -230,3 +230,73 @@ def test_moved_pdf_returns_failed_not_crash(tmp_path, conn):
     fake = FakeProvider([_reply()])
     res = extract_paper(conn, pid, fake, st)
     assert res.status == "failed" and "could not be read" in res.error and fake.calls == []
+
+
+def _ev(value, *passages):
+    return {"value": value, "evidence": [{"quote": q, "page": p} for q, p in passages]}
+
+
+def test_evidence_list_keeps_verified_passages_and_drops_invented_ones(tmp_path, conn):
+    pid, st = _setup(tmp_path, conn)
+    fake = FakeProvider([_reply({"solver": _ev(
+        "HiGHS", ("solve a linear program with the HiGHS solver", 2),
+        ("a made-up sentence that is not in the paper at all", 2),
+        ("rolling horizon of twenty-four hours with hourly steps", 2))})])
+    claim = extract_paper(conn, pid, fake, st).record.fields["solver"]
+    assert claim.verified and claim.quote == claim.evidence[0].quote
+    assert [e.page for e in claim.evidence] == [2, 2] and len(claim.evidence) == 2
+    assert load_extraction(conn, pid).fields["solver"].evidence == claim.evidence
+
+
+def test_field_with_only_invented_evidence_is_rejected(tmp_path, conn):
+    pid, st = _setup(tmp_path, conn)
+    fake = FakeProvider([_reply({"solver": _ev("X", ("not in the paper whatsoever, really", 1))})])
+    res = extract_paper(conn, pid, fake, st)
+    assert res.record.fields["solver"] is None and res.record.stats["rejected"] == 1
+
+
+def test_body_answer_replaces_page_one_answer_and_keeps_it_as_extra_evidence(tmp_path, conn):
+    pid, st = _setup(tmp_path, conn, chunk_chars=130)
+    fake = FakeProvider([
+        _reply({"objective": _ev("abstract-level", ("minimizes the primary energy consumption of the brick plant", 1))}),
+        _reply({"objective": _ev("detailed", ("solve a linear program with the HiGHS solver over a rolling horizon", 2))}),
+        _reply(),
+    ])
+    claim = extract_paper(conn, pid, fake, st).record.fields["objective"]
+    assert claim.value == "detailed" and claim.page == 2
+    assert [e.page for e in claim.evidence] == [2, 1]
+
+
+def test_page_one_answer_is_kept_when_nothing_else_exists(tmp_path, conn):
+    pid, st = _setup(tmp_path, conn, chunk_chars=130)
+    fake = FakeProvider([
+        _reply({"objective": _ev("only", ("minimizes the primary energy consumption of the brick plant", 1))}),
+        _reply(), _reply()])
+    assert extract_paper(conn, pid, fake, st).record.fields["objective"].value == "only"
+
+
+def test_one_passage_cannot_back_two_fields(tmp_path, conn):
+    pid, st = _setup(tmp_path, conn)
+    same = ("solve a linear program with the HiGHS solver", 2)
+    fake = FakeProvider([_reply({"formulation": _ev("LP", same), "solver": _ev("HiGHS", same)})])
+    rec = extract_paper(conn, pid, fake, st).record
+    assert rec.fields["formulation"] is not None and rec.fields["solver"] is None
+    assert rec.stats["reused"] == 1
+
+
+def test_second_field_keeps_its_other_evidence_when_one_passage_is_taken(tmp_path, conn):
+    pid, st = _setup(tmp_path, conn)
+    same = ("solve a linear program with the HiGHS solver", 2)
+    other = ("rolling horizon of twenty-four hours with hourly steps", 2)
+    fake = FakeProvider([_reply({"formulation": _ev("LP", same), "horizon_and_timestep": _ev("24 h", same, other)})])
+    claim = extract_paper(conn, pid, fake, st).record.fields["horizon_and_timestep"]
+    assert [e.quote for e in claim.evidence] == [other[0]]
+
+
+def test_reference_pages_are_not_sent_to_the_model(tmp_path, conn):
+    refs = "References\n" + "\n".join(f"[{i}] A. Author, Some title about energy systems, Journal {i}, 2020." for i in range(1, 12))
+    pid, st = _setup(tmp_path, conn, pages=(PAGE1, PAGE2, refs))
+    fake = FakeProvider([_reply()])
+    extract_paper(conn, pid, fake, st)
+    sent = " ".join(user for _, user in fake.calls)
+    assert "Journal 5" not in sent and "brick plant" in sent

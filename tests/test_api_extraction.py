@@ -1,0 +1,52 @@
+import json
+
+from fastapi.testclient import TestClient
+
+from tests.conftest import make_lang_pdf
+from tests.fakes import FakeProvider
+from thesis_agent.api import create_app
+from thesis_agent.config import Settings
+from thesis_agent.db import connect
+from thesis_agent.extract import extract_paper
+from thesis_agent.inventory import scan_folder
+from thesis_agent.schema import FIELD_NAMES, FIELD_QUESTIONS
+
+PAGE = "Method. We solve a linear program with the HiGHS solver over a rolling horizon of twenty-four hours."
+
+
+def _client_with_extraction(tmp_path):
+    settings = Settings(db_path=tmp_path / "t.db", cache_dir=tmp_path / "c")
+    make_lang_pdf(tmp_path / "p" / "a.pdf", [PAGE])
+    conn = connect(settings.db_path)
+    scan_folder(tmp_path / "p", conn)
+    reply = json.dumps({"fields": {"solver": {"value": "HiGHS", "evidence": [
+        {"quote": "solve a linear program with the HiGHS solver", "page": 1}]}}, "limitations": [], "sector": None})
+    extract_paper(conn, 1, FakeProvider([reply]), settings)
+    conn.close()
+    return TestClient(create_app(settings), base_url="http://127.0.0.1")
+
+
+def test_extraction_endpoint_lists_every_field_with_question_and_evidence(tmp_path):
+    c = _client_with_extraction(tmp_path)
+    r = c.get("/papers/1/extraction")
+    assert r.status_code == 200
+    body = r.json()
+    assert [f["name"] for f in body["fields"]] == list(FIELD_NAMES)
+    solver = next(f for f in body["fields"] if f["name"] == "solver")
+    assert solver["question"] == FIELD_QUESTIONS["solver"] and solver["value"] == "HiGHS"
+    assert solver["evidence"] == [{"quote": "solve a linear program with the HiGHS solver", "page": 1}]
+    assert next(f for f in body["fields"] if f["name"] == "economics")["evidence"] == []
+    assert body["meta"]["prompt_version"] and body["meta"]["model"] == "fake-model"
+
+
+def test_extraction_endpoint_404_when_not_extracted_or_unknown(tmp_path):
+    c = _client_with_extraction(tmp_path)
+    assert c.get("/papers/99/extraction").status_code == 404
+    make_lang_pdf(tmp_path / "p" / "b.pdf", [PAGE + " extra"])
+    c.post("/scan", json={"folder": str(tmp_path / "p")})
+    assert c.get("/papers/2/extraction").status_code == 404
+
+
+def test_paper_list_flags_extracted_papers(tmp_path):
+    c = _client_with_extraction(tmp_path)
+    assert c.get("/papers").json()[0]["extracted"] is True

@@ -60,6 +60,21 @@
             background: var(--surface); border: 1px solid var(--accent); border-radius: 10px; }
   #selbar.on { display: flex; }
   #selbar .count { font-weight: 600; margin-right: auto; }
+  #detail { display: none; margin-top: 20px; }
+  #detail.on { display: block; }
+  #detail h2 { font-size: 18px; margin: 0 0 2px; word-break: break-word; }
+  #detail .meta { color: var(--muted); font-size: 13px; margin: 0 0 12px; }
+  .field { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 8px; }
+  .field .fname { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; }
+  .field .fq { color: var(--muted); font-size: 13px; margin: 0 0 6px; }
+  .field .fval { margin: 0; }
+  .field .none { color: var(--muted); font-style: italic; }
+  details.evidence { margin-top: 8px; }
+  details.evidence summary { cursor: pointer; color: var(--accent); font-size: 13px; font-weight: 600; }
+  details.evidence summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  blockquote.quote { margin: 8px 0 0; padding: 8px 12px; border-left: 3px solid var(--accent); background: var(--bg);
+                     border-radius: 0 8px 8px 0; font-size: 14px; }
+  blockquote.quote .page { display: block; color: var(--muted); font-size: 12px; margin-top: 4px; }
   .empty { padding: 28px; text-align: center; color: var(--muted); }
   @media (max-width: 560px) { th:nth-child(3), td:nth-child(3), th:nth-child(4), td:nth-child(4) { display: none; } }
 </style>
@@ -91,6 +106,8 @@
       <tbody id="rows"></tbody>
     </table>
   </div>
+
+  <section id="detail" aria-live="polite"></section>
 </main>
 
 <script>
@@ -164,6 +181,11 @@ function renderRows(papers) {
       b.addEventListener("click", () => classify(p.id, label));
       wrap.append(b);
     });
+    if (p.extracted) {
+      const v = el("button", null, "View results");
+      v.addEventListener("click", () => showExtraction(p.id));
+      wrap.append(v);
+    }
     actions.append(wrap);
     tr.append(pick, name, el("td", null, p.pages ?? "–"), el("td", null, p.language ? p.language.toUpperCase() : "–"), status, actions);
     return tr;
@@ -195,6 +217,49 @@ function updateSelection() {
     const box = tr.querySelector("input[type=checkbox]");
     if (box) box.checked = selected.has(p.id);
   });
+}
+
+function renderQuote(e) {
+  const q = el("blockquote", "quote", "“" + e.quote + "”");
+  q.append(el("span", "page", "Page " + e.page));
+  return q;
+}
+
+function renderField(f) {
+  const box = el("div", "field");
+  box.append(el("div", "fname", f.name.replace(/_/g, " ")), el("p", "fq", f.question));
+  if (!f.value) { box.append(el("p", "fval none", "Not stated in this paper.")); return box; }
+  box.append(el("p", "fval", f.value));
+  const d = el("details", "evidence");
+  d.append(el("summary", null, "Based on " + f.evidence.length + (f.evidence.length === 1 ? " passage" : " passages")));
+  f.evidence.forEach((e) => d.append(renderQuote(e)));
+  box.append(d);
+  return box;
+}
+
+async function showExtraction(id) {
+  try {
+    const r = await api("/papers/" + id + "/extraction");
+    const box = $("detail");
+    const head = el("div");
+    head.append(el("h2", null, r.paper.filename),
+      el("p", "meta", "Read by " + r.meta.model + " · prompt " + r.meta.prompt_version + " · " + r.meta.created_at.slice(0, 10)
+        + " · " + r.stats.verified + " answers verified, " + r.stats.rejected + " rejected"
+        + (r.sector ? " · sector: " + r.sector : "")));
+    box.replaceChildren(head, ...r.fields.map(renderField));
+    if (r.limitations.length) {
+      const lim = el("div", "field");
+      lim.append(el("div", "fname", "limitations"), el("p", "fq", "What the authors name (or the passage implies) as weaknesses or assumptions."));
+      r.limitations.forEach((c) => {
+        const item = el("div"); item.style.marginTop = "8px";
+        item.append(el("p", "fval", c.value + "  [" + c.kind + "]"));
+        const d = el("details", "evidence"); d.append(el("summary", null, "Based on 1 passage"), renderQuote(c));
+        item.append(d); lim.append(item);
+      });
+      box.append(lim);
+    }
+    box.className = "on"; box.scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (e) { setMsg(e.message, true); }
 }
 
 async function refresh() {

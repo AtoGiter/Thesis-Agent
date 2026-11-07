@@ -15,7 +15,9 @@ from pydantic import Field
 
 from thesis_agent.folder_picker import pick_folder
 from thesis_agent.guard import Confidentiality, set_confidentiality, set_confidentiality_many
+from thesis_agent.extract import load_extraction
 from thesis_agent.inventory import scan_folder
+from thesis_agent.schema import FIELD_NAMES, FIELD_QUESTIONS
 
 STATIC = Path(__file__).parent / "static"
 LOCAL_HOSTS = ["127.0.0.1", "localhost"]
@@ -39,6 +41,7 @@ def _paper(row) -> dict:
     d = dict(row)
     d["is_scanned"] = bool(d["is_scanned"])
     d["readable"] = bool(d["readable"])
+    d["extracted"] = bool(d.get("extracted"))
     return d
 
 
@@ -93,8 +96,35 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/papers")
     def papers(conn=Depends(get_conn)) -> list[dict]:
-        rows = conn.execute(f"SELECT {PAPER_FIELDS} FROM papers ORDER BY filename").fetchall()
+        rows = conn.execute(
+            f"SELECT {PAPER_FIELDS}, (SELECT 1 FROM extractions e WHERE e.paper_id = papers.id AND e.status = 'done') "
+            "AS extracted FROM papers ORDER BY filename"
+        ).fetchall()
         return [_paper(r) for r in rows]
+
+    @app.get("/papers/{paper_id}/extraction")
+    def extraction(paper_id: int, conn=Depends(get_conn)) -> dict:
+        paper = conn.execute("SELECT id, filename FROM papers WHERE id = ?", (paper_id,)).fetchone()
+        if paper is None:
+            raise HTTPException(404, f"Paper {paper_id} not found")
+        meta = conn.execute(
+            "SELECT status, model, prompt_version, created_at, error FROM extractions WHERE paper_id = ?", (paper_id,)
+        ).fetchone()
+        record = load_extraction(conn, paper_id)
+        if meta is None or record is None:
+            raise HTTPException(404, "This paper has not been extracted yet. Run the extraction first.")
+        fields = []
+        for name in FIELD_NAMES:
+            claim = record.fields.get(name)
+            fields.append({
+                "name": name, "question": FIELD_QUESTIONS[name],
+                "value": claim.value if claim else None,
+                "evidence": [e.model_dump() for e in claim.evidence] if claim else [],
+            })
+        return {
+            "paper": dict(paper), "meta": dict(meta), "fields": fields, "sector": record.sector,
+            "limitations": [c.model_dump() for c in record.limitations], "stats": record.stats,
+        }
 
     @app.post("/papers/confidentiality")
     def classify_many(body: BulkClassifyRequest, conn=Depends(get_conn)) -> dict:

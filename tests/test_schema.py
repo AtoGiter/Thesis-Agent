@@ -15,7 +15,7 @@ def test_empty_record_has_every_field_as_none():
 
 
 def test_field_names_and_sectors_are_the_spec_values():
-    assert len(FIELD_NAMES) == 12 and "solver" in FIELD_NAMES
+    assert len(FIELD_NAMES) == 16 and "solver" in FIELD_NAMES
     assert SECTORS == ("same sector", "analogous process industry", "building/other")
 
 
@@ -59,3 +59,18 @@ def test_settings_defaults():
     s = Settings()
     assert (s.llm_provider, s.max_pages, s.chunk_chars) == ("ollama", 80, 12000)
     assert s.monthly_cap_eur == 0.0 and s.llm_model is None
+
+
+def test_new_fields_for_contribution_methodology_results_outlook():
+    for name in ("contribution", "methodology", "main_results", "outlook_and_future_work"):
+        assert name in FIELD_NAMES
+    assert len(FIELD_NAMES) == len(set(FIELD_NAMES)) == 16
+
+
+def test_claim_can_carry_several_evidence_passages():
+    from thesis_agent.schema import Evidence
+    c = Claim(value="x", quote="first passage of the paper", page=2,
+              evidence=[Evidence(quote="first passage of the paper", page=2),
+                        Evidence(quote="second passage of the paper", page=5)])
+    assert [e.page for e in c.evidence] == [2, 5]
+    assert Claim(value="x", quote="first passage of the paper", page=2).evidence == []

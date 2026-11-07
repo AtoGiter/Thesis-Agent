@@ -1,4 +1,5 @@
 """Cut a paper's pages into page-tagged chunks that fit a model's context."""
+import re
 from dataclasses import dataclass
 
 
@@ -7,6 +8,20 @@ class Chunk:
     first_page: int
     last_page: int
     text: str  # every page's text is preceded by a "[[PAGE n]]" marker line
+
+
+_BRACKET_REF = re.compile(r"^\s*\[\d{1,3}\]", re.MULTILINE)
+_YEAR = re.compile(r"\b(?:19|20)\d\d\b")
+
+
+def is_reference_page(text: str) -> bool:
+    """True for a page that is mostly a bibliography; those pages are never shown to the model."""
+    if len(_BRACKET_REF.findall(text)) >= 5:
+        return True
+    head = text.strip()[:80].lower()
+    if head.startswith(("references", "literatur", "bibliography")):
+        return sum(1 for line in text.splitlines() if _YEAR.search(line)) >= 5
+    return False
 
 
 def _marked(page_no: int, text: str) -> str:
@@ -39,7 +54,7 @@ def make_chunks(pages: list[str], max_chars: int) -> list[Chunk]:
 
     for page_no, raw in enumerate(pages, start=1):
         text = raw.strip()
-        if not text:
+        if not text or is_reference_page(text):
             continue
         if len(text) > max_chars:
             flush()
