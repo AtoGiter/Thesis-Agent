@@ -40,15 +40,16 @@ def apply_migrations(conn: sqlite3.Connection, directory: Path | None = None) ->
     """Apply pending migrations, one transaction each; return names applied now."""
     directory = Path(directory) if directory is not None else MIGRATIONS_DIR
     conn.commit()
+    conn.execute("PRAGMA busy_timeout = 5000")
     conn.execute("CREATE TABLE IF NOT EXISTS schema_version (name TEXT PRIMARY KEY, applied_at TEXT)")
     conn.commit()
-    done = {r[0] for r in conn.execute("SELECT name FROM schema_version")}
     applied: list[str] = []
     for path in _discover(directory):
-        if path.stem in done:
-            continue
-        conn.execute("BEGIN")
+        conn.execute("BEGIN IMMEDIATE")
         try:
+            if conn.execute("SELECT 1 FROM schema_version WHERE name = ?", (path.stem,)).fetchone():
+                conn.execute("ROLLBACK")
+                continue
             _run_file(conn, path)
             conn.execute(
                 "INSERT INTO schema_version (name, applied_at) VALUES (?, ?)",

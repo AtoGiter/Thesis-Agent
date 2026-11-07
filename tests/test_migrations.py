@@ -76,3 +76,55 @@ def test_non_migration_files_are_ignored(tmp_path):
     (tmp_path / "001_real.sql").write_text("CREATE TABLE t (x INTEGER);")
     conn = sqlite3.connect(":memory:")
     assert apply_migrations(conn, tmp_path) == ["001_real"]
+
+
+def _race(tmp_path, worker, rounds=25, threads=16):
+    import threading
+
+    for i in range(rounds):
+        db = tmp_path / f"r{i}" / "t.db"
+        db.parent.mkdir()
+        barrier = threading.Barrier(threads)
+        results, errors = [], []
+
+        def target():
+            try:
+                barrier.wait()
+                results.append(worker(db))
+            except Exception as exc:  # noqa: BLE001
+                errors.append(exc)
+
+        ts = [threading.Thread(target=target) for _ in range(threads)]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join()
+        assert not errors, f"round {i}: {errors[:2]}"
+        check = sqlite3.connect(db)
+        assert [r[0] for r in check.execute("SELECT name FROM schema_version")] == ["001_baseline"]
+        check.close()
+        yield results
+
+
+def test_concurrent_connect_on_fresh_database_never_fails(tmp_path):
+    from thesis_agent.store.db import connect
+
+    def worker(db):
+        conn = connect(db)
+        conn.close()
+
+    for _ in _race(tmp_path, worker):
+        pass
+
+
+def test_concurrent_apply_reports_applied_by_exactly_one_caller(tmp_path):
+    def worker(db):
+        conn = sqlite3.connect(db)
+        try:
+            return apply_migrations(conn)
+        finally:
+            conn.close()
+
+    for results in _race(tmp_path, worker):
+        assert sorted(map(tuple, results)).count(("001_baseline",)) == 1
+        assert sum(1 for r in results if r == []) == len(results) - 1
