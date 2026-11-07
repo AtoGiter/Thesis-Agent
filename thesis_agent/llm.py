@@ -56,6 +56,7 @@ class OllamaProvider:
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
             "stream": False,
             "format": "json",
+            "think": False,  # qwen3-style models otherwise spend minutes "thinking" before answering
             "options": {"temperature": 0, "num_ctx": self.num_ctx},
         }
         try:

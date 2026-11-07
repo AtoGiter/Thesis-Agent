@@ -23,3 +23,17 @@ First scan of Zotero storage (2026-11-07): 14 PDFs, all readable with a text lay
 - `.venv/bin/python -m thesis_agent.extract_cli --paper 3 --model NAME` : reads one paper with a local Ollama model and stores methods, findings and limitations, each with an exact quote and page that the code has checked against the PDF. `NAME` is the model shown by `ollama list`.
 - `.venv/bin/python -m thesis_agent.extract_cli --all --model NAME` : the same for every paper (books over 80 pages and scanned files are skipped and reported).
 - Add `--force` to run a paper again. Claims whose quote is not found in the paper are dropped and counted as `rejected`.
+- `ollama list` : shows the models downloaded on your Mac. `ollama ps` : shows which model is loaded right now.
+- Extraction runs fully on your Mac (free, nothing is sent anywhere). A 12-page paper can take several minutes; each model call times out after 300 seconds.
+- The request sets `think: false`, because `qwen3` models otherwise "think" for minutes before answering and hit the timeout (found 2026-11-08, first run on paper 5).
+
+## The 12 extracted fields
+
+formulation, objective, solver, horizon and timestep, forecasting, system assets, setting and sector, process constraints, fuels and emissions, metrics and definitions, economics, validation and baseline. Plus limitations, each labeled `author-stated` or `agent-inferred`. A field the paper does not state stays "not stated".
+
+## Extraction status
+
+- Model: `qwen3:14b` (9.3 GB, local via Ollama).
+- Run 1 (paper 5, thinking on): failed, model took longer than 300 seconds. Nothing stored.
+- Run 2 (paper 5, `think: false`): done in 12.6 minutes, 43 claims verified, 12 rejected, 0 chunk errors. Draft quality notes (owner verdict pending): solver field only says MILP (no solver named); economics and forecasting are thin; one junk limitation came from the references page; the same quote backs several fields.
+- Remaining papers (`--all`): not run yet.
