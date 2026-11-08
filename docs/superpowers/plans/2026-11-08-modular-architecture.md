@@ -290,6 +290,43 @@ thesis_agent/stages/export_docx.py  thesis_agent/api/routes_export.py
 
 ---
 
+### Task 17: Cleanup sweep A — documentation truth, configuration robustness, export and test fixes
+
+**Files:** modify `config/pipeline.yaml` (comments only), `ARCHITECTURE.md`, `README.md`, `thesis_agent/check_config.py`, `thesis_agent/providers/registry.py`, `thesis_agent/config.py` (only if needed), `thesis_agent/fields.py`, `thesis_agent/api/routes_fields.py`, `thesis_agent/api/routes_export.py`, `thesis_agent/stages/export_docx.py`, `thesis_agent/static/js/views/papers.js`, `tests/test_ui_results.py`, plus the tests named below.
+
+**Items (all recorded as Important/Minor findings in earlier reviews; each gets a test where it is behaviour):**
+1. (Task 16, Important) `config/pipeline.yaml` comment about `max_pages` says over-long papers are "cut off"; correct to: `# Papers with more pages than this (books) are skipped and reported, not read.` (the shipped-file test compares values only; add a test that the comment no longer says "cut off").
+2. (Task 16, Important) ARCHITECTURE.md "Change the database": add that a `.py` migration runs inside the runner's transaction and must never commit, roll back or call `executescript`, and one line that package-data already covers `store/migrations/*.sql` and `*.py`.
+3. (Task 16) README `pipeline.yaml` bullet wording ("A `THESIS_…` variable wins, then `.env`, then `config/pipeline.yaml`, then built-in defaults"); ARCHITECTURE.md "layers" note says only core and providers rules are enforced by tests, the rest by convention; restore the job bar behaviour details (polls every 2 s, one request at a time, paused while the tab is hidden, attaches to the newest queued/running job on load) and the router-params note in the "Add a view" recipe; mention `.env` in the `pipeline.yaml` header comment.
+4. (Task 16) `check_config.main`: catch every expected failure (`ConfigError`, `UnicodeDecodeError`, pydantic `ValidationError` from `Settings`, `OSError`) -> one plain line, exit 2; tests for a non-UTF-8 prompt file and `THESIS_MAX_PAGES=abc`; isolate `test_default_run_uses_the_shipped_files` from any `.env`; make the recipe-path test also check bare file names that look like `*.py` modules exist somewhere in the repo and that test function names mentioned in recipes exist.
+5. (Task 14) `make_provider` wraps factory exceptions in `ConfigError` (plain message naming the provider); provider names are normalised with `strip().lower()` on registration and lookup; "Add a provider" recipe notes that a factory reporting `remote=False` for a remote service bypasses the policy (registrant's responsibility); test that `create_app` stops with `ConfigError` on a broken `pipeline.yaml`; test `.env` ranks above the yaml.
+6. (Task 13) `load_all_fields` tolerates a hand-edited file whose fields are ALL disabled (the Fields page can display and repair it) while `load_fields`/PUT/`check_fields` still refuse; `GET /api/v1/fields` with a broken file returns the plain 422 as today but the page shows the message with a hint "fix the file or press Revert"; tests.
+7. (Task 15) `X-Exported-Papers` response header with the exact exported count; the page uses it for "N papers exported"; after exporting, focus returns to the button that was pressed; remove the dead `own_note_ok` parameter and the unused `T` import; hoist `{f.name for f in fields}` out of the loop; add a parametrised control-character test for notes, file name, model name and sector; relax the 50-paper time bound to 15 s.
+8. (Task 15, flaky) Make `tests/test_ui_results.py::test_cancelling_text_stays_until_the_job_ends` deterministic: wait for observable state (`wait_for_function` on `#job-bar .job-text` and the disabled Cancel button, or `expect_response` around the click that triggers the next poll) instead of timing assumptions; run the test 10 times in a row (loop in a throwaway shell command) and report the result.
+9. (Task 12 quick wins) disable Approve while its request is pending; separate the save from the reload so a failed reload cannot cause a duplicate write on retry (show "Saved, but refreshing failed. Reload the page." instead).
+
+- [ ] **Step 1:** Write the failing tests for items 1-9 (docs items 2, 3 by the recipe/README tests; behaviour items by unit/API/UI tests).
+- [ ] **Step 2:** Run; expect failures. **Step 3:** Implement. **Step 4:** `scripts/check` passes in full. **Step 5:** commit `chore: cleanup sweep A`.
+
+### Task 18: Cleanup sweep B — page behaviour and accessibility
+
+**Files:** `thesis_agent/static/js/{api,router}.js`, `static/js/components/{job-bar,dialog,review-bar,field-editor-row}.js`, `static/js/views/{results,fields,papers}.js`, `thesis_agent/api/routes_models.py`, `thesis_agent/api/routes_papers.py`, `thesis_agent/store/{reviews,runs}.py`, tests.
+
+**Items:**
+1. (Task 13) `api.js`: turn FastAPI's list-shaped 422 `detail` into one plain sentence (join the `msg` fields, naming the field) instead of "Request failed"; the Fields page shows it.
+2. (Task 13) Router guard: cancelling leaving the Fields page restores history without duplicate entries; a second hashchange while the "Leave without saving?" dialog is open does not stack a second dialog.
+3. (Task 13) Field editor: a new row's title and Up/Down `aria-label`s follow the typed name; edits typed while a Save is in flight are kept (do not rebuild rows from the response blindly: merge), tests.
+4. (Task 11) Job bar: after N (5) consecutive failed polls stop polling and show a plain message ("Lost contact with the server."); a 404 for the job id stops polling at once ("This job no longer exists."); do not rewrite the live region when the text is unchanged; polling resumes (re-attaches) after a bfcache restore (`pageshow`).
+5. (Task 11) Results view: a request counter so a stale response can never overwrite a newer one (quick run switching, job-finished refresh); the run picker lists only runs with results (done), with the other runs shown as a disabled group "No results (failed/interrupted)".
+6. (Task 11) Dialog: backdrop click is detected from the click position against the dialog rectangle (padding clicks inside the box do not dismiss).
+7. (Task 11) `/api/v1/models`: a malformed `ollama_host` returns the plain "Could not read the list of models from Ollama." error instead of a 500.
+8. (Task 12) Reviews: one query per run (grouped in Python) for review state, effective values and notes in the extraction view instead of about four queries per claim; a typed exception `FieldHasAnswer` instead of message-string matching for the 409; tests for "PATCH leaves the claim row unchanged (byte-identical row)", "edit identical to the model value", "stats.verified unchanged after an own note (UI)".
+9. (Task 10) a one-line comment and test documenting that `classify` returns `out_of_date: false` and `extracted` as stored, and that the page re-fetches the list.
+
+- [ ] **Step 1:** Failing tests for items 1-9. **Step 2:** Run; expect failures. **Step 3:** Implement. **Step 4:** `scripts/check` passes in full. **Step 5:** commit `chore: cleanup sweep B`.
+
+---
+
 ## Self-review notes
 
 - **Spec coverage:** 5.1 -> Tasks 2, 3, 13; 5.2 -> 4, 5, 6, 12; 5.3 -> 14 (policy stays in `core/policy.py`, Task 1); 5.4 -> 7, 8; 5.5 -> 9; 5.6 -> 10, 11; 5.7 -> 1 (skeleton), recipe step in 2, 3, 4, 8, 10, 14, 15 and the test in 16; 5.8 (Word export) -> 15; constraints -> Global Constraints.
