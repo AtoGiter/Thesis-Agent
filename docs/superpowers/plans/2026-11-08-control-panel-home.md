@@ -1,0 +1,140 @@
+# Control-Panel Home Page Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** A home page `#/` that looks and works like a minimalist black control panel: a big talk button in the middle, real knobs and switches left and right that change the assistant, an agenda of tasks below, and gauges with real data at the bottom.
+
+**Architecture:** A small server side (settings store + API, tasks store + API, stats API, plus a few behaviours in the assistant/voice path that the switches control) and a new set of plain ES-module UI components (icons, knob, lever, ring, gauge, panel view) that reuse the existing voice controller, ask panel, answer card and thinking card. No build step, tokens only, `textContent` only.
+
+**Tech Stack:** Python 3.11, FastAPI, SQLite (numbered migrations), pydantic, plain ES modules, inline SVG, one `<canvas>`, pytest + Playwright (headless).
+
+**Spec:** `docs/superpowers/specs/2026-11-08-control-panel-home-design.md` (sections 3 and 6 are binding); approved look: `docs/design/control-panel-mockup.html` (structure, two-colour rule and symbols rule are binding, pixel details are not). Builds on `2026-11-08-voice-in-page-design.md`.
+
+## Global Constraints
+
+- **Two colours only:** the black/graphite family (white and grey are its tints) plus ONE accent (`--panel-accent`: ice blue in dark theme, deeper blue in light theme). No amber, green, orange or red anywhere on the panel; errors and warnings by shape and motion (cross symbol, dashed outline, slow blink), never colour alone.
+- **Symbols instead of words, no emojis:** labels are inline SVG icons from one set (`static/js/components/panel/icons.js`), one stroke weight; every icon has `aria-label` and a tooltip with the word (hover and keyboard focus); a legend (English and German) lists all symbols. Data (titles, tasks, quotes, answers) stays words. `EN`/`DE` may stay as two-letter codes. No emoji characters in any panel file (a test scans for them).
+- Every switch is REAL (changes behaviour and is stored) or visibly dimmed "coming soon"; the locked "confirm before actions" is shown on and cannot be changed.
+- Panel settings live in SQLite (`panel_settings` key/value, numbered migration), read live per request; not in `config/*.yaml`.
+- Light and dark theme; keyboard operable (knobs by arrow keys, switches by Space/Enter, Escape stops speech); `prefers-reduced-motion` makes the ring static; works without a microphone; plain-English errors.
+- Existing rules: verbatim code-verified quotes only; confidentiality default-deny; free mode; voice/assistant never change data without confirmation; no JS build step; `textContent` only (never innerHTML); tokens only in CSS (no literal colours or sizes); layer rules in `tests/test_layout.py`; explicit-path commits (never `git add -A`); no `git push` unless the owner says so; the full suite passes after every task; the spoken reply has no length limit unless `voice_max_spoken_chars` is set.
+
+## Review Focus
+
+1. A switch that looks changed but is not stored, or stored but not honoured by the server (language, read aloud, read quotes, mode) (P1.1, P1.2, P1.4).
+2. Forced language `en`/`de` vs German speech with the knob on `en`: confirmation words (yes/ja/no/nein) must work in both; no half-translated answers (P1.2).
+3. "Rules" mode: the thinking layer is truly skipped (no model call, no job), with a plain note, never a 500 (P1.2).
+4. Read-quotes-aloud speaks only stored verified quotes, never model text; own notes never spoken as quotes (P1.2).
+5. Contrast, focus rings, accessible names and tooltips for symbol-only controls; reduced motion; two-colour scan of `panel.css` (P1.3, P1.4).
+6. A suggested read-task deleted by the owner must never reappear; a read task becomes done when the paper gets a done run; hostile task text is shown as text (P2.1, P2.2).
+7. Task commands by voice: ambiguity asks (max three titles), nothing changes without a yes (P2.3).
+8. Gauges with zero papers, no solver values, no jobs: no division by zero, honest 0 (P3.1, P3.2).
+
+---
+
+## File Structure
+
+```
+thesis_agent/store/panel.py            settings key/value + tasks + stats queries (read/write helpers)
+thesis_agent/store/migrations/         00N_panel_settings.sql, 00N+1_tasks.sql
+thesis_agent/api/routes_panel.py       /api/v1/panel/settings, /panel/tasks, /panel/stats
+thesis_agent/static/js/views/panel.js  home view
+thesis_agent/static/js/components/panel/  icons.js knob.js lever.js ring.js gauge.js legend.js tooltip.js
+thesis_agent/static/css/panel.css      panel styling (tokens only)
+thesis_agent/static/css/tokens.css     + --panel-* tokens (light/dark)
+```
+
+---
+
+### Task P1.1: Panel settings store and API
+
+**Files:** create `thesis_agent/store/migrations/<next>_panel_settings.sql`, `thesis_agent/store/panel.py`, `thesis_agent/api/routes_panel.py`, `tests/test_panel_settings.py`, `tests/test_api_panel.py`; modify `api/app.py`, `api/schemas.py`, `tests/test_api_contract.py`.
+
+**Interfaces:**
+- Table `panel_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)`.
+- `store/panel.py`: `PANEL_DEFAULTS = {"language": "auto", "read_aloud": True, "read_quotes": False, "mode": "think", "show_sources": False}`; `get_settings(conn) -> dict` (defaults filled in), `set_settings(conn, patch: dict) -> dict` (validates: `language` in en/de/auto; `mode` in rules/think; booleans strict; unknown keys rejected with a plain message; `mode: "plan"` rejected "not available yet").
+- API: `GET /api/v1/panel/settings` -> `PanelSettingsOut{language, read_aloud, read_quotes, mode, show_sources, locked: {confirm_actions: true}, coming_soon: ["wake_word","planner","mode_plan"]}`; `PUT /api/v1/panel/settings` body is a partial of the same keys -> the full settings; 422 plain errors; foreign Origin refused; first write per key sets `updated_at`.
+
+- [ ] **Step 1:** Tests: `test_defaults_when_nothing_stored`; `test_set_then_get_roundtrip_and_survives_reconnect`; `test_invalid_language_mode_and_unknown_key_rejected_plainly`; `test_plan_mode_is_not_available`; `test_confirm_actions_cannot_be_changed` (PUT with `confirm_actions` -> 422 "locked"); `test_migration_is_idempotent_and_leaves_other_tables_alone`; API: `test_get_put_roundtrip`, `test_put_partial_keeps_other_keys`, `test_foreign_origin_refused`, `test_settings_keys_pinned`.
+- [ ] **Step 2:** Run; expect failures. **Step 3:** Implement. **Step 4:** full suite. **Step 5:** commit `feat: panel settings store and api`.
+
+### Task P1.2: The assistant honours the switches
+
+**Files:** modify `thesis_agent/assistant/answers.py` (a `thinking_allowed: bool = True` argument; read-quotes spoken form), `thesis_agent/assistant/resolve.py` (language override), `thesis_agent/api/routes_assistant.py`, `thesis_agent/api/app.py`, `thesis_agent/voice/service.py` and `session.py` only for the language hint and voice selection plumbing, `tests/test_panel_behaviour.py` (new), plus updates to existing tests where a signature changes.
+
+**Interfaces:** each request reads `get_settings(conn)` live. `language` = en/de forces: the answer phrasing language, the Whisper language hint (the voice service passes the hint to the recogniser), the TTS voice (Stephanie / Markus); `auto` keeps detection. Yes/no confirmation words stay bilingual. `mode: "rules"` passes `thinking_allowed=False`: `answer()` never returns `needs_thinking`; an unresolved question returns the standard "I can answer questions about the extracted results, for example ..." plus "Thinking mode is off." (EN/DE); no thinking job is created. `read_aloud` replaces the env-only `voice_speak_replies` check: effective value = stored setting if present, else the config default; it silences ALL speech (including "Let me think about that." and quick acknowledgements). `read_quotes`: when true, the SPOKEN form of an answer appends, per source, the stored verified quote and "page N" (EN) / "Seite N" (DE), built only from `Source.evidence`; own notes and the model-value-labelled quotes of edited values are spoken as "the model's source" not as support; default false. `show_sources` is page-only (returned in settings).
+
+- [ ] **Step 1:** Tests: `test_forced_german_answers_in_german_for_english_text`; `test_forced_english_for_german_text`; `test_auto_keeps_detection`; `test_confirmation_words_work_in_both_languages_whatever_the_knob_says`; `test_forced_language_reaches_the_speech_recogniser_and_the_voice` (fake STT/TTS record the hint and voice); `test_rules_mode_never_starts_thinking_and_says_so`; `test_think_mode_still_routes_analytical_questions`; `test_read_aloud_off_silences_voice_replies_and_the_first_thinking_line`; `test_read_quotes_appends_stored_quotes_with_pages_to_spoken_only`; `test_read_quotes_never_speaks_own_notes_as_quotes`; `test_read_quotes_off_is_the_default_and_unchanged`; `test_settings_apply_on_the_next_request_without_restart`.
+- [ ] **Step 2:** Run; expect failures. **Step 3:** Implement. **Step 4:** full suite (existing voice/ask/thinking tests stay green). **Step 5:** ARCHITECTURE.md recipe "Add a panel switch" (store key, validation, where the server reads it, the icon, the knob/lever); commit `feat: assistant and voice honour the panel switches`.
+
+### Task P1.3: Symbols, tooltips and legend
+
+**Files:** create `thesis_agent/static/js/components/panel/{icons,tooltip,legend}.js`, `thesis_agent/static/js/views/icon-sheet.js`, `tests/test_ui_icons.py`; modify `static/js/main.js` (route `#/icons`), `static/css/panel.css` (start), `static/css/tokens.css` (`--panel-*` tokens).
+
+**Interfaces:** `icons.js` exports `icon(name) -> SVGElement` (built with `createElementNS`, no innerHTML) for at least: microphone, keyboard, speaker, quote, globe/language, brain (thinking), rules (list/check), shield-check (confirm), source/document, calendar (planner, dimmed), ear/wake, agenda (checklist), cross (error), check, spinner dots, waveform, gauge, papers, solver. All 24x24 viewBox, `stroke="currentColor"`, one stroke width token, no fill colours. `legend.js` exports `openLegend()`: a dialog (native `<dialog>`) listing each symbol with its word in English and German, opened by a "?" icon button, closed by Escape, focus returns. `tooltip.js`: `attachTip(el, {en, de})` shows the word on hover and keyboard focus (no title-only reliance), `aria-label` set from the same text; language follows the page language. Tokens: `--panel-ink`, `--panel-surface`, `--panel-line`, `--panel-accent` for light and dark; only these two palette families.
+
+- [ ] **Step 1:** Playwright tests (fake data): `test_every_icon_renders_as_svg_with_no_fill_colour_and_no_emoji`; `test_icon_sheet_page_lists_every_symbol_with_its_word_in_both_languages`; `test_legend_opens_with_the_question_mark_button_and_closes_on_escape_returning_focus`; `test_tooltip_shows_on_hover_and_on_keyboard_focus`; `test_every_symbol_only_control_has_an_accessible_name`; Python: `test_panel_tokens_meet_wcag_aa_contrast_in_both_themes` (compute from tokens.css), `test_panel_files_contain_no_emoji_and_no_literal_colours_outside_tokens`, `test_panel_css_uses_only_the_two_palette_families`.
+- [ ] **Step 2:** Run; expect failures. **Step 3:** Implement. **Step 4:** full suite. **Step 5:** commit `feat: panel symbols, tooltips and legend`. The controller shows the owner the icon sheet (`#/icons`) for approval after this task.
+
+### Task P1.4: The panel home page
+
+**Files:** create `thesis_agent/static/js/views/panel.js`, `static/js/components/panel/{knob,lever,ring}.js`, `tests/test_ui_panel.py`; modify `static/js/main.js` (route `#/` = panel; the old Papers view stays at `#/papers`), `static/index.html`, `static/css/panel.css`, `static/js/voice-controller.js` only through its existing public interface.
+
+**Interfaces:** layout as in the mockup: nameplate icons across the top (voice, assistant, brain); left bank = language knob (EN / DE / auto-symbol), read-aloud lever, read-quotes lever; centre = the state ring `<canvas>` around the aluminium talk button (the existing shared voice controller drives it; states ready, listening, thinking, speaking, confirm-needed, error with symbols in the button and ring animation; reduced motion = static ring) with a display strip under it that hosts the existing Ask panel/answer card/thinking card and a keyboard icon revealing the typed field; right bank = mode knob (rules / think / plan dimmed), show-sources lever, confirm lever shown on and locked, planner and wake word dimmed. Controls read `GET /panel/settings` on load and write with `PUT` on change (optimistic, rolled back with a plain message on error); knobs are `role="slider"`-like with arrow-key operation and `aria-valuetext`; levers are `role="switch"` with `aria-checked`; locked/dimmed controls are `aria-disabled` with a tooltip. The existing header mic button stays in sync (one controller). Navigation to Papers/Results/Fields/Jobs stays reachable (a minimal nav icon row, words in tooltips). The agenda and dashboard regions exist as empty labelled placeholders (filled by P2/P3).
+
+- [ ] **Step 1:** Playwright tests with the fake voice and thinking services: `test_home_route_shows_panel_with_talk_button_knobs_and_levers`; `test_switches_load_stored_settings_and_save_changes`; `test_failed_save_rolls_back_and_says_why_plainly`; `test_knob_operable_by_arrow_keys_and_announces_value`; `test_lever_toggles_by_space_and_enter_with_aria_checked`; `test_locked_and_coming_soon_controls_cannot_change_and_explain_why`; `test_talk_button_drives_ring_state_and_symbol_for_each_voice_state`; `test_ring_is_static_with_reduced_motion`; `test_answer_and_thinking_cards_render_in_the_display_strip`; `test_typed_field_reveals_with_keyboard_icon_and_enter_sends`; `test_header_mic_and_panel_button_never_disagree`; `test_light_and_dark_screenshots_saved` (saves PNGs of each state to `tests/artifacts/panel/`, git-ignored, no pixel assertions); no console errors; only `/api/v1/` calls; no innerHTML.
+- [ ] **Step 2:** Run; expect failures. **Step 3:** Implement. **Step 4:** full suite. **Step 5:** README lines; commit `feat: control-panel home page`. The controller runs a headed/served walkthrough for the owner.
+
+### Task P2.1: Tasks store and API
+
+**Files:** create `store/migrations/<next>_tasks.sql`, extend `store/panel.py`, `api/routes_panel.py`, `tests/test_panel_tasks.py`, `tests/test_api_panel_tasks.py`.
+
+**Interfaces:** table `tasks(id INTEGER PK, kind TEXT CHECK in ('read_paper','search_topic','note'), title TEXT NOT NULL, paper_id INTEGER NULL, status TEXT CHECK in ('open','done','dismissed') DEFAULT 'open', created_at TEXT, done_at TEXT NULL)`; `list_tasks(conn) -> list[Task]` (open first, then done; dismissed hidden); `ensure_read_tasks(conn)` creates ONE `read_paper` row per paper without a current done run and without any existing task row for it (including dismissed), and marks open `read_paper` tasks `done` for papers that now have a done run; API `GET /api/v1/panel/tasks` (calls `ensure_read_tasks`), `POST /panel/tasks {kind, title, paper_id?}` (title 1..200 chars, trimmed), `PATCH /panel/tasks/{id} {status}` (open|done), `DELETE /panel/tasks/{id}` (sets `dismissed`). Pinned key sets, Origin refusal, plain 404/422.
+
+- [ ] **Step 1:** Tests: `test_unread_papers_get_one_read_task_each_and_not_twice`; `test_deleted_suggestion_never_reappears`; `test_read_task_becomes_done_when_paper_has_a_done_run`; `test_add_note_and_search_topic_tasks`; `test_title_validation_and_hostile_text_stored_as_text`; `test_patch_done_and_reopen`; `test_delete_marks_dismissed_and_hides`; `test_tasks_keys_pinned`; `test_foreign_origin_refused`; `test_migration_idempotent`.
+- [ ] **Step 2-5:** run (fail), implement, full suite, commit `feat: agenda tasks store and api`.
+
+### Task P2.2: Agenda on the panel
+
+**Files:** create `static/js/components/panel/agenda.js`, `tests/test_ui_agenda.py`; modify `static/js/views/panel.js`, `static/css/panel.css`.
+
+**Interfaces:** the agenda region lists tasks with an engraved nameplate icon (agenda symbol), a push-lamp per task (lit = open; click or Space toggles done via PATCH), a kind symbol (paper / search / note), delete (cross symbol, accessible name "remove"), and an add row (text field + kind picker by symbols + Enter). Title text via textContent. Open count shown as a number. Empty state: a calm line "Nothing to do." (data-free text allowed).
+
+- [ ] **Step 1:** Tests: `test_agenda_lists_open_tasks_then_done`; `test_add_task_with_enter_and_picker`; `test_toggle_done_and_back`; `test_delete_removes_and_keeps_focus_sensible`; `test_hostile_task_text_is_escaped`; `test_keyboard_only_flow`; `test_errors_are_plain`; no console errors.
+- [ ] **Step 2-5:** fail, implement, full suite, commit `feat: agenda on the control panel`.
+
+### Task P2.3: Task commands by voice or typing
+
+**Files:** create `thesis_agent/assistant/task_actions.py`, `tests/test_task_actions.py`; modify `assistant/actions.py` (new kinds `add_task`, `complete_task`, `remove_task`), `api/actions.py` (execution through the store), `tests/test_api_ask.py`.
+
+**Interfaces:** `parse_task_action(text, language, conn) -> ActionRequest | None` for "add a task: read the Camacho book", "mark the Camacho task done", "remove ...", German: "neue Aufgabe: ...", "Aufgabe ... erledigt", "lösche Aufgabe ..."; title matching like papers (word overlap; several matches -> ask which, listing at most three; none -> plain "I found no task like that"); every action is a confirmed action (pending, needs yes); execution through `store/panel.py` helpers; the answer sentence confirms what changed.
+
+- [ ] **Step 1:** Tests: `test_add_task_needs_confirmation_then_creates_exactly_one`; `test_complete_by_title`; `test_ambiguous_title_asks_which_listing_at_most_three`; `test_no_match_says_so`; `test_remove_marks_dismissed_after_yes`; `test_german_phrasing`; `test_no_yes_no_change`; `test_topic_change_drops_the_pending_task_action`.
+- [ ] **Step 2-5:** fail, implement, full suite, commit `feat: task commands by voice`.
+
+### Task P3.1: Dashboard stats API
+
+**Files:** extend `store/panel.py` and `api/routes_panel.py`, `tests/test_panel_stats.py`, `tests/test_api_panel_stats.py`.
+
+**Interfaces:** `GET /api/v1/panel/stats` -> `{papers: {read, total}, quotes: {verified, total}, solver: {name: str | null, papers: int, of: int}, jobs: {queued, running}}`: `read` = papers with a current done run; `quotes` = current-run claims (own notes excluded) with a verified quote over all such claims; `solver` = most common normalised `solver` value across read papers using the thinking layer's tally normaliser (ties: first alphabetically; none: `name: null, papers: 0, of: <papers with a done run>`); `jobs` from the jobs table. Read-only, pinned keys, no division in the API (the UI divides, guarded).
+
+- [ ] **Step 1:** Tests: `test_stats_on_empty_database_are_zeros`; `test_papers_read_counts_current_done_runs_only`; `test_quotes_ratio_excludes_own_notes`; `test_solver_top_entry_and_tie_break_and_none`; `test_jobs_counts`; `test_stats_keys_pinned`; `test_stats_does_not_write`.
+- [ ] **Step 2-5:** fail, implement, full suite, commit `feat: dashboard stats api`.
+
+### Task P3.2: Gauges on the panel
+
+**Files:** create `static/js/components/panel/gauge.js`, `tests/test_ui_gauges.py`; modify `static/js/views/panel.js`, `static/css/panel.css`.
+
+**Interfaces:** four gauges (papers, quotes, solver, jobs) as inline SVG arcs with a thin needle and a number, an icon plate instead of a caption, `role="img"` with an `aria-label` that spells the numbers in words ("10 of 14 papers read"), hover/focus tooltip with the word, count-up animation only when motion is allowed, zero-safe (0 of 0 shows an empty arc and "0"), refresh on load and after a job finishes (reuse the jobs polling/event the job bar already has).
+
+- [ ] **Step 1:** Tests: `test_gauges_show_the_four_numbers`; `test_aria_label_spells_out_the_numbers`; `test_zero_papers_and_no_solver_do_not_break`; `test_gauge_needle_angle_matches_the_value` (checks the transform for 0, 50, 100 percent); `test_reduced_motion_skips_the_animation`; `test_refresh_after_a_job_finishes`; no console errors.
+- [ ] **Step 2-5:** fail, implement, full suite, commit `feat: dashboard gauges`.
+
+---
+
+## Self-review notes
+
+- **Spec coverage:** two colours + symbols -> P1.3, P1.4; real switches (language, read aloud, read quotes, mode, show sources, locked confirm, dimmed planner/wake word) -> P1.1, P1.2, P1.4; ring and talk button -> P1.4; display strip -> P1.4; agenda -> P2.1-P2.3; dashboard -> P3.1, P3.2; test bar (screenshots, contrast, keyboard, reduced motion) -> P1.3, P1.4; the other pages' restyle is P4 (not planned here).
+- **Types:** `PanelSettingsOut`, `Task`, `ActionRequest` kinds, `/panel/*` endpoints named identically across tasks.
+- **Order after P3:** the remaining voice-plan tasks V9 (Word export/open), V8 (aliases page, docs, end-to-end), the deferred-minor cleanup from the ledger, then the final whole-branch review.
+- **Rulings (mine, for the owner to veto):** settings in SQLite not YAML; mode `plan` not selectable; `search_topic` tasks are notes until a search feature exists; suggestions persisted, deleted ones never come back.
