@@ -163,7 +163,7 @@ function extractSelected() {
 }
 
 async function refresh() {
-  const papers = await get("/api/v1/papers");
+  const papers = (await get("/api/v1/papers")).sort((a, b) => a.id - b.id);  // shown in number order; selection follows this order
   if (!$("rows")) return;  // the view was left while the request ran
   currentPapers = papers;
   const ids = new Set(papers.map((p) => p.id));

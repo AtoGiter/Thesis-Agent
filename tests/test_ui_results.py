@@ -485,13 +485,24 @@ def test_papers_table_shows_the_paper_number_as_the_first_column(make_env, brows
     assert pg.locator("#rows tr").nth(0).locator("input[type=checkbox]").get_attribute("aria-label") == "Select a.pdf"
 
 
-def test_papers_numbers_match_api_ids_in_order(make_env, browser):
+def test_papers_numbers_are_listed_in_ascending_order(make_env, browser):
     env = make_env(papers=3)
-    api_ids = [str(p["id"]) for p in httpx.get(env.base + "/api/v1/papers").json()]
-    pg = page_of(browser, env)
+    api_ids = sorted(p["id"] for p in httpx.get(env.base + "/api/v1/papers").json())
+    pg = browser.new_page()
+    pg.set_default_timeout(T)
+
+    def reversed_papers(route):  # the API order is by filename; make it differ from the id order
+        data = route.fetch().json()
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(data[::-1]))
+    pg.route("**/api/v1/papers", reversed_papers)
+    pg.goto(env.base + "/#/papers")
     pg.wait_for_selector("#rows tr")
-    shown = [t.strip() for t in pg.locator("#rows tr td.num").all_inner_texts()]
-    assert shown == api_ids and len(shown) == 3
+    shown = [int(t) for t in pg.locator("#rows tr td.num").all_inner_texts()]
+    assert shown == api_ids == sorted(shown) and len(shown) == 3
+    # shift+click selects the visible range, in number order
+    pg.locator("#rows input[type=checkbox]").nth(0).click()
+    pg.locator("#rows input[type=checkbox]").nth(2).click(modifiers=["Shift"])
+    assert pg.locator("#rows input:checked").count() == 3
 
 
 def test_results_heading_shows_the_paper_number(make_env, browser):
