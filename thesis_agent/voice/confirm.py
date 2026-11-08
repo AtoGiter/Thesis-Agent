@@ -3,6 +3,8 @@ from __future__ import annotations
 import re
 from typing import Literal
 
+from thesis_agent.core.limits import DEFAULT_VOICE_MAX_SPOKEN_CHARS
+
 _YES = {"yes", "yeah", "yep", "ok", "okay", "confirm", "do it", "ja", "jawohl",
         "klar", "mach das", "bestätigt", "bestaetigt"}
 _NO = {"no", "nope", "cancel", "stop", "never mind", "nein", "abbrechen", "lass das"}
@@ -29,9 +31,20 @@ def parse_confirmation(text: str) -> Literal["yes", "no", "unclear"]:
     return "yes" if yes else "no"
 
 
-def shorten(text: str, max_chars: int = 280) -> str:
-    if len(text) <= max_chars:
+def shorten(text: str, max_chars: int = DEFAULT_VOICE_MAX_SPOKEN_CHARS, more: str = "") -> str:
+    """Text within `max_chars` (0: unchanged). With `more` (e.g. "More on screen."): whole sentences that fit, then `more`; a
+    first sentence that is too long is cut at a word and also ends with `more`. Without it: the old cut."""
+    if not max_chars or len(text) <= max_chars:  # 0: no limit
         return text
+    if more:
+        budget = max_chars - len(more) - 1
+        ends = [m.end() for m in re.finditer(r"[.!?](?=\s|$)", text[: budget + 1])]
+        if ends and ends[-1] <= budget:
+            return text[: ends[-1]].rstrip() + " " + more
+        head = text[:budget]
+        if len(text) > budget and not text[budget].isspace() and " " in head:
+            head = head[: head.rindex(" ")]
+        return head.rstrip(" ,;:") + " " + more
     window = text[:max_chars]
     ends = [i for i, c in enumerate(window) if c in ".!?"]
     if ends:

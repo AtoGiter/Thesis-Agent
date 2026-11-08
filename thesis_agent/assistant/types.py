@@ -37,7 +37,7 @@ class Clarification:
 @dataclass(frozen=True)
 class Answer:
     text: str  # full answer for the screen, sources included
-    spoken: str  # short version for speech (<= 280 characters, no source details)
+    spoken: str  # short version for speech (within the spoken-length setting, no source details)
     language: str  # "en" or "de"
     sources: tuple[Source, ...] = ()
     question: str | None = None  # set when the assistant needs clarification

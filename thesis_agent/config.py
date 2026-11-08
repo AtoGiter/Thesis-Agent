@@ -2,8 +2,11 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
+from thesis_agent.core.limits import (DEFAULT_VOICE_MAX_SPOKEN_CHARS, MAX_VOICE_MAX_SPOKEN_CHARS,
+                                       MIN_VOICE_MAX_SPOKEN_CHARS)
 from thesis_agent.pipeline import load_pipeline
 
 # The downloaded Whisper model (same path as thesis_agent.voice.whisper_stt.DEFAULT_MODEL_PATH, which needs numpy
@@ -36,6 +39,17 @@ class Settings(BaseSettings):
     chunk_chars: int = 12000
     pipeline_path: Path = Path("config/pipeline.yaml")
     voice_enabled: bool = True
+    # Optional cap on a spoken reply, in characters. 0 = no limit (the whole answer is spoken). With a cap
+    # (120..5000) a longer answer ends on a whole sentence and "More on screen." THESIS_VOICE_MAX_SPOKEN_CHARS.
+    voice_max_spoken_chars: int = DEFAULT_VOICE_MAX_SPOKEN_CHARS
+
+    @field_validator("voice_max_spoken_chars")
+    @classmethod
+    def _spoken_cap(cls, v: int) -> int:
+        if v != 0 and not MIN_VOICE_MAX_SPOKEN_CHARS <= v <= MAX_VOICE_MAX_SPOKEN_CHARS:
+            raise ValueError(f"must be 0 (no limit) or between {MIN_VOICE_MAX_SPOKEN_CHARS} and "
+                             f"{MAX_VOICE_MAX_SPOKEN_CHARS}, not {v}")
+        return v
     whisper_model_path: Path = DEFAULT_MODEL_PATH
 
     @classmethod

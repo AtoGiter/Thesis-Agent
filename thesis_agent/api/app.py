@@ -1,6 +1,7 @@
 """FastAPI app: health, folder scan, paper list, confidentiality labels, and the papers page."""
 import mimetypes
 from contextlib import asynccontextmanager
+from functools import partial
 from pathlib import Path
 from typing import Callable, Iterator
 from urllib.parse import urlparse
@@ -60,7 +61,8 @@ def create_app(settings: Settings | None = None,
     app.state.fields = load_fields(app.state.settings.fields_path)  # ConfigError stops the server at start
     app.state.template = load_template(app.state.settings.template_path)  # ConfigError stops the server at start
 
-    app.state.answer_fn = answer  # tests inject a fake assistant
+    # the spoken-reply limit is the one setting; tests inject a fake assistant
+    app.state.answer_fn = partial(answer, spoken_max=app.state.settings.voice_max_spoken_chars)
     # Called by the dialogue engine only after an explicit yes/ja; tests inject a fake.
     app.state.execute_action = lambda action: execute_action(app.state.jobs, app.state.settings, action.payload)
     app.state.voice_service = voice_service  # None: the real one is built on the first voice request (lazily)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import PurePath
 
@@ -12,12 +13,14 @@ from thesis_agent.assistant.messages import join_names, msg
 from thesis_agent.assistant.resolve import (detect_language, looks_like_pick, normalise, paper_numbers, pick_option,
                                             resolve_fields, resolve_papers_how)
 from thesis_agent.assistant.types import Answer, Clarification, PendingAction, Source
+from thesis_agent.core.limits import DEFAULT_VOICE_MAX_SPOKEN_CHARS
 from thesis_agent.assistant.values import RunValues, Value, run_values
 from thesis_agent.fields import FieldSpec
 from thesis_agent.store.runs import current_run
 
-SPOKEN_MAX = 280
-SPOKEN_VALUE_MAX = 200  # one spoken value, leaving room for "Paper N, Label: " and the review mark
+# The spoken-reply limit of the answer being built (set by `answer`; the caller passes it from the one setting).
+_LIMIT: ContextVar[int] = ContextVar("spoken_max", default=DEFAULT_VOICE_MAX_SPOKEN_CHARS)
+_VALUE_OVERHEAD = 100  # room around one spoken value for "Paper N, Label: ", the review mark and "More on screen."
 MAX_OPTIONS = 3
 MAX_SPOKEN_NAMES = 3
 MAX_ALL_PAPERS = 5
@@ -55,10 +58,20 @@ class _Block:
 
 
 def answer(conn: sqlite3.Connection, text: str, fields: list[FieldSpec], language: str, last_paper_ids: list[int],
-           clarification: Clarification | None = None) -> Answer:
+           clarification: Clarification | None = None, spoken_max: int = DEFAULT_VOICE_MAX_SPOKEN_CHARS) -> Answer:
     """Answer one question. `language` "en"/"de" is used as given; anything else is detected from the text.
     Pass the previous Answer's `clarification` so "the second one" picks from the papers offered; the caller
-    stores the returned `paper_ids` as its new `last_paper_ids`."""
+    stores the returned `paper_ids` as its new `last_paper_ids`. `spoken_max` is the longest spoken text in
+    characters: a longer answer is spoken as whole sentences and ends with "More on screen."."""
+    token = _LIMIT.set(spoken_max)
+    try:
+        return _answer(conn, text, fields, language, last_paper_ids, clarification)
+    finally:
+        _LIMIT.reset(token)
+
+
+def _answer(conn: sqlite3.Connection, text: str, fields: list[FieldSpec], language: str, last_paper_ids: list[int],
+            clarification: Clarification | None) -> Answer:
     lang = language if language in ("en", "de") else detect_language(text)
     last = tuple(last_paper_ids)
     if clarification is not None:
@@ -215,14 +228,32 @@ def _shown(v: Value, lang: str, spoken: bool = False) -> str:
     """The value with the owner's mark: approved, your edit (with the model's value on screen), own note.
     Spoken: the VALUE is shortened first and the mark appended after it, so a long edit is never read aloud
     without "(your edit)"."""
-    text = _shorten(v.text, SPOKEN_VALUE_MAX) if spoken else v.text
+    text, cut = _spoken_value(v.text, lang) if spoken else (v.text, False)
     if v.state == "approved":
-        return text + msg(lang, "approved_mark")
-    if v.state == "edited":
-        return text + (msg(lang, "edited_mark_spoken") if spoken else msg(lang, "edited_mark", model=v.model_value))
-    if v.state == "own_note":
-        return text + msg(lang, "own_note_mark_spoken" if spoken else "own_note_mark")
-    return text
+        mark = msg(lang, "approved_mark")
+    elif v.state == "edited":
+        mark = msg(lang, "edited_mark_spoken") if spoken else msg(lang, "edited_mark", model=v.model_value)
+    elif v.state == "own_note":
+        mark = msg(lang, "own_note_mark_spoken" if spoken else "own_note_mark")
+    else:
+        mark = ""
+    # a value that was cut for speech says so after its mark, so the mark is never lost
+    return text + mark + (" " + msg(lang, "more_on_screen") if cut else "")
+
+
+def _spoken_value(text: str, lang: str) -> tuple[str, bool]:
+    """One value for speech: whole when it fits, else its whole sentences that fit (or, with no full sentence
+    that fits, words and an ellipsis). The flag says it was cut."""
+    text = " ".join(text.split())
+    limit = max(_LIMIT.get() - _VALUE_OVERHEAD, _LIMIT.get() // 2)
+    if not _LIMIT.get() or len(text) <= limit:
+        return text, False
+    said = ""
+    for sentence in re.split(r"(?<=[.!?])\s+", text):
+        if len(said) + len(sentence) + (1 if said else 0) > limit:
+            break
+        said = (said + " " + sentence).strip()
+    return (said, True) if said else (_shorten(text, limit), True)
 
 
 def _source(row, name: str, label: str, v: Value) -> Source | None:
@@ -290,7 +321,7 @@ def _uses(conn, term: str, fields: list[FieldSpec], lang: str, last) -> Answer:
         spoken_names = join_names(lang, names)
     spoken = msg(lang, "uses_spoken_one" if n == 1 else "uses_spoken", n=n, term=term, names=spoken_names)
     text = "\n".join([head] + [b.text for b in blocks])
-    return Answer(text=text, spoken=_shorten(spoken), language=lang, sources=tuple(s for b in blocks for s in b.sources),
+    return Answer(text=text, spoken=_fit([spoken], lang, split=True), language=lang, sources=tuple(s for b in blocks for s in b.sources),
                   paper_ids=tuple(r["id"] for r in papers))
 
 
@@ -307,7 +338,7 @@ def _read_list(conn, lang: str, last) -> Answer:
     if len(done) > MAX_SPOKEN_NAMES:
         shown.append(msg(lang, "and_more", n=len(done) - MAX_SPOKEN_NAMES))
     spoken = msg(lang, "read_some", done=len(done), total=len(papers), names=join_names(lang, shown))
-    return Answer(text=text, spoken=_shorten(spoken), language=lang, paper_ids=last)
+    return Answer(text=text, spoken=_fit([spoken], lang, split=True), language=lang, paper_ids=last)
 
 
 # ---- helpers ---------------------------------------------------------------------------------------
@@ -342,22 +373,42 @@ def _sentences(parts: list[str]) -> list[str]:
     return out
 
 
-def _fit(parts: list[str], lang: str, limit: int = SPOKEN_MAX) -> str:
-    """Several spoken values: say as many WHOLE sentences as fit (each keeps its review mark), then "More on
-    screen." instead of cutting the text in the middle of a value and losing a later "(your edit)"."""
+def _fit(parts: list[str], lang: str, split: bool = False) -> str:
+    """Spoken parts: say as many WHOLE sentences as fit the limit (each part keeps its review mark), then "More
+    on screen." instead of cutting the text in the middle of a value and losing a later "(your edit)".
+    `split`: plain text without marks, so a part may also be split into its sentences."""
+    limit = _LIMIT.get()  # 0: no limit
     sentences = _sentences(parts)
+    if split:
+        sentences = [s for part in sentences for s in re.split(r"(?<=[.!?])\s+", part) if s]
     full = " ".join(sentences)
-    if len(full) <= limit:
+    if not limit or len(full) <= limit:
         return full
     more = msg(lang, "more_on_screen")
+    marks = [msg(lang, k).strip() for k in ("approved_mark", "edited_mark_spoken", "own_note_mark_spoken")]
     said: list[str] = []
     for s in sentences:
         if len(" ".join(said + [s, more])) > limit:
             break
         said.append(s)
-    if not said:  # even the first sentence is too long: shorten it, the value mark is already inside it
-        return _shorten(sentences[0], limit - len(more) - 1) + " " + more
+    if not said:  # even the first sentence is too long: cut it at a word and keep its review mark
+        first = sentences[0]
+        tail = next((m for m in marks if first.rstrip(".").endswith(m)), "")
+        body = first.rstrip(".")[: len(first.rstrip(".")) - len(tail)] if tail else first
+        room = limit - len(more) - 1 - (len(tail) + 1 if tail else 0)
+        return " ".join(p for p in (_cut_words(body, room).rstrip(), tail, more) if p)
+    if said[-1].endswith(more):  # the last value already said "More on screen."
+        return " ".join(said)
     return " ".join(said + [more])
+
+
+def _cut_words(text: str, limit: int) -> str:
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    if not text[limit].isspace() and " " in cut:
+        cut = cut[: cut.rindex(" ")]
+    return cut.rstrip(" ,;:")
 
 
 def _spoken_name(row) -> str:
@@ -365,7 +416,8 @@ def _spoken_name(row) -> str:
     return " ".join(PurePath(row["filename"]).stem.replace("_", " ").split())
 
 
-def _shorten(text: str, limit: int = SPOKEN_MAX) -> str:
+def _shorten(text: str, limit: int) -> str:
+    """One spoken value, cut at a word with an ellipsis (the review mark is appended after it)."""
     text = " ".join(text.split())
     if len(text) <= limit:
         return text
@@ -380,11 +432,17 @@ def _combine(blocks: list[_Block], lang: str, paper_ids: tuple[int, ...]) -> Ans
                   language=lang, sources=tuple(s for b in blocks for s in b.sources), paper_ids=paper_ids)
 
 
-def _plain(text: str, lang: str, paper_ids, spoken: str | None = None) -> Answer:
-    return Answer(text=text, spoken=_shorten(spoken or text), language=lang, paper_ids=tuple(paper_ids))
+def _plain(text: str, lang: str, paper_ids, spoken: str | None = None, limit: int | None = None) -> Answer:
+    token = _LIMIT.set(limit) if limit is not None else None
+    try:
+        return Answer(text=text, spoken=_fit([spoken or text], lang, split=True), language=lang,
+                      paper_ids=tuple(paper_ids))
+    finally:
+        if token is not None:
+            _LIMIT.reset(token)
 
 
 def _ask(question: str, lang: str, paper_ids, options: tuple[str, ...] = (),
          clarification: Clarification | None = None, spoken: str | None = None) -> Answer:
-    return Answer(text=question, spoken=_shorten(spoken or question), language=lang, question=question, options=options,
+    return Answer(text=question, spoken=_fit([spoken or question], lang, split=True), language=lang, question=question, options=options,
                   paper_ids=tuple(paper_ids), clarification=clarification)

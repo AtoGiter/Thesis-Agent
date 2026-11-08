@@ -413,7 +413,7 @@ def test_no_audio_is_written_to_disk(tmp_path, monkeypatch):
             done.set()
     said = []
 
-    def fake_say(cmd, capture_output=True):
+    def fake_say(cmd, capture_output=True, input=None):
         class R:
             returncode, stdout, stderr = 0, b"Stephanie (Enhanced) en_US    # Hello\n", b""
         if cmd[1:3] == ["-v", "?"]:
@@ -558,3 +558,32 @@ def test_start_opens_the_conversation_outside_the_state_lock():
     svc.start(None)
     svc.stop()
     assert held and not any(held)
+
+
+def test_a_very_long_audio_is_played_without_a_timeout_and_still_stops_on_interrupt(tmp_path, monkeypatch):
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    waits = []
+
+    class Proc:
+        def __init__(self, cmd, **kw):
+            self.terminated = False
+            self.kw = kw
+            assert "timeout" not in kw
+
+        def poll(self):
+            return 0 if self.terminated else None
+
+        def wait(self, timeout=None):
+            waits.append(timeout)
+            return 0
+
+        def terminate(self):
+            self.terminated = True
+    stop = threading.Event()
+    t = threading.Thread(target=MacPlayer(popen=Proc), args=(b"x" * 20_000_000, stop))  # minutes of audio
+    t.start()
+    time.sleep(0.2)
+    assert t.is_alive()  # nothing ends the playback by itself
+    stop.set()
+    t.join(2)
+    assert not t.is_alive() and os.listdir(tmp_path) == []

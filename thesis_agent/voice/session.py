@@ -5,6 +5,8 @@ from typing import Callable
 
 import re
 
+from thesis_agent.core.limits import DEFAULT_VOICE_MAX_SPOKEN_CHARS
+
 from .confirm import _MAX_WORDS, _NO, _YES, parse_confirmation, shorten
 from .engines import SpeechToText, TextToSpeech
 
@@ -45,6 +47,7 @@ class VoiceTurn:
 _MESSAGES = {
     "en": {
         "ask": "Shall I {description}?",
+        "more": "More on screen.",
         "ask_generic": "Shall I do that?",
         "cancelled": "Okay, cancelled.",
         "repeat": "Please say yes or no.",
@@ -54,6 +57,7 @@ _MESSAGES = {
     },
     "de": {
         "ask": "Soll ich {description}?",
+        "more": "Mehr auf dem Bildschirm.",
         "ask_generic": "Soll ich das tun?",
         "cancelled": "Okay, abgebrochen.",
         "repeat": "Bitte sagen Sie ja oder nein.",
@@ -66,7 +70,7 @@ _MESSAGES = {
 
 class VoiceSession:
     def __init__(self, stt: SpeechToText | None, tts: TextToSpeech | None, agent: AgentFn,
-                 execute: ExecuteFn, *, max_spoken_chars: int = 280):
+                 execute: ExecuteFn, *, max_spoken_chars: int = DEFAULT_VOICE_MAX_SPOKEN_CHARS):
         self._stt = stt
         self._tts = tts
         self._agent = agent
@@ -108,7 +112,7 @@ class VoiceSession:
                 display, spoken = self._drop_and_answer(user_text, language)
             elif self.pending is not None:
                 display = self._handle_confirmation(user_text, language)
-                spoken = shorten(display, self._max_spoken_chars)
+                spoken = self._shorten(display, language)
             else:
                 display, spoken = self._handle_agent(user_text, language)
             return self._speak(user_text, language, display, spoken)
@@ -127,6 +131,9 @@ class VoiceSession:
             self.state = "idle"
             self.last_interrupted = True
 
+    def _shorten(self, text: str, language: str) -> str:
+        return shorten(text, self._max_spoken_chars, _MESSAGES[language]["more"])
+
     def _speak(self, user_text: str, language: str, display: str, spoken: str) -> VoiceTurn:
         audio = self._tts.speak(spoken, language) if self._tts is not None else b""
         self.state = "speaking"
@@ -135,7 +142,7 @@ class VoiceSession:
 
     def _handle_agent(self, user_text: str, language: str) -> tuple[str, str]:
         reply = self._agent(user_text, language)
-        spoken_text = shorten(reply.text if reply.spoken is None else reply.spoken, self._max_spoken_chars)
+        spoken_text = self._shorten(reply.text if reply.spoken is None else reply.spoken, language)
         if reply.pending_action is None:
             return reply.text, spoken_text
         self.pending = reply.pending_action
@@ -154,7 +161,7 @@ class VoiceSession:
         display, spoken = self._handle_agent(user_text, language)
         spoken = _join(note, spoken)
         if self.pending is None:  # a new question to confirm is always spoken in full
-            spoken = shorten(spoken, self._max_spoken_chars)
+            spoken = self._shorten(spoken, language)
         return _join(note, display), spoken
 
     def _handle_confirmation(self, user_text: str, language: str) -> str:

@@ -41,7 +41,8 @@ class MacSayTTS:
 
     def build_command(self, text: str, language: str, out_path: Path) -> list[str]:
         voice = self._voices.get(language) or self._voices.get("en") or self.DEFAULT_VOICES["en"]
-        return ["say", "-v", voice, "-o", str(out_path), "--", text]
+        # the text goes in on stdin (`-f -`): no limit on its length from the argument size of a command
+        return ["say", "-v", voice, "-o", str(out_path), "-f", "-"]
 
     def speak(self, text: str, language: str) -> bytes:
         if not text.strip():
@@ -49,7 +50,8 @@ class MacSayTTS:
         self._check_voice_installed(self.build_command(text, language, Path("x"))[2])
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "speech.aiff"
-            result = self._runner(self.build_command(text, language, out), capture_output=True)
+            result = self._runner(self.build_command(text, language, out), input=text.encode("utf-8"),
+                                  capture_output=True)
             if result.returncode != 0:
                 detail = (result.stderr or b"").decode(errors="replace").strip()
                 raise RuntimeError(

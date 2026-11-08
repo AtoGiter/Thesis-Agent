@@ -88,7 +88,8 @@ def routes(get_conn, state, clock=None) -> APIRouter:
         def execute(action: PendingAction) -> str:
             return state.execute_action(action)
 
-        d = Dialogue(VoiceSession(stt=None, tts=None, agent=agent, execute=execute))
+        d = Dialogue(VoiceSession(stt=None, tts=None, agent=agent, execute=execute,
+                                       max_spoken_chars=state.settings.voice_max_spoken_chars))
         holder.append(d)
         return d
 

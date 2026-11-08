@@ -40,7 +40,7 @@ def test_display_text_is_full_spoken_text_is_short():
     s, *_ = make([T("hi")], AgentReply(long), max_spoken_chars=40)
     turn = say(s)
     assert turn.display_text == long
-    assert turn.spoken_text == "First sentence."
+    assert turn.spoken_text == "First sentence. More on screen."
     assert turn.state_after == "speaking"
 
 
@@ -144,7 +144,7 @@ def test_german_confirmation_flow_end_to_end():
 @pytest.mark.parametrize("lang,question", [("en", "Shall I delete note 3?"), ("de", "Soll ich delete note 3?")])
 def test_confirmation_question_survives_shortening(lang, question):
     long = "Sentence one. " + "word " * 100
-    s, *_ = make([T("go", lang)], AgentReply(long, ACTION), max_spoken_chars=30)
+    s, *_ = make([T("go", lang)], AgentReply(long, ACTION), max_spoken_chars=60)
     turn = say(s)
     assert turn.spoken_text.startswith("Sentence one.")
     assert turn.spoken_text.endswith(question)
@@ -246,3 +246,28 @@ def test_handle_text_without_tts_returns_no_audio():
     s = VoiceSession(None, None, agent, Mock())
     turn = s.handle_text("hi", "en")
     assert turn.audio == b"" and turn.display_text == "Hello there."
+
+
+@pytest.mark.parametrize("lang,more", [("en", "More on screen."), ("de", "Mehr auf dem Bildschirm.")])
+def test_session_default_is_unlimited_and_a_cap_cuts_at_a_sentence(lang, more):
+    sent = "This sentence is exactly fifty characters long, ok. "
+    long = (sent * 60).strip()
+    s, *_ = make([T("hi", lang)], AgentReply(long))
+    assert say(s).spoken_text == long
+    s, *_ = make([T("hi", lang)], AgentReply(long), max_spoken_chars=700)
+    out = say(s).spoken_text
+    assert len(out) <= 700 and out.endswith(more) and out[: -len(more)].rstrip().endswith(".")
+
+
+def test_session_unlimited_speaks_a_long_answer_and_the_whole_question():
+    long = ("A long sentence about nothing much. " * 100).strip()
+    s, *_ = make([T("go")], AgentReply(long, ACTION))
+    assert say(s).spoken_text == long + " Shall I delete note 3?"
+
+
+def test_session_limit_follows_the_argument_and_question_stays_whole():
+    sent = "This sentence is exactly fifty characters long, ok. "
+    s, *_ = make([T("go")], AgentReply(sent * 12, ACTION), max_spoken_chars=150)
+    out = say(s).spoken_text
+    assert out.endswith("Shall I delete note 3?") and out.count("More on screen.") == 1
+    assert len(out.split(" Shall I")[0]) <= 150

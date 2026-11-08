@@ -7,6 +7,7 @@ import pytest
 from thesis_agent.assistant.answers import answer
 from thesis_agent.assistant.messages import MESSAGES
 from thesis_agent.assistant.types import Answer
+from thesis_agent.core.limits import DEFAULT_VOICE_MAX_SPOKEN_CHARS
 from thesis_agent.core.schema import Claim, Evidence, ExtractionRecord
 from thesis_agent.fields import load_fields
 from thesis_agent.store.runs import create_run, finish_run, save_record
@@ -65,8 +66,11 @@ def db(conn):
     return conn
 
 
-def ask(conn, text, language="en", last=(), clarification=None) -> Answer:
-    return answer(conn, text, FIELDS, language, list(last), clarification=clarification)
+LIMIT = 700  # an optional cap, set explicitly: the tests below pin what a cap does
+
+
+def ask(conn, text, language="en", last=(), clarification=None, spoken_max=LIMIT) -> Answer:
+    return answer(conn, text, FIELDS, language, list(last), clarification=clarification, spoken_max=spoken_max)
 
 
 def test_field_question_returns_value_and_stored_quotes_as_sources(db):
@@ -186,7 +190,7 @@ def test_spoken_text_is_short_and_text_is_full(db):
     long.fields["solver"] = claim("word " * 200, "a long quote that is only on screen", 2)
     done_run(db, 4, long)
     a = ask(db, "which solver does paper 4 use")
-    assert len(a.spoken) <= 280 and len(a.text) > 1000
+    assert len(a.spoken) <= LIMIT and len(a.text) > 1000
     assert "a long quote that is only on screen" in a.text and "a long quote" not in a.spoken
     b = ask(db, "which solver does paper 1 use")
     assert "Gurobi 9.5" in b.spoken and "we use Gurobi" not in b.spoken
@@ -237,13 +241,13 @@ def test_all_papers_list_is_capped_at_five(db):
         done_run(db, i, rec)
     a = ask(db, "which solver do all papers use")
     assert len({s.paper_id for s in a.sources}) <= 5 and "and 4 more" in a.text  # 9 read papers, 5 shown
-    assert len(a.spoken) <= 280
+    assert len(a.spoken) <= LIMIT
 
 
 def test_spoken_help_is_its_own_short_text(db):
     for lang, word in (("en", "help"), ("de", "Hilfe")):
         h = ask(db, word, language=lang)
-        assert len(h.spoken) <= 280 and h.spoken[-1] in ".?!" and not h.spoken.endswith("…")
+        assert len(h.spoken) <= LIMIT and h.spoken[-1] in ".?!" and not h.spoken.endswith("…")
         assert h.spoken != h.text and len(h.text) > len(h.spoken)
 
 
@@ -342,7 +346,7 @@ def test_long_edited_value_keeps_its_mark_in_spoken_text(db, lang, question):
     add_review(db, cid, "edit", edited_value=LONG)
     a = ask(db, question, language=lang)
     mark = "(your edit)" if lang == "en" else "(Ihre Änderung)"
-    assert mark in a.spoken and len(a.spoken) <= 280 and LONG.strip() in a.text
+    assert mark in a.spoken and len(a.spoken) <= LIMIT and LONG.strip() in a.text
 
 
 @pytest.mark.parametrize("lang", ["en", "de"])
@@ -353,7 +357,7 @@ def test_long_approved_value_keeps_its_mark_in_spoken_text(db, lang):
     add_review(db, _cid(db, 4, "solver"), "approve")
     a = ask(db, "which solver does paper 4 use", language=lang)
     mark = "(approved by you)" if lang == "en" else "(von Ihnen bestätigt)"
-    assert mark in a.spoken and len(a.spoken) <= 280
+    assert mark in a.spoken and len(a.spoken) <= LIMIT
 
 
 @pytest.mark.parametrize("lang", ["en", "de"])
@@ -361,9 +365,10 @@ def test_long_own_note_keeps_its_mark_in_spoken_text(db, lang):
     add_own_note(db, current_run(db, 2)["id"], "solver", LONG)
     a = ask(db, "which solver does paper 2 use", language=lang)
     mark = "(your own note)" if lang == "en" else "(Ihre eigene Notiz)"
-    assert mark in a.spoken and len(a.spoken) <= 280
+    assert mark in a.spoken and len(a.spoken) <= LIMIT
 
 
+SMALL = 280  # a small setting: long values are cut, the marks must still survive
 MID = "a fairly long stored value that takes up a good part of what can be said aloud in one go " * 2
 
 
@@ -374,13 +379,13 @@ def test_multi_value_spoken_lists_only_whole_values_with_their_marks(db, lang, m
         rec.fields[name] = claim(MID, "a quote", 2)
     done_run(db, 4, rec)
     add_review(db, _cid(db, 4, "methodology"), "edit", edited_value="EDITED " + MID)
-    a = ask(db, "summarise paper 4", language=lang)
-    assert len(a.spoken) <= 280 and a.spoken.endswith(more)
+    a = ask(db, "summarise paper 4", language=lang, spoken_max=SMALL)
+    assert len(a.spoken) <= SMALL and a.spoken.endswith(more)
     mark = "(your edit)" if lang == "en" else "(Ihre Änderung)"
     assert "EDITED" not in a.spoken or mark in a.spoken  # an edit is never said without its mark
     assert not a.spoken[: -len(more)].rstrip().endswith("…")  # no value cut off before "More on screen."
-    short = ask(db, "summarise paper 1", language=lang)  # fits: said whole, no "more"
-    assert not short.spoken.endswith(more) and len(short.spoken) <= 280
+    short = ask(db, "summarise paper 1", language=lang, spoken_max=SMALL)  # fits: said whole, no "more"
+    assert not short.spoken.endswith(more) and len(short.spoken) <= SMALL
 
 
 def test_all_papers_spoken_keeps_marks_and_says_more_on_screen(db):
@@ -389,6 +394,79 @@ def test_all_papers_spoken_keeps_marks_and_says_more_on_screen(db):
         rec.fields["solver"] = claim(f"Solver{pid} " + MID, f"we use Solver{pid}", 1)
         done_run(db, pid, rec)
     add_review(db, _cid(db, 4, "solver"), "edit", edited_value="EDITED " + MID)
-    a = ask(db, "which solver do all papers use")
-    assert len(a.spoken) <= 280 and a.spoken.endswith("More on screen.")
+    a = ask(db, "which solver do all papers use", spoken_max=SMALL)
+    assert len(a.spoken) <= SMALL and a.spoken.endswith("More on screen.")
     assert "EDITED" not in a.spoken or "(your edit)" in a.spoken
+
+
+SENT = "This sentence is exactly fifty characters long, ok. "  # 50 characters
+
+
+def _plain_answer_with(db, text, lang="en", limit=None):
+    rec = ExtractionRecord.empty([f.name for f in FIELDS])
+    rec.fields["solver"] = claim(text, "a quote", 2)
+    done_run(db, 4, rec)
+    q = "which solver does paper 4 use" if lang == "en" else "Welchen Löser nutzt Paper 4?"
+    kw = {} if limit is None else {"spoken_max": limit}
+    return answer(db, q, FIELDS, lang, [], **kw)
+
+
+def test_default_is_no_limit():
+    assert DEFAULT_VOICE_MAX_SPOKEN_CHARS == 0
+
+
+def test_without_a_limit_the_whole_answer_is_spoken_with_marks(db):
+    a = _plain_answer_with(db, (SENT * 40).strip())  # 2000 characters of value, no cap given
+    assert (SENT * 40).strip() in a.spoken and "More on screen" not in a.spoken and "…" not in a.spoken
+    cid = _cid(db, 1, "solver")
+    add_review(db, cid, "edit", edited_value=(SENT * 30).strip())
+    e = answer(db, "which solver does paper 1 use", FIELDS, "en", [])
+    assert e.spoken.endswith("(your edit).") and (SENT * 30).strip() in e.spoken
+    assert "page" not in e.spoken.lower() and "we use" not in e.spoken  # quotes and pages stay on screen
+
+
+def test_an_answer_of_560_characters_fits_a_cap_of_700_whole(db):
+    a = _plain_answer_with(db, (SENT * 11).strip(), limit=LIMIT)  # about 560 characters of value
+    assert len(a.spoken) > 560 and "More on screen" not in a.spoken and (SENT * 11).strip() in a.spoken
+
+
+@pytest.mark.parametrize("lang,more", [("en", "More on screen."), ("de", "Mehr auf dem Bildschirm.")])
+def test_a_1500_character_answer_is_cut_at_a_sentence_with_more_on_screen(db, lang, more):
+    a = _plain_answer_with(db, (SENT * 30).strip(), lang, limit=LIMIT)
+    assert len(a.spoken) <= LIMIT and a.spoken.endswith(more)
+    body = a.spoken[: -len(more)].rstrip()
+    assert body.endswith(".") and not body.endswith("…")
+    assert len(a.text) > 1400
+
+
+def test_list_of_long_values_is_spoken_by_whole_values(db):
+    rec = ExtractionRecord.empty([f.name for f in FIELDS])
+    for name in ("contribution", "main_results", "methodology"):
+        rec.fields[name] = claim((SENT * 6).strip(), "q", 2)  # 300 characters each
+    done_run(db, 4, rec)
+    a = ask(db, "summarise paper 4")
+    assert len(a.spoken) <= LIMIT and a.spoken.endswith("More on screen.")
+    assert not a.spoken[: -len("More on screen.")].rstrip().endswith("…")
+
+
+def test_the_limit_follows_the_setting(db):
+    full = _plain_answer_with(db, (SENT * 11).strip(), limit=LIMIT)
+    short = answer(db, "which solver does paper 4 use", FIELDS, "en", [], spoken_max=150)
+    assert len(short.spoken) <= 150 < len(full.spoken) and short.spoken.endswith("More on screen.")
+
+
+@pytest.mark.parametrize("lang", ["en", "de"])
+def test_edit_mark_survives_a_small_limit(db, lang):
+    cid = _cid(db, 1, "solver")
+    add_review(db, cid, "edit", edited_value=LONG)
+    q = "which solver does paper 1 use" if lang == "en" else "Welchen Löser nutzt Paper 1?"
+    a = answer(db, q, FIELDS, lang, [], spoken_max=150)
+    mark = "(your edit)" if lang == "en" else "(Ihre Änderung)"
+    assert mark in a.spoken and len(a.spoken) <= 150
+
+
+def test_a_single_overlong_sentence_is_cut_at_a_word_with_more_on_screen():
+    from thesis_agent.assistant.answers import _plain
+    p = _plain("word " * 100, "en", [], limit=150)
+    assert len(p.spoken) <= 150 and p.spoken.endswith(" More on screen.") and "…" not in p.spoken
+    assert not p.spoken[: -len(" More on screen.")].endswith(" ")

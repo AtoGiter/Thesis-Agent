@@ -40,3 +40,12 @@ def test_negated_phrases_are_no(text):
 @pytest.mark.parametrize("text", ["ja bitte", "ok", "yes please"])
 def test_plain_yes_still_yes(text):
     assert parse_confirmation(text) == "yes"
+
+
+def test_shorten_with_more_phrase_keeps_whole_sentences_and_stays_within_limit():
+    text = "One two three. Four five six. Seven eight nine ten eleven."
+    out = shorten(text, max_chars=45, more="More on screen.")
+    assert out == "One two three. Four five six. More on screen." and len(out) <= 45
+    cut = shorten("alpha " * 40, max_chars=40, more="More on screen.")
+    assert cut.endswith(" More on screen.") and len(cut) <= 40
+    assert shorten("Short.", max_chars=40, more="More on screen.") == "Short."
