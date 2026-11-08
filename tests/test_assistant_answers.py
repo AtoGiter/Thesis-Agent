@@ -331,3 +331,34 @@ def test_edited_limitation_and_search_use_the_reviewed_value(db):
     assert found.sources and found.sources[0].backs == "model_value" and "your edit" in found.text
     add_review(db, _cid(db, 1, "solver"), "edit", edited_value="HiGHS")
     assert ask(db, "which papers use Gurobi").sources == ()  # the owner's edit replaced it
+
+
+LONG = "very long reviewed value " * 20  # about 500 characters
+
+
+@pytest.mark.parametrize("lang,question", [("en", "which solver does paper 1 use"), ("de", "Welchen Löser nutzt Paper 1?")])
+def test_long_edited_value_keeps_its_mark_in_spoken_text(db, lang, question):
+    cid = _cid(db, 1, "solver")
+    add_review(db, cid, "edit", edited_value=LONG)
+    a = ask(db, question, language=lang)
+    mark = "(your edit)" if lang == "en" else "(Ihre Änderung)"
+    assert mark in a.spoken and len(a.spoken) <= 280 and LONG.strip() in a.text
+
+
+@pytest.mark.parametrize("lang", ["en", "de"])
+def test_long_approved_value_keeps_its_mark_in_spoken_text(db, lang):
+    long = ExtractionRecord.empty([f.name for f in FIELDS])
+    long.fields["solver"] = claim(LONG, "a quote", 2)
+    done_run(db, 4, long)
+    add_review(db, _cid(db, 4, "solver"), "approve")
+    a = ask(db, "which solver does paper 4 use", language=lang)
+    mark = "(approved by you)" if lang == "en" else "(von Ihnen bestätigt)"
+    assert mark in a.spoken and len(a.spoken) <= 280
+
+
+@pytest.mark.parametrize("lang", ["en", "de"])
+def test_long_own_note_keeps_its_mark_in_spoken_text(db, lang):
+    add_own_note(db, current_run(db, 2)["id"], "solver", LONG)
+    a = ask(db, "which solver does paper 2 use", language=lang)
+    mark = "(your own note)" if lang == "en" else "(Ihre eigene Notiz)"
+    assert mark in a.spoken and len(a.spoken) <= 280

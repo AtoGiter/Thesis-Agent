@@ -16,6 +16,7 @@ from thesis_agent.fields import FieldSpec
 from thesis_agent.store.runs import current_run
 
 SPOKEN_MAX = 280
+SPOKEN_VALUE_MAX = 200  # one spoken value, leaving room for "Paper N, Label: " and the review mark
 MAX_OPTIONS = 3
 MAX_SPOKEN_NAMES = 3
 MAX_ALL_PAPERS = 5
@@ -187,14 +188,17 @@ def _limitations(row, record: RunValues, lang: str) -> _Block:
 
 
 def _shown(v: Value, lang: str, spoken: bool = False) -> str:
-    """The value with the owner's mark: approved, your edit (with the model's value on screen), own note."""
+    """The value with the owner's mark: approved, your edit (with the model's value on screen), own note.
+    Spoken: the VALUE is shortened first and the mark appended after it, so a long edit is never read aloud
+    without "(your edit)"."""
+    text = _shorten(v.text, SPOKEN_VALUE_MAX) if spoken else v.text
     if v.state == "approved":
-        return v.text + msg(lang, "approved_mark")
+        return text + msg(lang, "approved_mark")
     if v.state == "edited":
-        return v.text + (msg(lang, "edited_mark_spoken") if spoken else msg(lang, "edited_mark", model=v.model_value))
+        return text + (msg(lang, "edited_mark_spoken") if spoken else msg(lang, "edited_mark", model=v.model_value))
     if v.state == "own_note":
-        return v.text + msg(lang, "own_note_mark_spoken" if spoken else "own_note_mark")
-    return v.text
+        return text + msg(lang, "own_note_mark_spoken" if spoken else "own_note_mark")
+    return text
 
 
 def _source(row, name: str, label: str, v: Value) -> Source | None:
