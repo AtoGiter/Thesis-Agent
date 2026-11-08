@@ -268,7 +268,7 @@
     else set('ready');
   });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { clearTimeout(timer); set('ready'); } });
-  /* hovering a symbol for 0.8 seconds shows its word; keyboard focus shows it at once */
+  /* hovering a symbol for 2 seconds shows its word; keyboard focus shows it at once */
   var tip = document.createElement('div'); tip.className = 'tip'; tip.setAttribute('role', 'tooltip'); document.body.appendChild(tip);
   var tipTimer, TARGETS = '[data-tip], .sw, .rot, .talk, .count, #theme, .plate';
   function wordOf(el) { return el.dataset.tip || el.getAttribute('aria-label') || ''; }
@@ -277,7 +277,7 @@
   var current = null;
   document.addEventListener('mouseover', function (e) {
     var el = e.target.closest(TARGETS); if (el === current) return; current = el; hideTip(); if (!el) return;
-    tipTimer = setTimeout(function () { showTip(el); }, 800);
+    tipTimer = setTimeout(function () { showTip(el); }, 500);
   });
   document.addEventListener('mousedown', function () { current = null; hideTip(); }); document.addEventListener('scroll', hideTip, true);
   document.addEventListener('focusin', function (e) { var el = e.target.closest(TARGETS); if (el && e.target.matches(':focus-visible')) showTip(el); });
