@@ -250,3 +250,13 @@ class VoiceResultOut(BaseModel):
     heard: str  # "" when nothing was heard; the assistant was not asked
     language: str
     answer: AskOut
+
+
+class PanelSettingsOut(BaseModel):
+    language: Literal["en", "de", "auto"]
+    read_aloud: bool
+    read_quotes: bool
+    mode: Literal["rules", "think"]
+    show_sources: bool
+    locked: dict[str, bool]  # switches shown on that cannot be changed
+    coming_soon: list[str]  # switches shown dimmed
