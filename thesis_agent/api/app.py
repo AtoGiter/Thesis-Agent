@@ -22,7 +22,7 @@ from thesis_agent.api.routes_papers import routes as paper_routes
 from thesis_agent.api.routes_fields import routes as field_routes
 from thesis_agent.api.routes_export import routes as export_routes
 from thesis_agent.api.actions import execute_action
-from thesis_agent.api.routes_assistant import routes as assistant_routes, voice_routes
+from thesis_agent.api.routes_assistant import routes as assistant_routes, speak_thinking_reply, voice_routes
 from thesis_agent.api.thinking import ThinkingJobs
 from thesis_agent.assistant.answers import answer
 from thesis_agent.jobs.runner import JobRunner
@@ -64,9 +64,11 @@ def create_app(settings: Settings | None = None,
     app.state.template = load_template(app.state.settings.template_path)  # ConfigError stops the server at start
     app.state.thinking_template = load_template(app.state.settings.thinking_template_path,
                                                 THINKING_PLACEHOLDERS)  # ConfigError stops the server at start
-    # The thinking layer: provider from the registry and Settings, policy per paper (api/thinking.py).
+    # The thinking layer: provider from the registry and Settings, policy per paper (api/thinking.py). A finished
+    # voice-originated job is read aloud by the voice service (speak_thinking_reply, called with no lock held).
     app.state.thinking = ThinkingJobs(lambda: app.state.settings, lambda: app.state.fields,
-                                      lambda: app.state.thinking_template)
+                                      lambda: app.state.thinking_template,
+                                      on_done=lambda done: speak_thinking_reply(app.state, done))
 
     # the spoken-reply limit is the one setting; tests inject a fake assistant
     app.state.answer_fn = partial(answer, spoken_max=app.state.settings.voice_max_spoken_chars)

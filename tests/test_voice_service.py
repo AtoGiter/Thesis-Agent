@@ -59,6 +59,10 @@ class Dialogues:
         self._execute = execute or (lambda action: self.executed.append(action.payload) or "Done.")
         self.lock = threading.Lock()
         self.languages: dict[str, str] = {}
+        self.speak = True
+
+    def speak_replies(self):
+        return self.speak
 
     def open(self, conversation_id):
         cid = conversation_id if conversation_id in self.sessions else f"c{len(self.sessions) + 1}"
@@ -120,6 +124,37 @@ def test_start_stop_runs_stt_assistant_and_speaks():
     assert player.done.wait(2)
     assert tts.calls == [("Answer: what solver?", "en")] and player.played == [b"en:Answer: what solver?"]
     assert wait_idle(svc) == "idle"
+
+
+def test_speak_async_speaks_only_when_idle_and_is_interruptible():
+    tts, player = FakeTextToSpeech(), FakePlayer(block=True)
+    svc, _, _ = make(tts=tts, player=player)
+    assert svc.speak_async("A finished brainstorm.", "de") is True
+    assert svc.status().state == "speaking"
+    assert svc.speak_async("Another one.", "en") is False  # never over itself
+    svc.interrupt()
+    assert player.stopped.wait(2) and wait_idle(svc) == "idle"
+    assert tts.calls == [("A finished brainstorm.", "de")]
+
+
+def test_speak_async_refuses_while_listening_and_with_speaking_off():
+    tts, dialogues = FakeTextToSpeech(), Dialogues()
+    svc, _, _ = make(tts=tts, dialogues=dialogues)
+    svc.start(None)
+    assert svc.speak_async("Done thinking.", "en") is False and svc.status().state == "listening"
+    svc.interrupt()
+    dialogues.speak = False
+    assert svc.speak_async("Done thinking.", "en") is False and svc.status().state == "idle"
+    assert tts.calls == []
+
+
+def test_speaking_off_silences_the_turn_reply_but_still_answers():
+    tts, dialogues = FakeTextToSpeech(), Dialogues()
+    dialogues.speak = False
+    svc, _, _ = make(tts=tts, dialogues=dialogues)
+    svc.start(None)
+    assert svc.stop().answer["text"] == "Answer: what solver?"
+    assert wait_idle(svc) == "idle" and tts.calls == []
 
 
 def test_state_goes_idle_listening_thinking_speaking_idle():

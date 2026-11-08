@@ -11,6 +11,7 @@ const OFFLINE = "Could not reach the server. Is the app still running?";
 const LOST = "Lost contact with the server while thinking. Please ask again.";
 const FORGOTTEN = "This question is no longer being thought about. Please ask again.";
 const STOPPED = "Stopped.";
+const NOT_READ = "Not read aloud: the microphone was busy.";
 let live = null;
 
 function announce(text) {
@@ -75,9 +76,11 @@ export function thinkingCard(id, initial) {
 
   function apply(res) {
     if (res.state === "running") return false;
-    if (res.state === "done") settle([el("p", "answer-text", res.text)], res.label, res.sources);
+    // a spoken question whose reply could not be read aloud (the voice was busy): say so, as plain text
+    const notRead = res.read_aloud === false ? [el("p", "hint", NOT_READ)] : [];
+    if (res.state === "done") settle([el("p", "answer-text", res.text), ...notRead], res.label, res.sources);
     else if (res.state === "cancelled") settle([el("p", "answer-text", STOPPED)]);
-    else settle([el("p", "ask-error", res.error || res.text || "Thinking failed. Please ask again.")]);
+    else settle([el("p", "ask-error", res.error || res.text || "Thinking failed. Please ask again."), ...notRead]);
     return true;
   }
 

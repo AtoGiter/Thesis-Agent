@@ -41,6 +41,9 @@ class Settings(BaseSettings):
     chunk_chars: int = 12000
     pipeline_path: Path = Path("config/pipeline.yaml")
     voice_enabled: bool = True
+    # Read replies aloud (THESIS_VOICE_SPEAK_REPLIES). False: the server never speaks a reply, not even the quick
+    # "Let me think about that." nor a finished brainstorm; the page still shows every answer.
+    voice_speak_replies: bool = True
     # Optional cap on a spoken reply, in characters. 0 = no limit (the whole answer is spoken). With a cap
     # (120..5000) a longer answer ends on a whole sentence and "More on screen." THESIS_VOICE_MAX_SPOKEN_CHARS.
     voice_max_spoken_chars: int = DEFAULT_VOICE_MAX_SPOKEN_CHARS

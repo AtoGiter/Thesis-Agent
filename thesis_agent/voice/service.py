@@ -10,7 +10,12 @@ the microphone is opened. Audio is never stored: recordings live in memory only,
 file handed to `afplay` is deleted when playback ends.
 
 Locks: `_lock` guards the state and is only ever held for a few lines, so status() is always quick. The Whisper
-model is loaded under its own `_model_lock`, never under `_lock`.
+model is loaded under its own `_model_lock`, never under `_lock`. `_lock` is the innermost lock: nothing outside
+this class is called while it is held (the dialogue engine is asked before it is taken).
+
+speak_async() reads a finished thinking reply aloud through the same speaking path (and the same interrupt) as a
+turn's answer, but only when the service is idle: it never talks over listening, thinking or speaking. Whether
+replies are spoken at all is the dialogue engine's `speak_replies()` (the owner's read-aloud setting).
 """
 from __future__ import annotations
 
@@ -119,6 +124,10 @@ class Dialogues(Protocol):
 
     def describe(self, conversation_id: str) -> dict:
         """{conversation_id, language, pending_action} of the conversation, without a turn."""
+        ...
+
+    def speak_replies(self) -> bool:
+        """False when the owner switched reading aloud off: answers are still given, never spoken."""
         ...
 
 
@@ -268,6 +277,11 @@ class VoiceService:
             elif self._state == "thinking":
                 self._skip_speech = True  # the answer is still returned, just not spoken
 
+    def speak_async(self, text: str, language: str) -> bool:
+        """Speak `text` in the background, interruptible like any answer, but only when the service is idle.
+        False (nothing is said) while listening, thinking or speaking, when reading aloud is off, or for no text."""
+        return self._speak(text, language, only_when_idle=True)
+
     def _not_heard(self, conversation_id: str) -> VoiceResult:
         """Nothing heard: the assistant is not asked; the conversation's language and open action are reported."""
         info = self._dialogues.describe(conversation_id)
@@ -296,9 +310,12 @@ class VoiceService:
                     raise VoiceUnavailable(MODEL_BROKEN.format(detail=f"{type(exc).__name__}: {exc}")) from exc
             return self._stt
 
-    def _speak(self, text: str, language: str) -> bool:
+    def _speak(self, text: str, language: str, only_when_idle: bool = False) -> bool:
+        if not text.strip() or not self._dialogues.speak_replies():  # asked before taking `_lock`
+            return False
         with self._lock:
-            if self._skip_speech or not text.strip():
+            busy = self._state != "idle" if only_when_idle else self._skip_speech  # a turn's answer: not skipped
+            if busy:
                 return False
             stop = threading.Event()
             self._speech_turn += 1

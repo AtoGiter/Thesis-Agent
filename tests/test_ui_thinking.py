@@ -248,3 +248,24 @@ def test_forgotten_job_is_plain_message(browser, env):
     ask(pg)
     pg.wait_for_selector(".thinking-card .ask-error", timeout=T)
     assert "no longer" in pg.inner_text(".thinking-card .ask-error")
+
+
+def test_reply_not_read_aloud_says_so_as_plain_text(browser, env):
+    base, gate, _, _, _ = env
+    gate.set()
+    pg = page(browser, base)
+    body = {"state": "done", "text": "Gurobi is used most.", "spoken": "Gurobi is used most.", "sources": [],
+            "label": "Brainstorm, not verified", "error": None, "read_aloud": False}
+    pg.route("**/api/v1/ask/thinking/*", lambda r: r.fulfill(status=200, content_type="application/json",
+                                                           body=json.dumps(body)))
+    ask(pg)
+    wait_done(pg)
+    assert pg.inner_text(".thinking-card .hint") == "Not read aloud: the microphone was busy."
+    body.update(read_aloud=True)
+    ask(pg)
+    pg.wait_for_function("!document.querySelector('.thinking-card .hint')"
+                         " || document.querySelector('.thinking-card .hint').textContent !== "
+                         "'Not read aloud: the microphone was busy.'", timeout=T)
+    wait_done(pg)
+    assert "Not read aloud" not in pg.inner_text(".thinking-card")
+    assert pg.problems == []

@@ -360,7 +360,7 @@ def test_thinking_out_keys_pinned(tmp_path, fake):
     body = client.post("/api/v1/ask", json={"text": ASK}).json()
     assert set(body["thinking"]) == {"id"}
     result = poll(client, body["thinking"]["id"])
-    assert set(result) == {"state", "text", "spoken", "sources", "label", "error"}
+    assert set(result) == {"state", "text", "spoken", "sources", "label", "error", "read_aloud"}
     assert set(result["sources"][0]) == {"paper_id", "paper", "field", "label", "backs", "evidence"}
 
 

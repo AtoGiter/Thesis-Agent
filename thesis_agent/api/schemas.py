@@ -217,6 +217,9 @@ class ThinkingOut(BaseModel):
     sources: list[SourceOut]
     label: str  # "Brainstorm, not verified" (in the question's language)
     error: str | None
+    # A spoken question's finished reply: true read aloud, false NOT read aloud because the microphone/speaker was
+    # busy (the page says so); null when not attempted (typed, running, cancelled, or reading aloud switched off).
+    read_aloud: bool | None = None
 
 
 class VoicesOut(BaseModel):

@@ -12,6 +12,9 @@ An answer with `needs_thinking` starts a thinking job (`app.state.thinking`, api
 with its id and "Let me think about that."; the page polls /api/v1/ask/thinking/{id}. The job runs without the
 conversation lock, so the same conversation can be used while it runs; one job at a time (a typed second one is
 a 409, a spoken one hears the same sentence).
+A job started by a spoken turn is marked `voice_originated`; when it ends, `speak_thinking_reply` (the jobs'
+`on_done`, wired in app.py) reads the reply (or a failure's one-sentence error) aloud through the voice service,
+only when the service is idle and `voice_speak_replies` is on. Typed jobs are never spoken.
 """
 import re
 import threading
@@ -22,7 +25,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Response
 
 from thesis_agent.api.schemas import (AskIn, AskOut, ConfirmIn, ThinkingOut, VoiceResultOut, VoiceStartIn, VoiceStartOut,
                                       VoiceStatusOut)
-from thesis_agent.api.thinking import ThinkingBusy, ThinkingUnavailable
+from thesis_agent.api.thinking import ThinkingBusy, ThinkingDone, ThinkingUnavailable
 from thesis_agent.assistant.messages import msg
 from thesis_agent.assistant.actions import choose_model_answer
 from thesis_agent.assistant.conversation import ConversationRegistry
@@ -60,6 +63,7 @@ class Dialogue:
     thinking_id: str | None = None  # the thinking job started by the turn in progress
     thinking_busy: bool = False  # the turn in progress asked to think while another job was running
     last_thinking_id: str | None = None  # this conversation's latest thinking job (a typed "cancel" stops it)
+    voice: bool = False  # the turn in progress was spoken (its thinking job may be read aloud when done)
 
 
 def _language(dialogue: Dialogue, text: str, heard_as: str | None = None) -> str:
@@ -121,7 +125,8 @@ def routes(get_conn, state, clock=None) -> APIRouter:
         """Hand the question to the thinking layer; the reply says so, or carries the plain note why not."""
         lang = ans.language
         try:
-            d.thinking_id = d.last_thinking_id = state.thinking.start(text, lang, d.last_paper_ids, d.model)
+            d.thinking_id = d.last_thinking_id = state.thinking.start(text, lang, d.last_paper_ids, d.model,
+                                                                      voice_originated=d.voice)
         except ThinkingBusy as e:
             d.thinking_busy = True
             return replace(ans, text=str(e), spoken=str(e), needs_thinking=False)
@@ -131,9 +136,9 @@ def routes(get_conn, state, clock=None) -> APIRouter:
         said = msg(lang, "thinking_start")
         return replace(ans, text=said, spoken=said)
 
-    def turn(cid: str, d: Dialogue, text: str, language: str, conn, typed: bool = False) -> dict:
+    def turn(cid: str, d: Dialogue, text: str, language: str, conn, typed: bool = False, voice: bool = False) -> dict:
         conn.execute("PRAGMA query_only=ON")  # asking never writes
-        d.conn, d.answer, d.thinking_id, d.thinking_busy = conn, None, None, False
+        d.conn, d.answer, d.thinking_id, d.thinking_busy, d.voice = conn, None, None, False, voice
         try:
             result = d.session.handle_text(text, language)
         finally:
@@ -151,17 +156,18 @@ def routes(get_conn, state, clock=None) -> APIRouter:
                 "thinking": {"id": d.thinking_id} if d.thinking_id else None}
 
     def answer_text(conversation_id: str | None, text: str, conn, heard_as: str | None = None,
-                    model: str | None = None, typed: bool = False) -> dict:
+                    model: str | None = None, typed: bool = False, voice: bool = False) -> dict:
         """One turn of a conversation, typed or spoken, serialised by the conversation's lock. A typed turn
         carries the page's chosen model (None: none chosen); a spoken turn keeps the one remembered."""
         cid, d = registry.get_or_create(conversation_id, new_dialogue)
         with registry.lock_for(cid):
             if typed:
                 d.model = model or None
-            return turn(cid, d, text, _language(d, text, heard_as), conn, typed=typed)
+            return turn(cid, d, text, _language(d, text, heard_as), conn, typed=typed, voice=voice)
 
     state.voice_dialogues = VoiceDialogues(registry, new_dialogue, answer_text,
-                                           lambda: connect(state.settings.db_path, check_same_thread=False))
+                                           lambda: connect(state.settings.db_path, check_same_thread=False),
+                                           lambda: state.settings.voice_speak_replies)
 
     @router.post("/ask", response_model=AskOut)
     def ask(body: AskIn, conn=Depends(get_conn)) -> dict:
@@ -200,6 +206,18 @@ def routes(get_conn, state, clock=None) -> APIRouter:
     return router
 
 
+def speak_thinking_reply(state, done: ThinkingDone) -> bool | None:
+    """`on_done` of the thinking jobs: read a voice-originated job's reply (done) or one-sentence error (failed)
+    aloud. Called from the job thread with no lock held (api/thinking.py). None: not attempted (typed job, reading
+    aloud off, no voice service, nothing to say); False: the voice was busy, so nothing was said over it."""
+    if not done.voice_originated or done.state not in ("done", "failed") or not state.settings.voice_speak_replies:
+        return None
+    service = state.voice_service
+    if service is None or not done.spoken.strip():
+        return None
+    return service.speak_async(done.spoken, done.language)
+
+
 def _thinking_out(view: dict) -> dict:
     return {**view, "sources": [_source_out(s) for s in view["sources"]]}
 
@@ -212,11 +230,16 @@ def _source_out(s) -> dict:
 class VoiceDialogues:
     """The voice service's door into the typed dialogue engine (the voice layer cannot import this layer)."""
 
-    def __init__(self, registry, new_dialogue, answer_text, open_conn):
+    def __init__(self, registry, new_dialogue, answer_text, open_conn, speak_replies=lambda: True):
         self._registry = registry
         self._new_dialogue = new_dialogue
         self._answer_text = answer_text
         self._open_conn = open_conn
+        self._speak_replies = speak_replies
+
+    def speak_replies(self) -> bool:
+        """The owner's read-aloud setting, read live (voice_speak_replies)."""
+        return bool(self._speak_replies())
 
     def open(self, conversation_id: str | None) -> str:
         return self._registry.get_or_create(conversation_id, self._new_dialogue)[0]
@@ -232,7 +255,7 @@ class VoiceDialogues:
     def answer(self, conversation_id: str, text: str, language: str) -> dict:
         conn = self._open_conn()
         try:
-            return self._answer_text(conversation_id, text, conn, heard_as=language)
+            return self._answer_text(conversation_id, text, conn, heard_as=language, voice=True)
         finally:
             conn.close()
 

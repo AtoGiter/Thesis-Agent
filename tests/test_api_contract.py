@@ -219,3 +219,9 @@ def test_ask_request_fields_pinned():
     assert set(AskIn.model_fields) == {"text", "conversation_id", "model"}
     assert AskIn(text="hi").model is None  # optional: the page's chosen model, else settings.llm_model
     assert set(ConfirmIn.model_fields) == {"conversation_id", "confirm"}
+
+
+def test_thinking_result_keys_pinned():
+    """GET /api/v1/ask/thinking/{id} (the full round trip is in test_api_thinking.py)."""
+    from thesis_agent.api.schemas import ThinkingOut
+    assert set(ThinkingOut.model_fields) == {"state", "text", "spoken", "sources", "label", "error", "read_aloud"}
