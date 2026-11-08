@@ -4,6 +4,8 @@ import { get, post } from "../api.js";
 import { getConversationId, setConversationId } from "../conversation.js";
 
 const POLL_MS = 400;
+const MAX_POLL_FAILURES = 3;
+const LOST = "Lost contact with the server.";
 const OFFLINE = "Could not reach the server. Is the app still running?";
 const SERVER_ERROR = "Something went wrong with voice. Please try again.";
 const ANNOUNCE = {
@@ -13,10 +15,12 @@ const ANNOUNCE = {
   speaking: "Speaking the answer. Press Escape to stop.",
 };
 
-export const view = { checking: true, available: false, reason: "", state: "idle", error: null, lastError: null };
+export const view = { checking: true, retry: false, available: false, reason: "", state: "idle", error: null, lastError: null };
 const subscribers = new Set();
 const resultHandlers = new Set();
 let inflight = 0;
+let seq = 0;  // bumped on every action and state change; a status answer older than the latest is discarded
+let pollFailures = 0;
 let timer = null;
 let live = null;
 
@@ -46,18 +50,20 @@ function plain(e) {
 function setState(next) {
   if (next === view.state) return;
   view.state = next;
+  seq++;
   announce(ANNOUNCE[next]);
   if (next !== "idle" && !timer) timer = setTimeout(poll, POLL_MS);
 }
 
 function fail(e) {
   view.error = plain(e);
-  announce(view.error);
   setState("idle");
+  announce(view.error);  // after setState: the live region ends with the error
 }
 
 function applyStatus(s) {
   view.checking = false;
+  view.retry = false;
   view.available = s.available;
   view.reason = s.reason || "";
   view.lastError = s.last_error || null;
@@ -67,7 +73,14 @@ function applyStatus(s) {
 async function poll() {
   timer = null;
   if (!inflight) {
-    try { applyStatus(await get("/api/v1/voice/status")); } catch { /* keep the last known state */ }
+    const asked = seq;
+    try {
+      const s = await get("/api/v1/voice/status");
+      pollFailures = 0;
+      if (asked === seq && !inflight) applyStatus(s);
+    } catch {
+      if (++pollFailures >= MAX_POLL_FAILURES) { pollFailures = 0; view.error = LOST; setState("idle"); announce(LOST); }
+    }
     emit();
   }
   if (view.state !== "idle" && !timer) timer = setTimeout(poll, POLL_MS);
@@ -75,7 +88,7 @@ async function poll() {
 
 export async function refresh() {
   try { applyStatus(await get("/api/v1/voice/status")); }
-  catch (e) { view.checking = false; view.available = false; view.reason = plain(e); }
+  catch (e) { view.checking = false; view.available = false; view.retry = true; view.reason = plain(e); }
   emit();
 }
 
@@ -87,8 +100,10 @@ async function begin() {
   view.error = null;
   inflight++;
   try {
-    // The service refuses to listen while it is still speaking (409), so always interrupt first.
-    await interrupt();
+    // The service refuses to listen while it is still speaking (409): cut that off first. From idle go straight
+    // to start, so another tab's recording is never stolen (the server answers "Already listening.").
+    seq++;
+    if (view.state === "speaking" || view.state === "thinking") await interrupt();
     const res = await post("/api/v1/voice/start", { conversation_id: getConversationId() });
     setConversationId(res.conversation_id);
     setState("listening");
@@ -101,6 +116,7 @@ async function begin() {
 async function finish() {
   view.error = null;
   inflight++;
+  seq++;
   setState("thinking");
   emit();
   try {
@@ -114,7 +130,9 @@ async function finish() {
 
 // One press: idle or speaking starts listening (speech is cut off first); listening sends; thinking waits.
 export async function toggle() {
-  if (!view.available || inflight) return;
+  if (inflight) return;
+  if (view.retry) { view.error = null; await refresh(); if (!view.available) return; }
+  if (!view.available) return;
   if (view.state === "listening") await finish();
   else if (view.state !== "thinking") await begin();
   emit();
@@ -122,6 +140,7 @@ export async function toggle() {
 
 export async function stopSpeaking() {
   if (view.state !== "speaking" || inflight) return;
+  seq++;
   await interrupt();
   setState("idle");
   emit();

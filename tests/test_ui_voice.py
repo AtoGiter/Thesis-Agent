@@ -1,5 +1,6 @@
 """Browser tests (Playwright, headless) for the microphone button; the voice service is a fake, no microphone."""
 import json
+import time
 
 import pytest
 from playwright.sync_api import sync_playwright
@@ -287,12 +288,11 @@ def test_voice_and_typed_panel_share_one_conversation(browser, env):
     assert voice.start_cids == [typed_cid]  # the spoken turn continues the typed conversation
     pg.click(HEAD)  # the header button stops it: one controller
     pg.wait_for_selector("#ask .heard", timeout=T)
-    voice.force_cid = "v-9"
+    voice.force_cid, voice.heard = "v-9", "second question"
     pg.click(MAIN)
     state_is(pg, "listening")
     pg.click(MAIN)
-    while voice.calls.count("stop") < 2:
-        pg.wait_for_timeout(50)
+    pg.wait_for_function("document.querySelector('#ask .heard')?.textContent === 'I heard: second question'", timeout=T)
     state_is(pg, "idle")
     pg.fill("#ask-input", "again")
     with pg.expect_request(lambda r: r.url.endswith("/api/v1/ask")) as req:
@@ -307,10 +307,14 @@ def test_pagehide_interrupts_a_listening_microphone(browser, env):
     pg = page(browser, base)
     pg.click(MAIN)
     state_is(pg, "listening")
-    with pg.expect_request(lambda r: r.url.endswith("/api/v1/voice/interrupt")):
+    before = voice.calls.count("interrupt")
+    with pg.expect_request(lambda r: r.url.endswith("/api/v1/voice/interrupt"), timeout=T):
         pg.evaluate("window.dispatchEvent(new Event('pagehide'))")
-    pg.wait_for_function("true")
-    assert "interrupt" in voice.calls
+    deadline = time.time() + 10
+    while voice.calls.count("interrupt") == before and time.time() < deadline:
+        time.sleep(0.05)
+    assert voice.calls.count("interrupt") == before + 1
+    assert voice.state == "idle"
 
 
 def test_polling_only_while_active(browser, env):
@@ -322,7 +326,10 @@ def test_polling_only_while_active(browser, env):
     assert hits == []  # idle: no polling after the first read
     pg.click(MAIN)
     state_is(pg, "listening")
-    pg.wait_for_timeout(1200)
+    pg.wait_for_function("true")
+    deadline = time.time() + 10
+    while len(hits) < 2 and time.time() < deadline:
+        pg.wait_for_timeout(100)
     assert len(hits) >= 2
 
 
@@ -332,3 +339,73 @@ def test_mic_buttons_have_names_and_header_one_is_compact(browser, env):
     assert pg.get_attribute(MAIN, "aria-label") and pg.get_attribute(HEAD, "aria-label")
     assert pg.get_attribute(MAIN, "type") == "button"
     assert pg.is_visible(HEAD) and pg.locator("#voice-header .voice-note").count() == 0
+
+
+def test_slow_status_poll_answered_after_stop_does_not_overwrite_newer_state(browser, env):
+    base, voice, _ = env
+    pg = page(browser, base)
+    held = []
+    pg.route("**/api/v1/voice/status", lambda r: held.append(r))
+    pg.click(MAIN)
+    state_is(pg, "listening")
+    deadline = time.time() + 10
+    while not held and time.time() < deadline:
+        pg.wait_for_timeout(50)
+    assert held, "no poll was in flight"
+    pg.click(MAIN)  # stop: the answer arrives, the button shows speaking
+    state_is(pg, "speaking")
+    stale = {"available": True, "reason": None, "state": "listening", "model_loaded": False,
+             "voices": {"en": "a", "de": "b"}, "last_error": None}
+    held[0].fulfill(status=200, content_type="application/json", body=json.dumps(stale))
+    pg.wait_for_timeout(150)  # less than one poll interval: only the stale answer could have changed it
+    assert pg.get_attribute(MAIN, "data-state") == "speaking"
+    pg.unroute("**/api/v1/voice/status")
+    for r in held[1:]:
+        r.continue_()
+    state_is(pg, "idle")
+
+
+def test_idle_press_does_not_interrupt_and_shows_already_listening(browser, env):
+    base, voice, _ = env
+    voice.start_error = VoiceBusyError("Already listening.")
+    pg = page(browser, base)
+    pg.click(MAIN)
+    pg.wait_for_function("document.querySelector('#ask .voice-note').textContent === 'Already listening.'", timeout=T)
+    assert "interrupt" not in voice.calls
+    state_is(pg, "idle")
+
+
+def test_live_region_ends_with_the_error(browser, env):
+    base, voice, _ = env
+    pg = page(browser, base)
+    pg.click(MAIN)
+    state_is(pg, "listening")
+    pg.route("**/api/v1/voice/stop", lambda r: r.fulfill(status=409, content_type="application/json",
+                                                         body=json.dumps({"detail": "Not listening."})))
+    pg.click(MAIN)
+    pg.wait_for_function("document.querySelector('#ask .voice-note').textContent === 'Not listening.'", timeout=T)
+    state_is(pg, "idle")
+    assert pg.inner_text("#voice-live") == "Not listening."
+
+
+def test_three_failed_polls_say_contact_was_lost(browser, env):
+    base, voice, _ = env
+    pg = page(browser, base)
+    pg.click(MAIN)
+    state_is(pg, "listening")
+    pg.route("**/api/v1/voice/status", lambda r: r.abort())
+    pg.wait_for_function("document.querySelector('#ask .voice-note').textContent === 'Lost contact with the server.'", timeout=T)
+    state_is(pg, "idle")
+
+
+def test_failed_first_status_read_is_retried_when_the_button_is_pressed(browser, env):
+    base, voice, _ = env
+    pg = browser.new_page()
+    pg.route("**/api/v1/voice/status", lambda r: r.abort())
+    pg.goto(base + "/#/papers")
+    pg.wait_for_function("document.querySelector('#ask .voice-note')?.textContent.startsWith('Could not reach')", timeout=T)
+    assert pg.is_enabled(MAIN)
+    pg.unroute("**/api/v1/voice/status")
+    pg.click(MAIN)
+    state_is(pg, "listening")
+    assert voice.calls == ["start"]

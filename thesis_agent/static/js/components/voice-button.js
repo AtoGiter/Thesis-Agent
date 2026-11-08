@@ -25,9 +25,10 @@ export function mountVoiceButton(container, { compact = false } = {}) {
 
   subscribe((v) => {
     const off = !v.available;
+    const stuck = off && !v.retry;  // a failed status read stays pressable: pressing re-reads it
     btn.dataset.state = v.state;
     if (v.checking) btn.dataset.checking = "1"; else delete btn.dataset.checking;
-    btn.disabled = off;
+    btn.disabled = stuck;
     if (off) {
       btn.setAttribute("aria-pressed", "false");
       btn.setAttribute("aria-label", v.checking ? "Checking whether voice is available." : "Voice is not available. " + v.reason);
