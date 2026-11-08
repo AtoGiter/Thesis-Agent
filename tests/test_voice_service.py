@@ -9,9 +9,10 @@ import time
 
 import pytest
 
-from thesis_agent.voice.engines import FakeSpeechToText, FakeTextToSpeech, Transcript
+from thesis_agent.voice.engines import FakeSpeechToText, FakeTextToSpeech, Transcript, strip_non_speech
+from thesis_agent.voice.mac_tts import MacSayTTS
 from thesis_agent.voice.service import (
-    MacPlayer, NOT_HEARD, VoiceBusyError, VoiceDeviceError, VoiceNotListening, VoiceService, VoiceUnavailable,
+    MacPlayer, NOT_HEARD, VoiceBusyError, VoiceCancelled, VoiceDeviceError, VoiceNotListening, VoiceService, VoiceUnavailable,
     voice_availability,
 )
 from thesis_agent.voice.session import AgentReply, PendingAction, VoiceSession
@@ -20,7 +21,7 @@ from thesis_agent.voice.session import AgentReply, PendingAction, VoiceSession
 class FakeRecorder:
     """Calls the service's wait-for-stop like the real recorder does once the microphone is open."""
 
-    def __init__(self, audio=b"\x01\x00" * 100, error: BaseException | None = None):
+    def __init__(self, audio=b"\x00\x10\x00\xf0" * 100, error: BaseException | None = None):
         self.audio, self.error, self.calls = audio, error, 0
 
     def __call__(self, wait_for_stop):
@@ -57,6 +58,7 @@ class Dialogues:
         self._reply = reply or (lambda text, lang: AgentReply(("Antwort: " if lang == "de" else "Answer: ") + text))
         self._execute = execute or (lambda action: self.executed.append(action.payload) or "Done.")
         self.lock = threading.Lock()
+        self.languages: dict[str, str] = {}
 
     def open(self, conversation_id):
         cid = conversation_id if conversation_id in self.sessions else f"c{len(self.sessions) + 1}"
@@ -67,8 +69,15 @@ class Dialogues:
         self.sessions.setdefault(cid, VoiceSession(None, None, agent, self._execute))
         return cid
 
+    def describe(self, conversation_id):
+        cid = self.open(conversation_id)
+        s = self.sessions[cid]
+        return {"conversation_id": cid, "language": self.languages.get(cid, "en"),
+                "pending_action": {"description": s.pending.description} if s.pending else None}
+
     def answer(self, conversation_id, text, language):
         cid = self.open(conversation_id)
+        self.languages[cid] = language
         with self.lock:
             s = self.sessions[cid]
             turn = s.handle_text(text, language)
@@ -362,8 +371,9 @@ def test_spoken_confirmation_yes_executes_pending_action_once():
     second = svc.stop()
     assert second.answer["text"] == "Done." and dialogues.executed == [{"kind": "cancel"}]
     wait_idle(svc)
-    svc.start(cid)
-    svc.stop()  # a stray second yes is a new question, never a second execution
+    assert svc.start(cid) == cid
+    third = svc.stop()  # a stray second yes is a new question, never a second execution
+    assert third.heard == "yes" and len(dialogues.agent_calls) == 2
     assert dialogues.executed == [{"kind": "cancel"}]
 
 
@@ -401,10 +411,24 @@ def test_no_audio_is_written_to_disk(tmp_path, monkeypatch):
             player(audio, stop)
         finally:
             done.set()
-    svc, _, _ = make(player=play)
+    said = []
+
+    def fake_say(cmd, capture_output=True):
+        class R:
+            returncode, stdout, stderr = 0, b"Stephanie (Enhanced) en_US    # Hello\n", b""
+        if cmd[1:3] == ["-v", "?"]:
+            return R()
+        out = cmd[cmd.index("-o") + 1]
+        said.append(os.path.dirname(out).startswith(str(tmp_path)))
+        with open(out, "wb") as f:
+            f.write(b"AIFF")
+        return R()
+    svc, _, _ = make(player=play, tts=MacSayTTS({"en": "Stephanie (Enhanced)", "de": "Markus (Enhanced)"},
+                                                runner=fake_say))
     svc.start(None)
     svc.stop()
     assert done.wait(2)
+    assert said == [True]  # `say` wrote its file into the temporary folder ...
     assert seen_during_play == [True]  # afplay got a real temporary file ...
     assert sorted(os.listdir(tmp_path)) == before  # ... and it is gone afterwards
 
@@ -443,3 +467,94 @@ def test_importing_the_service_loads_no_audio_libraries():
             "bad = [m for m in ('pywhispercpp', 'sounddevice', 'numpy') if m in sys.modules]; print(bad)")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout.strip()
     assert out == "[]"
+
+
+def test_all_zero_recording_is_a_microphone_error_and_state_idle():
+    # macOS often hands a denied microphone back as pure digital silence instead of raising
+    dialogues = Dialogues()
+    svc, stt, _ = make(recorder=FakeRecorder(audio=b"\x00\x00" * 16000), dialogues=dialogues)
+    svc.start(None)
+    with pytest.raises(VoiceDeviceError, match="System Settings > Privacy & Security > Microphone"):
+        svc.stop()
+    assert svc.status().state == "idle" and stt.calls == [] and dialogues.agent_calls == []
+
+
+def test_quiet_but_real_recording_is_transcribed():
+    svc, stt, _ = make(recorder=FakeRecorder(audio=b"\x05\x00\xfb\xff" * 8000))  # a very quiet room, not zeros
+    svc.start(None)
+    assert svc.stop().heard == "what solver?" and stt.calls
+
+
+@pytest.mark.parametrize("junk", ["[BLANK_AUDIO]", "(silence)", " [Music] ", "(music)", "[ Silence ] (Musik)"])
+def test_non_speech_tokens_are_reported_as_not_heard(junk):
+    dialogues = Dialogues()
+    svc, _, _ = make(transcripts=(junk,), dialogues=dialogues)
+    svc.start(None)
+    result = svc.stop()
+    assert result.heard == "" and result.answer["text"] == NOT_HEARD and dialogues.agent_calls == []
+
+
+def test_speech_with_an_embedded_non_speech_token_keeps_the_speech():
+    dialogues = Dialogues()
+    svc, _, _ = make(transcripts=("what solver [pause] does paper one use?",), dialogues=dialogues)
+    svc.start(None)
+    assert svc.stop().heard == "what solver does paper one use?"
+    assert dialogues.agent_calls == [("what solver does paper one use?", "en")]
+    assert strip_non_speech("(laughs) hello  [Music]") == "hello"
+
+
+def test_a_broken_model_file_is_unavailable_naming_the_download_script():
+    def factory():
+        raise RuntimeError("whisper_init_from_file_with_params_no_state: failed to load model")
+    svc, _, _ = make(stt_factory=factory)
+    svc.start(None)
+    with pytest.raises(VoiceUnavailable, match="scripts/download_whisper_model.py"):
+        svc.stop()
+    assert svc.status().state == "idle"
+
+
+def test_interrupt_during_the_microphone_open_wait_cancels_start():
+    svc_box, release = [], threading.Event()
+
+    class SlowOpen(FakeRecorder):
+        def __call__(self, wait_for_stop):
+            svc_box[0].interrupt()  # e.g. the page is closed while the microphone is still opening
+            release.wait(2)
+            return b""
+    svc, _, _ = make(recorder=SlowOpen())
+    svc._start_wait_s = 0.2
+    svc_box.append(svc)
+    with pytest.raises(VoiceCancelled, match="^Listening was cancelled.$"):
+        svc.start(None)
+    release.set()
+    assert svc.status().state == "idle"
+
+
+def test_not_heard_uses_the_conversation_language_and_keeps_the_pending_action():
+    def reply(text, lang):
+        return AgentReply("Ich kann den Auftrag abbrechen.", PendingAction("den Auftrag abbrechen", {"k": 1}))
+    dialogues = Dialogues(reply=reply)
+    svc, _, _ = make(transcripts=("Auftrag abbrechen bitte", "[BLANK_AUDIO]"), lang="de", dialogues=dialogues)
+    cid = svc.start(None)
+    assert svc.stop().answer["pending_action"] == {"description": "den Auftrag abbrechen"}
+    wait_idle(svc)
+    svc.start(cid)
+    result = svc.stop()
+    assert result.heard == "" and result.language == "de" and result.answer["language"] == "de"
+    assert result.answer["text"] == "Ich habe nichts gehört."
+    assert result.answer["pending_action"] == {"description": "den Auftrag abbrechen"}
+    assert dialogues.executed == []
+
+
+def test_start_opens_the_conversation_outside_the_state_lock():
+    svc_box, held = [], []
+
+    class Probe(Dialogues):
+        def open(self, conversation_id):
+            held.append(svc_box[0]._lock.locked())
+            return super().open(conversation_id)
+    svc, _, _ = make(dialogues=Probe())
+    svc_box.append(svc)
+    svc.start(None)
+    svc.stop()
+    assert held and not any(held)

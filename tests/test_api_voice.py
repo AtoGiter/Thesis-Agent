@@ -8,11 +8,11 @@ from fastapi.testclient import TestClient
 
 from tests.test_api_ask import _fake, _pending_answer, _setup
 from thesis_agent.api import create_app
-from thesis_agent.assistant.types import Answer
+from thesis_agent.assistant.types import Answer, PendingAction
 from thesis_agent.config import Settings
 from thesis_agent.voice.engines import FakeSpeechToText, FakeTextToSpeech, Transcript
 from thesis_agent.voice.service import (
-    VoiceBusyError, VoiceDeviceError, VoiceNotListening, VoiceResult, VoiceService, VoiceStatus, VoiceUnavailable,
+    VoiceBusyError, VoiceCancelled, VoiceDeviceError, VoiceNotListening, VoiceResult, VoiceService, VoiceStatus, VoiceUnavailable,
 )
 from thesis_agent.voice.whisper_stt import DEFAULT_MODEL_PATH
 
@@ -151,11 +151,11 @@ def test_creating_the_app_and_asking_status_loads_no_audio_libraries(tmp_path):
 class Recorder:
     def __call__(self, wait_for_stop):
         wait_for_stop()
-        return b"\x01\x00" * 10
+        return b"\x00\x10" * 10
 
 
 def _real(app, transcripts, lang="en"):
-    stt = FakeSpeechToText([Transcript(t, lang) for t in transcripts])
+    stt = FakeSpeechToText([t if isinstance(t, Transcript) else Transcript(t, lang) for t in transcripts])
     tts = FakeTextToSpeech()
     played = threading.Event()
     svc = VoiceService(stt_factory=lambda: stt, tts=tts, recorder=Recorder(),
@@ -204,10 +204,14 @@ def test_spoken_yes_over_the_api_executes_once(env):
     cid = client.post("/api/v1/voice/start", json={}).json()["conversation_id"]
     first = client.post("/api/v1/voice/stop").json()
     assert first["answer"]["pending_action"] == {"description": "cancel the job"} and executed == []
+    heard = []
     for _ in range(2):
         _wait_idle(svc)
-        client.post("/api/v1/voice/start", json={"conversation_id": cid})
-        client.post("/api/v1/voice/stop")
+        assert client.post("/api/v1/voice/start", json={"conversation_id": cid}).status_code == 202
+        r = client.post("/api/v1/voice/stop")
+        assert r.status_code == 200
+        heard.append((r.json()["heard"], r.json()["answer"]["text"]))
+    assert heard == [("yes", "Done."), ("yes", "Hm.")]  # the second spoken yes ran, and was only a question
     assert executed == [{"kind": "cancel"}]
 
 
@@ -230,14 +234,47 @@ def test_spoken_german_short_yes_keeps_conversation_language(env):
     calls = []
     app.state.answer_fn = _fake(calls, [Answer(text="Welches?", spoken="Welches?", language="de")])
     # Whisper often labels a lone "ja" as English: the conversation's language wins for follow-up words
-    svc, _ = _real(app, ["Welchen Solver nutzt Paper fünf?", "ja"], lang="de")
+    svc, _ = _real(app, [Transcript("Welchen Solver nutzt Paper fünf?", "de"), Transcript("das zweite", "en")])
     cid = client.post("/api/v1/voice/start", json={}).json()["conversation_id"]
     body = client.post("/api/v1/voice/stop").json()
     assert body["language"] == "de" and calls[0]["language"] == "de"
     _wait_idle(svc)
-    svc._stt_factory = lambda: FakeSpeechToText([Transcript("das zweite", "en")])
-    svc._stt = None
-    client.post("/api/v1/voice/start", json={"conversation_id": cid})
+    assert client.post("/api/v1/voice/start", json={"conversation_id": cid}).status_code == 202
     app.state.answer_fn = _fake(calls, [Answer(text="Okay", spoken="Okay", language="de")])
     assert client.post("/api/v1/voice/stop").json()["language"] == "de"
     assert calls[1]["language"] == "de"
+
+
+def test_not_heard_over_the_api_reports_language_and_pending_action(env):
+    _, app, client = env
+    app.state.answer_fn = _fake([], [Answer(text="Ich kann den Auftrag abbrechen.", spoken="x", language="de",
+                                            pending_action=PendingAction("den Auftrag abbrechen"))])
+    svc, _ = _real(app, [Transcript("Auftrag abbrechen bitte", "de"), Transcript("[BLANK_AUDIO]", "en")])
+    cid = client.post("/api/v1/voice/start", json={}).json()["conversation_id"]
+    client.post("/api/v1/voice/stop")
+    _wait_idle(svc)
+    client.post("/api/v1/voice/start", json={"conversation_id": cid})
+    body = client.post("/api/v1/voice/stop").json()
+    assert body["heard"] == "" and body["language"] == "de"
+    assert body["answer"]["text"] == "Ich habe nichts gehört."
+    assert body["answer"]["pending_action"] == {"description": "den Auftrag abbrechen"}
+
+
+def test_broken_model_is_503_and_cancelled_start_is_409(tmp_path):
+    class Broken(FakeVoice):
+        def stop(self):
+            raise VoiceUnavailable("The speech model could not be loaded. Download it again by running: "
+                                   "python scripts/download_whisper_model.py")
+
+        def start(self, conversation_id):
+            if self.state == "cancel":
+                raise VoiceCancelled("Listening was cancelled.")
+            return super().start(conversation_id)
+    voice = Broken()
+    client = _client(tmp_path, voice)
+    client.post("/api/v1/voice/start", json={})
+    r = client.post("/api/v1/voice/stop")
+    assert r.status_code == 503 and "download_whisper_model.py" in r.json()["detail"]
+    voice.state = "cancel"
+    r = client.post("/api/v1/voice/start", json={})
+    assert r.status_code == 409 and r.json()["detail"] == "Listening was cancelled."

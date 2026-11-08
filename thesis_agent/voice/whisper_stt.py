@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from .audio_io import pcm16_to_float32
-from .engines import Transcript
+from .engines import Transcript, strip_non_speech
 
 DEFAULT_MODEL_PATH = Path.home() / ".thesis-agent" / "models" / "ggml-large-v3-turbo-q5_0.bin"
 
@@ -36,5 +36,5 @@ class WhisperCppSTT:
         (detected, _prob), _all = self._model.auto_detect_language(samples)
         language = "de" if detected == "de" else "en"
         segments = self._model.transcribe(samples, language=language)
-        text = " ".join(s.text.strip() for s in segments).strip()
+        text = strip_non_speech(" ".join(s.text.strip() for s in segments))
         return Transcript(text, language)

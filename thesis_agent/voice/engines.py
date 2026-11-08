@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -8,6 +9,15 @@ from typing import Protocol
 class Transcript:
     text: str
     language: str  # "en" or "de"
+
+
+# Whisper writes non-speech as bracketed or parenthesised tags: [BLANK_AUDIO], (silence), [Music], (Musik) ...
+_NON_SPEECH = re.compile(r"\[[^\]]*\]|\([^)]*\)")
+
+
+def strip_non_speech(text: str) -> str:
+    """The transcript without Whisper's non-speech tags, whitespace collapsed ("" when only tags were heard)."""
+    return " ".join(_NON_SPEECH.sub(" ", text).split())
 
 
 class SpeechToText(Protocol):

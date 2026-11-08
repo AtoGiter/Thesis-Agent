@@ -20,7 +20,7 @@ from thesis_agent.assistant.resolve import detect_language
 from thesis_agent.assistant.types import Answer, Clarification
 from thesis_agent.store.db import connect
 from thesis_agent.voice.service import (
-    VoiceBusyError, VoiceDeviceError, VoiceError, VoiceNotListening, VoiceUnavailable, build_voice_service,
+    VoiceBusyError, VoiceCancelled, VoiceDeviceError, VoiceError, VoiceNotListening, VoiceUnavailable, build_voice_service,
 )
 from thesis_agent.voice.session import AgentReply, PendingAction, VoiceSession
 
@@ -148,6 +148,14 @@ class VoiceDialogues:
     def open(self, conversation_id: str | None) -> str:
         return self._registry.get_or_create(conversation_id, self._new_dialogue)[0]
 
+    def describe(self, conversation_id: str) -> dict:
+        """Language and open action of a conversation, for the "nothing heard" reply (no turn is taken)."""
+        cid, d = self._registry.get_or_create(conversation_id, self._new_dialogue)
+        with self._registry.lock_for(cid):
+            pending = d.session.pending
+            return {"conversation_id": cid, "language": d.language or "en",
+                    "pending_action": {"description": pending.description} if pending else None}
+
     def answer(self, conversation_id: str, text: str, language: str) -> dict:
         conn = self._open_conn()
         try:
@@ -157,7 +165,7 @@ class VoiceDialogues:
 
 
 def _voice_http_error(exc: VoiceError) -> HTTPException:
-    if isinstance(exc, (VoiceBusyError, VoiceNotListening)):
+    if isinstance(exc, (VoiceBusyError, VoiceNotListening, VoiceCancelled)):
         return HTTPException(409, str(exc))
     if isinstance(exc, (VoiceUnavailable, VoiceDeviceError)):
         return HTTPException(503, str(exc))

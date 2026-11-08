@@ -14,16 +14,19 @@ model is loaded under its own `_model_lock`, never under `_lock`.
 """
 from __future__ import annotations
 
+import array
 import importlib.util
+import math
 import os
 import subprocess
+import sys
 import tempfile
 import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Literal, Protocol
 
-from .engines import SpeechToText, TextToSpeech
+from .engines import SpeechToText, TextToSpeech, strip_non_speech
 from .mac_tts import MacSayTTS, resolve_voices
 
 State = Literal["idle", "listening", "thinking", "speaking"]
@@ -31,6 +34,11 @@ State = Literal["idle", "listening", "thinking", "speaking"]
 SAMPLE_RATE = 16000
 MAX_RECORDING_S = 60.0
 NOT_HEARD = "I did not hear anything."
+NOT_HEARD_DE = "Ich habe nichts gehört."
+CANCELLED = "Listening was cancelled."
+# A denied microphone on macOS often records pure digital silence instead of raising. Any real microphone, even
+# in a silent room, has a noise floor well above this (typically RMS 5-50 of 32768); below 1.0 is (near) all zeros.
+SILENT_RMS = 1.0
 ALREADY_LISTENING = "Already listening."
 BUSY_ANSWERING = "Busy answering the last question."
 NOT_LISTENING = "Not listening."
@@ -38,6 +46,21 @@ MIC_ERROR = ("The microphone could not be used. Check System Settings > Privacy 
              "the Terminal app (the app that started the server), then try again.")
 EXTRAS_MISSING = 'The voice extras are not installed. Run: pip install -e ".[voice]"'
 VOICE_OFF = "Voice is turned off (THESIS_VOICE_ENABLED=false). Typing still works."
+
+
+MODEL_BROKEN = ("The speech model could not be loaded ({detail}). The file may be incomplete: download it again "
+                "by running: python scripts/download_whisper_model.py")
+
+
+def pcm16_rms(pcm: bytes) -> float:
+    """Root mean square of little-endian 16-bit samples, without numpy."""
+    samples = array.array("h")
+    samples.frombytes(pcm[: len(pcm) - len(pcm) % 2])
+    if sys.byteorder == "big":
+        samples.byteswap()
+    if not samples:
+        return 0.0
+    return math.sqrt(sum(s * s for s in samples) / len(samples))
 
 
 def model_missing(model_path: Path) -> str:
@@ -62,6 +85,10 @@ class VoiceNotListening(VoiceError):
 
 
 class VoiceDeviceError(VoiceError):
+    pass
+
+
+class VoiceCancelled(VoiceError):
     pass
 
 
@@ -90,6 +117,10 @@ class Dialogues(Protocol):
 
     def answer(self, conversation_id: str, text: str, language: str) -> dict: ...
 
+    def describe(self, conversation_id: str) -> dict:
+        """{conversation_id, language, pending_action} of the conversation, without a turn."""
+        ...
+
 
 Recorder = Callable[[Callable[[], None]], bytes]  # record(wait_for_stop) -> 16 kHz mono PCM16
 Player = Callable[[bytes, threading.Event], None]  # play(audio, stop) returns early once stop is set
@@ -112,6 +143,7 @@ class _Recording:
         self.ready = threading.Event()  # the microphone stream is open, or the recorder has ended
         self.finished = threading.Event()
         self.stop_requested = threading.Event()
+        self.cancelled = False  # set by interrupt()
         self.audio = b""
         self.error: BaseException | None = None
 
@@ -162,10 +194,13 @@ class VoiceService:
         reason = self._availability()
         if reason:
             raise VoiceUnavailable(reason)
+        # opened before taking the state lock (it takes the registry's lock); a refused start leaves at most an
+        # unused conversation, which the registry's idle timeout removes
+        cid = self._dialogues.open(conversation_id)
         with self._lock:
             if self._state != "idle":
                 raise VoiceBusyError(ALREADY_LISTENING if self._state == "listening" else BUSY_ANSWERING)
-            rec = _Recording(self._dialogues.open(conversation_id))
+            rec = _Recording(cid)
             self._recording, self._state = rec, "listening"
             self._last_error, self._skip_speech = None, False
         threading.Thread(target=rec.run, args=(self._recorder,), daemon=True, name="voice-recorder").start()
@@ -177,6 +212,13 @@ class VoiceService:
                 if self._recording is rec:
                     self._recording, self._state = None, "idle"
             raise VoiceDeviceError(MIC_ERROR) from rec.error
+        with self._lock:
+            # interrupted while the microphone was opening (a stop() meanwhile is fine: it answers this recording)
+            if rec.cancelled and self._recording is not rec:
+                raise VoiceCancelled(CANCELLED)
+        # Known limitation (left for the page, V6): if the page is closed after start, the recording stays open until
+        # stop/interrupt (the page calls interrupt on unload); a recorder that never returns makes stop() report the
+        # microphone error after `stop_wait_s` and frees the state, but its thread is left behind (daemon).
         return rec.conversation_id
 
     def stop(self) -> VoiceResult:
@@ -193,9 +235,11 @@ class VoiceService:
             audio, rec.audio = rec.audio, b""  # keep no reference to the recording
             if not audio:
                 return self._not_heard(rec.conversation_id)
+            if pcm16_rms(audio) < SILENT_RMS:
+                raise VoiceDeviceError(MIC_ERROR)
             transcript = self._load_model().transcribe(audio, SAMPLE_RATE)
             del audio
-            text = transcript.text.strip()
+            text = strip_non_speech(transcript.text)
             if not text:
                 return self._not_heard(rec.conversation_id)
             answer = self._dialogues.answer(rec.conversation_id, text, transcript.language)
@@ -218,15 +262,20 @@ class VoiceService:
                 self._play_stop.set()
                 self._play_stop, self._state = None, "idle"
             elif self._state == "listening" and self._recording is not None:
+                self._recording.cancelled = True
                 self._recording.stop_requested.set()
                 self._recording, self._state = None, "idle"
             elif self._state == "thinking":
                 self._skip_speech = True  # the answer is still returned, just not spoken
 
     def _not_heard(self, conversation_id: str) -> VoiceResult:
-        answer = {"conversation_id": conversation_id, "language": "en", "text": NOT_HEARD, "spoken": NOT_HEARD,
-                  "sources": [], "question": None, "options": [], "pending_action": None}
-        return VoiceResult(conversation_id, "", "en", answer)
+        """Nothing heard: the assistant is not asked; the conversation's language and open action are reported."""
+        info = self._dialogues.describe(conversation_id)
+        language = info["language"] if info["language"] in ("en", "de") else "en"
+        text = NOT_HEARD_DE if language == "de" else NOT_HEARD
+        answer = {"conversation_id": info["conversation_id"], "language": language, "text": text, "spoken": text,
+                  "sources": [], "question": None, "options": [], "pending_action": info["pending_action"]}
+        return VoiceResult(info["conversation_id"], "", language, answer)
 
     def _preload(self) -> None:
         try:
@@ -243,6 +292,8 @@ class VoiceService:
                     raise VoiceUnavailable(str(exc)) from exc
                 except ImportError as exc:
                     raise VoiceUnavailable(EXTRAS_MISSING) from exc
+                except Exception as exc:  # e.g. a truncated .bin
+                    raise VoiceUnavailable(MODEL_BROKEN.format(detail=f"{type(exc).__name__}: {exc}")) from exc
             return self._stt
 
     def _speak(self, text: str, language: str) -> bool:
