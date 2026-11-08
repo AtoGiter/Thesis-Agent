@@ -5,6 +5,12 @@ import { chip } from "./chip.js";
 import { el } from "./el.js";
 
 let counter = 0;
+const SAVED_BUT = "Saved, but refreshing failed. Reload the page.";
+
+// The save is done; only the redraw may fail. That never re-enables Save or Approve, so a retry cannot write twice.
+async function refreshed(reload, key, message, origin, err) {
+  try { await reload(key, message, origin); } catch { err.textContent = SAVED_BUT; }
+}
 
 // A labelled textarea with Save / Cancel. Escape cancels. onSave(text) may throw; the message is shown.
 function textForm(label, initial, onSave, onClose) {
@@ -65,13 +71,16 @@ export function reviewBar(c, reload) {
     if (form) form.remove();
     err.textContent = "";
     form = textForm(label, initial, async (text) => {
-      await send(text); await reload(btn.dataset.focusKey, "Saved.", bar);
+      await send(text); await refreshed(reload, btn.dataset.focusKey, "Saved.", bar, err);
     }, () => close(btn));
     bar.append(form);
   };
   approve.addEventListener("click", async () => {
-    err.textContent = "";
-    try { await patch(url, { action: "approve" }); await reload(approve.dataset.focusKey, "Approved.", bar); } catch (e) { err.textContent = e.message; }
+    if (approve.disabled) return;
+    err.textContent = ""; approve.disabled = true;  // one request at a time
+    try { await patch(url, { action: "approve" }); }
+    catch (e) { err.textContent = e.message; approve.disabled = false; return; }
+    await refreshed(reload, approve.dataset.focusKey, "Approved.", bar, err);
   });
   edit.addEventListener("click", () => open(edit, "Your edited answer", c.value,
     (t) => patch(url, { action: "edit", edited_value: t })));
@@ -94,7 +103,7 @@ export function ownNoteBar(f, key, runId, reload) {
   const open = (initial, send) => {
     if (form) form.remove();
     form = textForm("Your own note", initial, async (text) => {
-      await send(text); await reload(b.dataset.focusKey, "Saved.", wrap);
+      await send(text); await refreshed(reload, b.dataset.focusKey, "Saved.", wrap, err);
     }, () => { form.remove(); form = null; b.focus(); });
     wrap.append(form);
   };

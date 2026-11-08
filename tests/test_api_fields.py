@@ -67,11 +67,41 @@ def test_get_fields_lists_all_with_hash_and_count(env):
 def test_fields_keys_pinned(env):
     _, c = env
     body = c.get("/api/v1/fields").json()
-    assert set(body) == {"fields", "prompt_hash", "out_of_date_papers", "path"}
+    assert set(body) == {"fields", "prompt_hash", "out_of_date_papers", "path", "warning"}
     assert set(body["fields"][0]) == {"name", "label", "group", "question", "hint", "enabled"}
     put = c.put("/api/v1/fields", json={"fields": body["fields"]}).json()
-    assert set(put) == {"fields", "prompt_hash", "out_of_date_papers", "path"}
+    assert set(put) == {"fields", "prompt_hash", "out_of_date_papers", "path", "warning"}
     assert set(put["fields"][0]) == {"name", "label", "group", "question", "hint", "enabled"}
+
+
+def test_get_with_every_field_disabled_in_the_file_is_200_with_a_warning(env):
+    settings, c = env
+    assert c.get("/api/v1/fields").json()["warning"] is None
+    rows = rows_of(c)
+    for f in rows:
+        f["enabled"] = False
+    text = "fields:\n" + "".join(
+        f"  - name: {f['name']}\n    label: {f['label']}\n    group: {f['group']}\n"
+        f"    question: {json.dumps(f['question'])}\n    enabled: false\n" for f in rows)
+    settings.fields_path.write_text(text, encoding="utf-8")
+    r = c.get("/api/v1/fields")
+    assert r.status_code == 200
+    body = r.json()
+    assert len(body["fields"]) == 16 and not any(f["enabled"] for f in body["fields"])
+    assert "At least one field must be enabled." in body["warning"]
+    put = c.put("/api/v1/fields", json={"fields": body["fields"]})  # still refused
+    assert put.status_code == 422 and "At least one field must be enabled." in put.json()["detail"]
+    body["fields"][0]["enabled"] = True  # the page repairs the file
+    fixed = c.put("/api/v1/fields", json={"fields": body["fields"]})
+    assert fixed.status_code == 200 and fixed.json()["warning"] is None
+
+
+def test_get_with_a_broken_file_is_still_the_plain_422(env):
+    settings, c = env
+    settings.fields_path.write_text("fields:\n  - name: Bad Name\n    label: x\n    group: g\n    question: q\n",
+                                    encoding="utf-8")
+    r = c.get("/api/v1/fields")
+    assert r.status_code == 422 and isinstance(r.json()["detail"], str) and "Bad Name" in r.json()["detail"]
 
 
 def test_put_fields_writes_file_and_changes_hash(env):

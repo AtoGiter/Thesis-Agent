@@ -44,8 +44,9 @@ def routes(get_conn) -> APIRouter:
             if len(body.field_names) > MAX_FIELDS:
                 raise HTTPException(422, f"Too many fields: the limit is {MAX_FIELDS} per export.")
             wanted = set(body.field_names)
+            known_names = {f.name for f in fields}
             for name in body.field_names:
-                if name not in {f.name for f in fields}:
+                if name not in known_names:
                     raise HTTPException(422, f'Unknown field "{name}".')
             fields = [f for f in fields if f.name in wanted]
         data, skipped = build_docx(conn, ids, fields, include_evidence=body.include_evidence,
@@ -54,6 +55,7 @@ def routes(get_conn) -> APIRouter:
             raise HTTPException(400, "No papers with results to export.")
         return Response(content=data, media_type=DOCX, headers={
             "Content-Disposition": f'attachment; filename="thesis-results-{date.today().isoformat()}.docx"',
+            "X-Exported-Papers": str(len(set(ids)) - len(skipped)),
             "X-Skipped-Papers": ",".join(str(i) for i in skipped),
         })
 

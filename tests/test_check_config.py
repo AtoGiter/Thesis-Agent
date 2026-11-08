@@ -1,10 +1,12 @@
 """python -m thesis_agent.check_config: the shipped files pass; broken copies give one plain line and exit 2."""
+import os
 import shutil
 from pathlib import Path
 
 import pytest
 
 from thesis_agent.check_config import main
+from thesis_agent.config import Settings, get_settings
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -30,8 +32,9 @@ def test_shipped_config_is_ok_and_exit_0(cfg, capsys):
 
 
 def test_default_run_uses_the_shipped_files(monkeypatch, capsys):
-    for name in ("FIELDS_PATH", "PIPELINE_PATH", "TEMPLATE_PATH"):
-        monkeypatch.delenv(f"THESIS_{name}", raising=False)
+    for name in [n for n in os.environ if n.startswith("THESIS_")]:
+        monkeypatch.delenv(name)  # no THESIS_ variable of the owner's shell can change the result
+    monkeypatch.setitem(Settings.model_config, "env_file", None)  # nor can a .env file in the repository
     monkeypatch.chdir(ROOT)
     assert main([]) == 0
     assert capsys.readouterr().out.startswith("Config OK:")
@@ -71,6 +74,33 @@ def test_unknown_pipeline_key_exit_2(cfg, capsys):
     assert main([]) == 2
     err = capsys.readouterr().err.strip()
     assert "modle" in err and str(cfg["pipeline"]) in err and "\n" not in err
+
+
+def test_prompt_file_that_is_not_utf8_exit_2_one_line(cfg, capsys):
+    cfg["prompt"].write_bytes(b"{fields} {sectors} \xff\xfe\x80 broken")
+    assert main([]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    lines = captured.err.strip().splitlines()
+    assert len(lines) == 1 and str(cfg["prompt"]) in lines[0] and "UTF-8" in lines[0]
+
+
+def test_fields_file_that_is_not_utf8_exit_2_one_line(cfg, capsys):
+    cfg["fields"].write_bytes(b"fields: \xff\xfe\x80")
+    assert main([]) == 2
+    assert len(capsys.readouterr().err.strip().splitlines()) == 1
+
+
+def test_bad_environment_value_exit_2_one_line(cfg, capsys, monkeypatch):
+    monkeypatch.setenv("THESIS_MAX_PAGES", "abc")
+    get_settings.cache_clear()
+    try:
+        assert main([]) == 2
+    finally:
+        get_settings.cache_clear()
+    captured = capsys.readouterr()
+    lines = captured.err.strip().splitlines()
+    assert captured.out == "" and len(lines) == 1 and "max_pages" in lines[0] and "Traceback" not in lines[0]
 
 
 def test_script_check_runs_check_config_before_pytest():

@@ -269,3 +269,38 @@ def test_page_note_says_order_changes_also_make_papers_out_of_date(env, browser)
     pg = open_fields(browser, base)
     note = pg.locator("main > p.sub").first.inner_text()
     assert "question" in note and "on or off" in note and "order" in note and "out of date" in note
+
+
+def _disable_all_by_hand(settings):
+    rows = load_all_fields(settings.fields_path)
+    text = "fields:\n" + "".join(
+        f"  - name: {f.name}\n    label: {json.dumps(f.label)}\n    group: {json.dumps(f.group)}\n"
+        f"    question: {json.dumps(f.question)}\n    enabled: false\n" for f in rows)
+    settings.fields_path.write_text(text, encoding="utf-8")
+
+
+def test_hand_edited_file_with_every_field_off_is_shown_with_a_warning_and_can_be_repaired(env, browser):
+    settings, base = env
+    _disable_all_by_hand(settings)
+    pg = open_fields(browser, base)
+    pg.wait_for_selector("#fe-error:has-text('At least one field must be enabled.')")
+    assert pg.locator("#fe-error").get_attribute("role") == "alert"
+    assert pg.locator("input[data-control=enabled]:checked").count() == 0
+    pg.locator("input[data-control=enabled]").first.check()
+    pg.click("#fe-save")
+    pg.wait_for_selector("#fe-status:has-text('Saved.'), #fe-status:has-text('out of date')")
+    assert pg.locator("#fe-error").inner_text() == ""
+    assert len(load_fields(settings.fields_path)) == 1
+
+
+def test_broken_file_shows_the_message_and_a_hint_to_fix_it_then_revert(env, browser):
+    settings, base = env
+    pg = open_fields(browser, base)
+    good = settings.fields_path.read_text(encoding="utf-8")
+    settings.fields_path.write_text("fields:\n  - name: Bad Name\n    label: x\n    group: g\n    question: q\n", encoding="utf-8")
+    pg.click("#fe-revert")
+    pg.wait_for_selector("#fe-error:has-text('Bad Name')")
+    assert "Fix the file by hand, or press Revert after fixing it." in pg.locator("#fe-error").inner_text()
+    settings.fields_path.write_text(good, encoding="utf-8")
+    pg.click("#fe-revert")
+    pg.wait_for_function("document.getElementById('fe-error').textContent === ''")

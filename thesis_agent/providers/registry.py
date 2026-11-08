@@ -18,14 +18,19 @@ Factory = Callable[[SettingsLike, str], LLMProvider]
 _FACTORIES: dict[str, Factory] = {}
 
 
+def _norm(name: str) -> str:
+    return str(name).strip().lower()
+
+
 def register(name: str, factory: Factory) -> None:
+    name = _norm(name)
     if name in _FACTORIES:
         raise ValueError(f'A provider called "{name}" is already registered.')
     _FACTORIES[name] = factory
 
 
 def unregister(name: str) -> None:
-    _FACTORIES.pop(name, None)
+    _FACTORIES.pop(_norm(name), None)
 
 
 def registered_names() -> list[str]:
@@ -33,10 +38,18 @@ def registered_names() -> list[str]:
 
 
 def make_provider(name: str, model: str, settings: SettingsLike) -> LLMProvider:
+    shown = name
+    name = _norm(name)
     factory = _FACTORIES.get(name)
     if factory is None:
-        raise ConfigError(f'Unknown provider "{name}". Available: {", ".join(registered_names())}. See config/pipeline.yaml.')
-    return factory(settings, model)
+        raise ConfigError(f'Unknown provider "{shown}". Available: {", ".join(registered_names())}. See config/pipeline.yaml.')
+    try:
+        return factory(settings, model)
+    except ConfigError:
+        raise
+    except Exception as e:
+        reason = " ".join(str(e).split()).rstrip(".") or type(e).__name__
+        raise ConfigError(f'The provider "{name}" could not be started: {reason}.') from e
 
 
 register("ollama", lambda settings, model: OllamaProvider(

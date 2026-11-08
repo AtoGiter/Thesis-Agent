@@ -31,13 +31,17 @@ def test_post_returns_docx_with_headers(env):
     assert r.status_code == 200
     assert r.headers["content-type"] == DOCX
     assert r.headers["content-disposition"] == f'attachment; filename="thesis-results-{date.today().isoformat()}.docx"'
-    assert r.headers["x-skipped-papers"] == ""
+    assert r.headers["x-skipped-papers"] == "" and r.headers["x-exported-papers"] == "1"
 
 
 def test_x_skipped_papers_header(env):
     _, c, _ = env
     r = c.post(URL, json={"paper_ids": [1, 2]})
-    assert r.status_code == 200 and r.headers["x-skipped-papers"] == "2"
+    assert r.status_code == 200 and r.headers["x-skipped-papers"] == "2" and r.headers["x-exported-papers"] == "1"
+    twice = c.post(URL, json={"paper_ids": [1, 1, 2]})  # a repeated id counts once
+    assert twice.headers["x-exported-papers"] == "1" and twice.headers["x-skipped-papers"] == "2"
+    everything = c.post(URL, json={"paper_ids": None})
+    assert everything.headers["x-exported-papers"] == "1"
     assert "a.pdf" in [p.text for p in _doc(r).paragraphs] and "b.pdf" not in [p.text for p in _doc(r).paragraphs]
 
 

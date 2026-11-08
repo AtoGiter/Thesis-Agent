@@ -161,6 +161,7 @@ class FieldsOut(BaseModel):
     prompt_hash: str
     out_of_date_papers: int
     path: str
+    warning: str | None = None  # set when the file on disk has no enabled field; the page shows it and lets you repair it
 
 
 class FieldsIn(BaseModel):

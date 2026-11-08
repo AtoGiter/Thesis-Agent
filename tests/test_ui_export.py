@@ -3,7 +3,7 @@ import pytest
 from docx import Document
 from playwright.sync_api import sync_playwright
 
-from tests.test_ui_results import Env, T, page_of
+from tests.test_ui_results import Env, page_of
 
 
 @pytest.fixture
@@ -120,3 +120,27 @@ def test_export_message_shows_counts(make_env, browser):
     with pg.expect_download() as dl:
         pg.click("#export-all")
     pg.wait_for_selector("#msg:has-text('1 paper exported, 0 skipped (no results yet).')")
+
+
+def test_focus_returns_to_the_button_that_was_pressed(make_env, browser):
+    env = make_env(papers=2, extracted=1)
+    pg = open_papers(browser, env, accept_downloads=True)
+    pg.locator("#rows input[type=checkbox]").nth(0).check()
+    with pg.expect_download():
+        pg.click("#bulk-export")
+    pg.wait_for_function("document.activeElement && document.activeElement.id === 'bulk-export'")
+    with pg.expect_download():
+        pg.click("#export-all")
+    pg.wait_for_function("document.activeElement && document.activeElement.id === 'export-all'")
+
+
+def test_exported_count_comes_from_the_server_header(make_env, browser):
+    env = make_env(papers=3, extracted=1)
+    pg = open_papers(browser, env, accept_downloads=True)
+    pg.evaluate("""() => { const f = window.fetch;
+      window.fetch = (u, o) => String(u).includes('/exports/docx')
+        ? f(u, o).then((r) => new Response(r.body, { status: r.status, headers: (() => {
+            const h = new Headers(r.headers); h.set('X-Exported-Papers', '7'); return h; })() })) : f(u, o); }""")
+    with pg.expect_download():
+        pg.click("#export-all")
+    pg.wait_for_selector("#msg:has-text('7 papers exported, 0 skipped (no results yet).')")

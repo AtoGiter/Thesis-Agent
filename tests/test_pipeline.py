@@ -118,3 +118,29 @@ def test_broken_pipeline_yaml_stops_settings_with_config_error(tmp_path):
     p = _write(tmp_path, "bogus: 1\n")
     with pytest.raises(ConfigError):
         Settings(pipeline_path=p)
+
+
+def test_create_app_stops_with_config_error_on_a_broken_pipeline_yaml(tmp_path):
+    from thesis_agent.api import create_app
+    p = _write(tmp_path, "bogus: 1\n")
+    with pytest.raises(ConfigError) as e:
+        create_app(Settings(pipeline_path=p, db_path=tmp_path / "t.db", cache_dir=tmp_path / "c"))
+    assert "bogus" in str(e.value)
+
+
+def test_dotenv_ranks_above_the_yaml_and_below_the_environment(tmp_path, monkeypatch):
+    p = _write(tmp_path, "max_pages: 10\nchunk_chars: 5000\n")
+    (tmp_path / ".env").write_text("THESIS_MAX_PAGES=33\nTHESIS_CHUNK_CHARS=4000\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    s = Settings(pipeline_path=p)
+    assert (s.max_pages, s.chunk_chars) == (33, 4000)
+    monkeypatch.setenv("THESIS_MAX_PAGES", "44")
+    s = Settings(pipeline_path=p)
+    assert (s.max_pages, s.chunk_chars) == (44, 4000)
+
+
+def test_shipped_pipeline_yaml_comments_tell_the_truth():
+    text = (ROOT / "config" / "pipeline.yaml").read_text(encoding="utf-8")
+    assert "cut off" not in text
+    assert "# Papers with more pages than this (books) are skipped and reported, not read.\nmax_pages: 80" in text
+    assert ".env" in text.splitlines()[1]  # the header names every way to override a value

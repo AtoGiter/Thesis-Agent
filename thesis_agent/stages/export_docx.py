@@ -39,9 +39,9 @@ def _header_line(view: dict) -> str:
     return line + (f" · sector: {view['sector']}" if view["sector"] else "")
 
 
-def _answer(doc, label: str, item: dict, include_evidence: bool, own_note_ok: bool) -> None:
+def _answer(doc, label: str, item: dict, include_evidence: bool) -> None:
     doc.add_paragraph().add_run(clean(label)).bold = True
-    own = own_note_ok and item["value"] is None and item.get("own_note") is not None
+    own = item["value"] is None and item.get("own_note") is not None
     text = item["own_note"] if own else item["value"]
     if text is None:
         doc.add_paragraph(NOT_STATED)
@@ -78,7 +78,7 @@ def build_docx(conn: sqlite3.Connection, paper_ids: list[int], fields: list[Fiel
         if view["out_of_date"]:
             header.add_run(" (older prompt)")
         for f in view["fields"]:
-            _answer(doc, f["label"], f, include_evidence, own_note_ok=True)
+            _answer(doc, f["label"], f, include_evidence)
         if view["limitations"]:
             doc.add_heading("Limitations", 3)
             for lim in view["limitations"]:

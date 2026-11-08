@@ -180,12 +180,15 @@ def test_all_disabled_list_is_refused_by_check_fields(tmp_path):
     assert not p.exists()
 
 
-def test_hand_edited_file_with_all_fields_disabled_gives_plain_error_at_load(tmp_path):
+def test_hand_edited_file_with_all_fields_disabled_loads_for_the_editor_but_is_refused_elsewhere(tmp_path):
     p = write(tmp_path, "fields:\n" + entry("a", "Q a?", "    enabled: false\n") + entry("b", "Q b?", "    enabled: false\n"))
-    for fn in (load_fields, load_all_fields):
-        with pytest.raises(ConfigError) as e:
-            fn(p)
-        assert "At least one field must be enabled." in str(e.value) and str(p) in str(e.value)
+    assert [f.name for f in load_all_fields(p)] == ["a", "b"]
+    with pytest.raises(ConfigError) as e:
+        load_fields(p)
+    assert "At least one field must be enabled." in str(e.value) and str(p) in str(e.value)
+    with pytest.raises(ConfigError, match="At least one field must be enabled."):
+        write_fields(tmp_path / "out.yaml", load_all_fields(p))
+    assert not (tmp_path / "out.yaml").exists()
 
 
 def test_write_fields_fsyncs_before_replace(tmp_path, monkeypatch):

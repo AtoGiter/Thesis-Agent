@@ -266,3 +266,40 @@ def test_focus_not_stolen_if_user_moved_elsewhere(make_env, browser):
     held[0].continue_()
     pg.wait_for_selector(".chip.approved")
     assert active_is(pg.locator("button.back"))
+
+
+SLOW_PATCH = """() => { window.__patches = 0; const f = window.fetch;
+  window.fetch = (u, o) => (o && o.method === 'PATCH')
+    ? (window.__patches++, new Promise((r) => setTimeout(r, 800)).then(() => f(u, o))) : f(u, o); }"""
+
+# After a saved review the page asks for the extraction again; that request fails.
+FAIL_RELOAD = """() => { window.__patches = 0; const f = window.fetch;
+  window.fetch = (u, o) => {
+    if (o && o.method === 'PATCH') { window.__patches++; window.__saved = true; return f(u, o); }
+    if (window.__saved && String(u).includes('/runs')) return Promise.reject(new TypeError('network down'));
+    return f(u, o); }; }"""
+
+
+def test_approve_is_disabled_while_its_request_is_pending_and_sends_once(make_env, browser):
+    env = make_env(extracted=1)
+    pg = open_results(browser, env)
+    pg.evaluate(SLOW_PATCH)
+    approve = solver(pg).get_by_role("button", name="Approve")
+    approve.click()
+    assert approve.is_disabled()
+    approve.click(force=True)  # a second click while pending does nothing
+    pg.wait_for_selector(".chip.approved")
+    assert pg.evaluate("window.__patches") == 1
+
+
+def test_failed_refresh_after_save_says_so_and_never_writes_twice(make_env, browser):
+    env = make_env(extracted=1)
+    pg = open_results(browser, env)
+    pg.evaluate(FAIL_RELOAD)
+    card = solver(pg)
+    card.get_by_role("button", name="Edit").click()
+    card.get_by_label("Your edited answer").fill("Gurobi")
+    card.get_by_role("button", name="Save").click()
+    card.locator(".review-actions [role=alert]:has-text('Saved, but refreshing failed. Reload the page.')").wait_for()
+    assert card.get_by_role("button", name="Save").is_disabled()  # no way to press it again
+    assert pg.evaluate("window.__patches") == 1

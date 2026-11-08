@@ -1,5 +1,5 @@
 # How the agent reads papers. Edited by hand; restart the app after a change.
-# A THESIS_... environment variable (for example THESIS_MAX_PAGES) wins over this file.
+# A THESIS_... environment variable (for example THESIS_MAX_PAGES) or a line in .env wins over this file.
 
 # Which model backend to use. "ollama" runs on this computer.
 provider: ollama
@@ -19,5 +19,5 @@ num_ctx: 16384
 # Characters of paper text sent per model call (at least 1000).
 chunk_chars: 12000
 
-# Papers longer than this many pages are cut off.
+# Papers with more pages than this (books) are skipped and reported, not read.
 max_pages: 80

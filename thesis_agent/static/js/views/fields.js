@@ -65,12 +65,13 @@ export function fieldsView() {
     $("fe-hash").textContent = out.prompt_hash;
     $("fe-path").textContent = out.path;
     renderList();
+    fail(out.warning || "");  // a file with every field switched off: shown here, the rows can be repaired
   }
 
   async function reload() {
     fail("");
     try { load(await get("/api/v1/fields")); say(""); }
-    catch (e) { fail(e.message); }
+    catch (e) { fail(e.message + " Fix the file by hand, or press Revert after fixing it."); }
   }
 
   async function save() {

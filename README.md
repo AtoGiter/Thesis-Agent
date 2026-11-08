@@ -38,7 +38,7 @@ Open http://127.0.0.1:8000/ while the server runs: the papers page (scan a folde
 
 - `config/fields.yaml`: the questions asked of every paper (16 today). To change them use the Fields page (papers read with older questions are marked "out of date"), or edit the file.
 - `config/prompts/system.md`: the instructions sent to the model. The prompt version (a short hash stored with each run) updates by itself when this file or a field changes.
-- `config/pipeline.yaml`: how papers are read: which model backend, how long one call may take, how much text per call, the page limit. It has a short comment on every line. Edit it and restart the app. A `THESIS_...` environment variable, for example `THESIS_MAX_PAGES`, wins over the file, then `.env`, then the file, then built-in defaults. If a file has a typo, the app says which file and which setting is wrong and does not start.
+- `config/pipeline.yaml`: how papers are read: which model backend, how long one call may take, how much text per call, the page limit. It has a short comment on every line. Edit it and restart the app. A `THESIS_...` variable, for example `THESIS_MAX_PAGES`, wins; then `.env`, then `config/pipeline.yaml`, then built-in defaults. If a file has a typo, the app says which file and which setting is wrong and does not start.
 
 ## Extracting papers
 

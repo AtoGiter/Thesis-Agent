@@ -164,6 +164,27 @@ def test_every_recipe_names_existing_files():
     assert checked >= 25
 
 
+def test_bare_module_names_and_test_function_names_in_recipes_exist():
+    files = {p.name for p in ROOT.rglob("*.py") if ".venv" not in p.parts and "egg-info" not in str(p)}
+    tests_text = "\n".join(p.read_text(encoding="utf-8") for p in (ROOT / "tests").glob("*.py"))
+    bare = [t for t in re.findall(r"`([^`\n]+)`", _recipes()) if re.fullmatch(r"[\w.]+\.py", t) and "/" not in t and "NN" not in t]
+    for name in bare:
+        assert name in files, f"recipe names a module that does not exist anywhere: {name}"
+    functions = [t for t in re.findall(r"`([^`\n]+)`", _recipes()) if re.fullmatch(r"test_\w+", t)]
+    assert functions, "the recipes should name at least one test function"
+    for fn in functions:
+        assert re.search(rf"^def {fn}\(", tests_text, re.M), f"recipe names a test that does not exist: {fn}"
+
+
+def test_docs_state_the_rules_the_code_follows():
+    assert "Only two rules are enforced by a test" in ARCH
+    assert "never commit, roll back or call `executescript`" in ARCH and "`store/migrations/*.py`" in ARCH
+    assert "every 2 s" in ARCH and "pauses while the browser tab is hidden" in ARCH and "newest job" in ARCH
+    assert "`params.id`" in ARCH and "`remote=False`" in ARCH and "X-Exported-Papers" in ARCH
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "wins; then `.env`, then `config/pipeline.yaml`, then built-in defaults" in readme
+
+
 # Every command line the README had before it was restructured (copied exactly).
 OLD_COMMANDS = [
     'python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"',

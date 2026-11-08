@@ -15,7 +15,7 @@ export const post = (path, body) => request("POST", path, body);
 export const put = (path, body) => request("PUT", path, body);
 export const patch = (path, body) => request("PATCH", path, body);
 
-// POST JSON, get a file back: { blob, filename, skipped } where skipped is the list of paper ids left out.
+// POST JSON, get a file back: { blob, filename, skipped, exported }: skipped is the list of paper ids left out, exported the count the server wrote.
 export async function postFile(path, body) {
   const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   if (!res.ok) {
@@ -24,5 +24,6 @@ export async function postFile(path, body) {
   }
   const named = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "");
   const skipped = (res.headers.get("X-Skipped-Papers") || "").split(",").filter(Boolean);
-  return { blob: await res.blob(), filename: named ? named[1] : "thesis-results.docx", skipped };
+  const exported = parseInt(res.headers.get("X-Exported-Papers") || "0", 10) || 0;
+  return { blob: await res.blob(), filename: named ? named[1] : "thesis-results.docx", skipped, exported };
 }

@@ -24,7 +24,7 @@ core       thesis_agent/core       schema, quotes, guard, budget, policy, errors
 
 `api -> jobs -> stages -> providers/store -> core`
 
-`core` imports nothing from the layers above it, and `providers` import only `core`; `tests/test_layout.py` enforces both. Next to the layers, `thesis_agent/config.py` (settings), `thesis_agent/pipeline.py` (reads `config/pipeline.yaml`), `thesis_agent/fields.py` (reads and writes `config/fields.yaml`), `thesis_agent/check_config.py`, `thesis_agent/folder_picker.py` and `thesis_agent/extract_cli.py` sit at the top of the package. The page itself is plain HTML, CSS and JavaScript in `thesis_agent/static/` (no build step).
+Only two rules are enforced by a test (`tests/test_layout.py`): `core` imports nothing from the layers above it, and `providers` import only `core`. The other arrows (for example, `stages` do not import `api`) are held by convention and by review. Next to the layers, `thesis_agent/config.py` (settings), `thesis_agent/pipeline.py` (reads `config/pipeline.yaml`), `thesis_agent/fields.py` (reads and writes `config/fields.yaml`), `thesis_agent/check_config.py`, `thesis_agent/folder_picker.py` and `thesis_agent/extract_cli.py` sit at the top of the package. The page itself is plain HTML, CSS and JavaScript in `thesis_agent/static/` (no build step).
 
 ## Where the data lives
 
@@ -64,7 +64,7 @@ Each recipe lists the files to touch and the test that must pass afterwards. Run
 ### Add or reword a field
 
 1. Use the Fields page, or edit `config/fields.yaml` (read and written by `thesis_agent/fields.py`). A field needs a unique `name` (lower case, digits, underscores), a `label`, a `group` and a `question`.
-2. Nothing else changes: the prompt, the results page, the API and the Word export follow the file. The prompt version changes, so papers read with the older questions are marked "out of date" until extracted again.
+2. A hand-edited file in which every field is switched off still opens on the Fields page, with a warning, so you can switch one on and save; extraction and `check_config` refuse it until then. Nothing else changes: the prompt, the results page, the API and the Word export follow the file. The prompt version changes, so papers read with the older questions are marked "out of date" until extracted again.
 3. Tests: `tests/test_fields.py`, `tests/test_api_fields.py`, and `tests/test_recipes.py` (`test_adding_a_field_in_yaml_appears_in_prompt_and_api`).
 
 ### Change the prompt
@@ -79,8 +79,9 @@ A provider is a model backend. Write a class with `name`, `model`, `remote` and 
 
 1. Register it in `thesis_agent/providers/registry.py` with `register("name", lambda settings, model: MyProvider(...))`.
 2. Select it with `provider: name` in `config/pipeline.yaml`. `make_provider(name, model, settings)` builds it for the command line and the job runner.
-3. The policy in `thesis_agent/core/policy.py` is fixed: a provider whose `remote` is true is refused for confidential or unreviewed papers and while `monthly_cap_eur` is 0, however it was registered. `/api/v1/models` lists Ollama models only.
-4. Tests: `tests/test_registry.py` and `tests/test_recipes.py` (`test_registering_a_fake_provider_makes_it_selectable`). In tests, `create_app(provider_factory=...)` still overrides the registry.
+3. The policy in `thesis_agent/core/policy.py` is fixed: a provider whose `remote` is true is refused for confidential or unreviewed papers and while `monthly_cap_eur` is 0, however it was registered. The policy trusts the flag, so a factory that reports `remote=False` for a service that is in fact remote bypasses it; keeping `remote` true for every non-local backend is the registrant's responsibility. `/api/v1/models` lists Ollama models only.
+4. Names are normalised with `strip().lower()` when registering and looking up (and for the `provider:` value), so `Claude ` and `claude` are the same provider. If a factory raises, `make_provider` reports it as a plain `ConfigError` ("The provider "name" could not be started: ...") naming the provider.
+5. Tests: `tests/test_registry.py` and `tests/test_recipes.py` (`test_registering_a_fake_provider_makes_it_selectable`). In tests, `create_app(provider_factory=...)` still overrides the registry.
 
 ### Change a setting
 
@@ -104,9 +105,9 @@ Background jobs live in the table `jobs` and run one at a time on one worker thr
 A view is a page of the web app, for example Papers or Jobs.
 
 1. Add a file in `thesis_agent/static/js/views/` that exports a function `(params) => void | (() => void)` rendering into `#app`. Build nodes with `el()` from `thesis_agent/static/js/components/el.js`; never use innerHTML.
-2. Register it in `thesis_agent/static/js/main.js` with `register("name", fn)`. It is reachable at `#/name` (a numeric second segment arrives as `params.id`). Add a `<a data-route="name">` to the nav in `thesis_agent/static/index.html` if it needs a menu entry. The package-data glob in `pyproject.toml` already ships `static/js/views/*.js`.
+2. Register it in `thesis_agent/static/js/main.js` with `register("name", fn)`. It is reachable at `#/name`. The router (`thesis_agent/static/js/router.js`) passes the view one object: a second segment that is a plain number of 1 to 9 digits arrives as `params.id` (a string, for example `#/papers/3` gives `{ id: "3" }`); anything else is dropped and the view gets `{}`. Add a `<a data-route="name">` to the nav in `thesis_agent/static/index.html` if it needs a menu entry. The package-data glob in `pyproject.toml` already ships `static/js/views/*.js`.
 3. If the view starts timers, requests or store subscriptions, return a cleanup function; the router calls it before the next view. Async code must check the DOM is still there.
-4. The job bar (`thesis_agent/static/js/components/job-bar.js`) sits in the header of every view: call `trackJob(jobId)` after `POST /api/v1/jobs`. A view that shows data a job changes does `subscribe(refresh)` (from `thesis_agent/static/js/store.js`) and returns the unsubscribe function as its cleanup.
+4. The job bar (`thesis_agent/static/js/components/job-bar.js`) sits in the header of every view: call `trackJob(jobId)` after `POST /api/v1/jobs`. It polls `GET /api/v1/jobs/{id}` every 2 s, one request at a time (the next poll is scheduled only when the previous one ended), pauses while the browser tab is hidden, and on page load attaches to the newest job if that is queued or running. A view that shows data a job changes does `subscribe(refresh)` (from `thesis_agent/static/js/store.js`) and returns the unsubscribe function as its cleanup.
 5. The model list comes from `GET /api/v1/models` (`thesis_agent/api/routes_models.py`), which asks Ollama with a 2 s timeout; tests set `app.state.http_transport` to an `httpx.MockTransport`. The Model box (`thesis_agent/static/js/components/model-control.js`) remembers its choice in `localStorage`, guarded so the page works with storage blocked.
 6. Test: `tests/test_ui_shell.py` (a headless browser; needs `.venv/bin/playwright install chromium` once).
 
@@ -117,7 +118,7 @@ Every colour, size, radius, font and spacing value is a CSS custom property in `
 ### Change the database
 
 1. Add a numbered file in `thesis_agent/store/migrations/`: `NNN_name.sql`, or `NNN_name.py` exposing `run(conn)`. Take the next free number; never edit one that was already applied.
-2. Each file runs once in its own transaction and is recorded in `schema_version`; `connect()` (`thesis_agent/store/db.py`) applies pending ones, `thesis_agent/store/migrations.py` does the work.
+2. Each file runs once in its own transaction and is recorded in `schema_version`; `connect()` (`thesis_agent/store/db.py`) applies pending ones, `thesis_agent/store/migrations.py` does the work. A `.py` migration runs inside the runner's transaction, so its `run(conn)` must never commit, roll back or call `executescript` (which commits first); it only executes statements, and the runner commits or rolls back. The package-data list in `pyproject.toml` already covers `store/migrations/*.sql` and `store/migrations/*.py`, so a new file ships without further changes.
 3. Read and write the new data in `thesis_agent/store/runs.py` or `thesis_agent/store/reviews.py` (no function commits beyond its own `with conn:` block).
 4. Tests: `tests/test_migrations.py` (its expected list of migration names needs the new one) and `tests/test_recipes.py` (`test_new_migration_file_is_applied`).
 
@@ -125,7 +126,7 @@ Every colour, size, radius, font and spacing value is a CSS custom property in `
 
 1. Edit `thesis_agent/stages/export_docx.py` (`build_docx`, using python-docx). Every string passes through `clean()`, which drops characters XML cannot hold.
 2. The data comes from `build_extraction_view` in `thesis_agent/stages/views.py`, the same effective view the results page uses, so edits and notes need no extra code.
-3. `POST /api/v1/exports/docx` (`thesis_agent/api/routes_export.py`) builds the file in memory and writes nothing to disk.
+3. `POST /api/v1/exports/docx` (`thesis_agent/api/routes_export.py`) builds the file in memory and writes nothing to disk. The response carries `X-Exported-Papers` (how many papers are in the file) and `X-Skipped-Papers` (ids left out because they have no finished run); the papers page reads both.
 4. Tests: `tests/test_export_docx.py`, `tests/test_api_export.py`.
 
 ### Teach the page a new API field

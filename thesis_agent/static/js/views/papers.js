@@ -181,25 +181,27 @@ async function bulk(label) {
 
 let exporting = false;
 
-async function exportDocx(ids) {
+async function exportDocx(ids, pressed) {
   if (exporting) return;
   exporting = true;
   const buttons = ["export-all", "bulk-export"].map($).filter(Boolean);
   buttons.forEach((b) => { b.disabled = true; });
   setMsg("Preparing the Word document…");
   try {
-    const asked = ids ? ids.length : currentPapers.filter((p) => p.extracted).length;
     const r = await postFile("/api/v1/exports/docx", { paper_ids: ids, include_evidence: $("export-quotes").checked });
     const url = URL.createObjectURL(r.blob);
     const a = document.createElement("a");
     a.href = url; a.download = r.filename; a.style.display = "none";
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    const done = Math.max(asked - r.skipped.length, 0);
-    setMsg("Saved " + r.filename + ". " + done + (done === 1 ? " paper" : " papers") + " exported, "
+    setMsg("Saved " + r.filename + ". " + r.exported + (r.exported === 1 ? " paper" : " papers") + " exported, "
       + r.skipped.length + " skipped (no results yet).");
   } catch (e) { setMsg(e.message, true); }
-  finally { exporting = false; buttons.forEach((b) => { b.disabled = false; }); }
+  finally {
+    exporting = false;
+    buttons.forEach((b) => { b.disabled = false; });
+    if (pressed && $("rows")) pressed.focus();  // a disabled button loses focus; give it back to the one that was pressed
+  }
 }
 
 async function classify(id, label) {
@@ -215,8 +217,8 @@ function wire() {
     renderRows(currentPapers); updateSelection();
   });
   $("bulk-extract").addEventListener("click", extractSelected);
-  $("bulk-export").addEventListener("click", () => exportDocx([...selected]));
-  $("export-all").addEventListener("click", () => exportDocx(null));
+  $("bulk-export").addEventListener("click", (ev) => exportDocx([...selected], ev.currentTarget));
+  $("export-all").addEventListener("click", (ev) => exportDocx(null, ev.currentTarget));
   $("export-quotes").addEventListener("change", (ev) => writePref(QUOTES_PREF, ev.target.checked ? "1" : "0"));
   $("bulk-conf").addEventListener("click", () => bulk("confidential"));
   $("bulk-ok").addEventListener("click", () => bulk("unclassified"));

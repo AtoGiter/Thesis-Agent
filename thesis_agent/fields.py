@@ -66,7 +66,11 @@ def _one(item: object, index: int, shown: str) -> FieldSpec:
     return spec
 
 
-def check_fields(items: object, shown: str) -> list[FieldSpec]:
+NO_ENABLED = "At least one field must be enabled."
+
+
+def _check_list(items: object, shown: str) -> list[FieldSpec]:
+    """Every rule except "one field must be enabled" (a hand-edited file may break that one; the page can repair it)."""
     if not isinstance(items, list) or not items:
         raise ConfigError(f'{shown}: expected a list called "fields" with at least one field.')
     if len(items) > MAX_FIELDS:
@@ -82,13 +86,17 @@ def check_fields(items: object, shown: str) -> list[FieldSpec]:
         if key in questions:
             raise ConfigError(f'{shown}: fields "{questions[key].name}" and "{s.name}" ask the same question.')
         questions[key] = s
-    if not any(s.enabled for s in specs):
-        raise ConfigError(f"{shown}: At least one field must be enabled.")
     return specs
 
 
-def load_all_fields(path: Path) -> list[FieldSpec]:
-    """Return every field, disabled ones included, in file order. Raise ConfigError with a plain message."""
+def check_fields(items: object, shown: str) -> list[FieldSpec]:
+    specs = _check_list(items, shown)
+    if not any(s.enabled for s in specs):
+        raise ConfigError(f"{shown}: {NO_ENABLED}")
+    return specs
+
+
+def _read(path: Path, strict: bool) -> list[FieldSpec]:
     path = Path(path)
     shown = str(path)
     if not path.is_file():
@@ -98,12 +106,20 @@ def load_all_fields(path: Path) -> list[FieldSpec]:
     except (yaml.YAMLError, UnicodeDecodeError) as e:
         reason = " ".join(str(e).split())
         raise ConfigError(f"{shown} could not be read: {reason}.") from None
-    return check_fields(data.get("fields") if isinstance(data, dict) else None, shown)
+    items = data.get("fields") if isinstance(data, dict) else None
+    return (check_fields if strict else _check_list)(items, shown)
+
+
+def load_all_fields(path: Path) -> list[FieldSpec]:
+    """Return every field, disabled ones included, in file order. Raise ConfigError with a plain message.
+    A file whose fields are all disabled is returned as it is, so the Fields page can show and repair it;
+    load_fields, check_fields and write_fields refuse it."""
+    return _read(path, strict=False)
 
 
 def load_fields(path: Path) -> list[FieldSpec]:
     """Return the enabled fields in file order. Raise ConfigError with a plain message on any problem."""
-    return [s for s in load_all_fields(path) if s.enabled]
+    return [s for s in _read(path, strict=True) if s.enabled]
 
 
 class _Dumper(yaml.SafeDumper):
@@ -134,7 +150,7 @@ def write_fields(path: Path, fields: list[FieldSpec]) -> None:
             fh.flush()
             os.fsync(fh.fileno())
         try:
-            load_all_fields(tmp)
+            _read(tmp, strict=True)
         except ConfigError as e:  # report the real file, not the temp one
             raise ConfigError(str(e).replace(str(tmp), str(path))) from None
         if path.exists():

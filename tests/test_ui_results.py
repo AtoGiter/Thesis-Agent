@@ -407,15 +407,24 @@ def test_cancelling_text_stays_until_the_job_ends(make_env, browser):
     env = make_env()
     pg = page_of(browser, env)
     pg.wait_for_selector("#rows input[type=checkbox]")
+    # Count the job polls whose answer the page has fully processed, so the test waits for state, not for time.
+    pg.evaluate("""() => { window.__polls = 0; const f = window.fetch;
+      window.fetch = (u, o) => {
+        const p = f(u, o);
+        if (!/\\/api\\/v1\\/jobs\\/1(\\?|$)/.test(String(u)) || (o && o.method && o.method !== 'GET')) return p;
+        return p.then((r) => { const j = r.json.bind(r); r.json = () => j().then((d) => { window.__polls++; return d; }); return r; });
+      }; }""")
     pg.fill("#model", "fake-model")
     row(pg, "a.pdf").get_by_role("button", name="Extract", exact=False).first.click()
     pg.wait_for_selector("#job-bar:has-text('Paper 1 of 1')")
-    with pg.expect_response(lambda r: r.url.endswith("/api/v1/jobs/1/cancel")):
-        pg.click("#job-bar button:has-text('Cancel')")
+    assert env.provider.started.wait(10)  # the model call is blocked now, so the job cannot end before the gate opens
+    pg.click("#job-bar button:has-text('Cancel')")
     want = "Cancelling… (it stops after the current step)"
-    assert pg.inner_text("#job-bar .job-text") == want
-    with pg.expect_response(lambda r: r.url.split("?")[0].endswith("/api/v1/jobs/1") and r.request.method == "GET"):
-        pass  # one more poll happens while the model call is still blocked
+    pg.wait_for_function("(w) => document.querySelector('#job-bar .job-text')?.textContent === w "
+                         "&& document.querySelector('#job-bar button')?.disabled === true", arg=want)
+    seen = pg.evaluate("window.__polls")
+    pg.wait_for_function("(n) => window.__polls > n", arg=seen)  # a later poll answered while the model is still blocked
+    pg.evaluate("new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))")  # let the page draw it
     assert pg.inner_text("#job-bar .job-text") == want
     assert pg.locator("#job-bar button").is_disabled()
     env.provider.gate.set()

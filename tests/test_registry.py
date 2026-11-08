@@ -96,3 +96,39 @@ def test_policy_blocks_remote_registered_provider_for_confidential_paper_even_wi
     with pytest.raises(ConfidentialPaperError):
         extract_paper(conn, pid, registry.make_provider("remotey", "m", st), st, budget=BudgetGuard(conn, 10.0), fields=FIELDS, template=TEMPLATE)
     assert fake.calls == []
+
+
+def test_names_are_normalised_with_strip_and_lower(clean_registry):
+    fake = FakeProvider(["{}"])
+    registry.register("  MyBackend ", lambda s, m: fake)
+    assert "mybackend" in registry.registered_names() and "  MyBackend " not in registry.registered_names()
+    assert registry.make_provider("MYBACKEND", "m", Settings()) is fake
+    assert registry.make_provider(" mybackend\n", "m", Settings()) is fake
+    with pytest.raises(ValueError):
+        registry.register("MyBackend", lambda s, m: fake)
+    registry.unregister(" MYbackend ")
+    assert "mybackend" not in registry.registered_names()
+    assert isinstance(registry.make_provider("Ollama ", "m", Settings()), OllamaProvider)
+
+
+def test_factory_exception_becomes_a_plain_config_error(clean_registry):
+    def broken(settings, model):
+        raise KeyError("api_key")
+
+    registry.register("Broken", broken)
+    with pytest.raises(ConfigError) as e:
+        registry.make_provider("broken", "m", Settings())
+    assert str(e.value) == 'The provider "broken" could not be started: \'api_key\'.'
+    registry.register("quiet", lambda s, m: (_ for _ in ()).throw(RuntimeError("no key set.")))
+    with pytest.raises(ConfigError, match='The provider "quiet" could not be started: no key set.$'):
+        registry.make_provider("quiet", "m", Settings())
+
+
+def test_a_config_error_from_a_factory_is_passed_on_unchanged(clean_registry):
+    def refuses(settings, model):
+        raise ConfigError("Set THESIS_X first.")
+
+    registry.register("refuses", refuses)
+    with pytest.raises(ConfigError) as e:
+        registry.make_provider("refuses", "m", Settings())
+    assert str(e.value) == "Set THESIS_X first."
