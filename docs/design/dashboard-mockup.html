@@ -31,6 +31,7 @@
   .tick { stroke:var(--ink-3); stroke-width:1; } .needle { stroke:var(--ink); stroke-width:1.4; stroke-linecap:round; transform-origin:60px 60px; } .tmark { stroke:var(--acc); stroke-width:2; }
   .num { fill:var(--ink); font-size:17px; font-weight:600; text-anchor:middle; } .num .u { fill:var(--acc); font-size:9px; } .sub { fill:var(--ink-2); font-size:7.5px; text-anchor:middle; } .end { fill:var(--ink-3); font-size:6px; text-anchor:middle; }
   .w.rd { display:flex; align-items:center; justify-content:space-between; gap:10px; text-align:left; min-height:60px; }
+  .digits { align-items:baseline; gap:6px; } .rnum { font:600 26px/1 -apple-system,"SF Pro Display",sans-serif; color:#fff; font-variant-numeric:tabular-nums; letter-spacing:-.01em; } body.light .rnum { color:var(--ink); } .runit { font:500 12px -apple-system,sans-serif; color:var(--ink-2); }
   .w.rd { flex-wrap:wrap; } .w.rd .ctl { flex-basis:100%; }
   .w.rd .t { margin:0; } .w.rd .h { margin:2px 0 0; } .digits { display:flex; gap:3px; align-items:center; } .digits svg { height:28px; width:auto; }
   .sgon { fill:var(--acc); filter:drop-shadow(0 0 3px var(--acc)); } .sgoff { fill:var(--hair-2); }
@@ -88,7 +89,7 @@
       { k:'quotes', t:'Quotes verified', d:'g', v:100, n:'100', u:'%', sub:'270 of 270', h:'answers backed by a quote' },
       { k:'reviewed', t:'Reviewed by you', d:'g', v:8, n:'8', u:'%', sub:'22 of 270', h:'approved or edited answers' },
       { k:'pace', t:'Reading pace', d:'g', v:60, n:'3.0', u:'/wk', sub:'4-week avg 2.5', h:'papers per week' },
-      { k:'total', t:'Papers', d:'r', n:'14', h:'in your library' }, { k:'unread', t:'Not read yet', d:'r', n:'04', h:'4 are long books' },
+      { k:'total', t:'Papers', d:'r', n:'14', h:'in your library' }, { k:'unread', t:'Not read yet', d:'r', n:'4', h:'4 are long books' },
       { k:'answers', t:'Answers', d:'r', n:'270', h:'from 10 papers' }, { k:'quotes_n', t:'Quotes', d:'r', n:'539', h:'verbatim, with pages' },
       { k:'last', t:'Last extraction', d:'r', n:'08.11', h:'day.month' }, { k:'solver', t:'Most used solver', d:'r', n:'4', word:'Gurobi', h:'in 4 of 10 papers' }
     ],
@@ -99,7 +100,7 @@
       { k:'m1', t:'Chapters written', d:'g', v:33, n:'2', u:'/6', sub:'manual', h:'updated 07.11', manual:true },
       { k:'m2', t:'Words written', d:'g', v:67, n:'8000', u:'/12000', sub:'manual', h:'updated 08.11', manual:true },
       { k:'left', t:'Days left', d:'r', n:'117', h:'until the deadline' }, { k:'dl', t:'Deadline', d:'r', n:'05.04.27', h:'day.month.year' },
-      { k:'st', t:'Start', d:'r', n:'06.10.26', h:'day.month.year' }, { k:'open', t:'Open tasks', d:'r', n:'02', h:'in the agenda' },
+      { k:'st', t:'Start', d:'r', n:'06.10.26', h:'day.month.year' }, { k:'open', t:'Open tasks', d:'r', n:'2', h:'in the agenda' },
       { k:'sup', t:'Supervisor meetings', d:'r', n:'3', h:'of 8 planned', manual:true }
     ]
   };
@@ -134,7 +135,7 @@
       ws.forEach(function (x) { var w=x[0], i=x[1], e=document.createElement('div'); e.className='w'+(grp[0]==='r'?' rd':'');
         if (grp[0]==='g') { var t=document.createElement('div'); t.className='t'; t.textContent=w.t; w._t=t; e.innerHTML = gauge(w); e.appendChild(t); var hh=document.createElement('div'); hh.className='h'; hh.textContent=w.h; e.appendChild(hh); }
         else { var tx=document.createElement('div'); var t2=document.createElement('div'); t2.className='t'; t2.textContent=w.t; w._t=t2; var h2=document.createElement('div'); h2.className='h'; h2.textContent=w.h; tx.appendChild(t2); tx.appendChild(h2); e.appendChild(tx);
-          var dg=document.createElement('div'); dg.className='digits'; if (w.word){ var ww=document.createElement('b'); ww.textContent=w.word; ww.style.marginRight='6px'; dg.appendChild(ww); } w.n.split('').forEach(function(c){ dg.appendChild(digit(c)); }); e.appendChild(dg); e.setAttribute('aria-label', w.t+': '+w.n); }
+          var dg=document.createElement('div'); dg.className='digits'; if (w.word){ var ww=document.createElement('b'); ww.textContent=w.word; ww.style.marginRight='6px'; dg.appendChild(ww); } var RU = { total:'papers', unread:'papers', answers:'answers', quotes_n:'quotes', last:'', solver:'papers', left:'days', dl:'', st:'', open:'tasks', sup:'meetings' }; var nn=document.createElement('span'); nn.className='rnum'; nn.textContent=w.n; dg.appendChild(nn); var ru=RU[w.k]; if (ru) { var uu=document.createElement('span'); uu.className='runit'; uu.textContent=ru; dg.appendChild(uu); } e.appendChild(dg); e.setAttribute('aria-label', w.t+': '+w.n+(ru?' '+ru:'')); }
         e.appendChild(ctl(w,i)); g.appendChild(e); });
       if (grp[0]==='g') { var add=document.createElement('button'); add.type='button'; add.className='addtile'; var ic=document.createElement('span'); ic.className='ic'; ic.appendChild(svg('plus')); add.appendChild(ic); add.appendChild(document.createTextNode('Add widget')); add.addEventListener('click', openCat); g.appendChild(add); }
       board.appendChild(g); });
