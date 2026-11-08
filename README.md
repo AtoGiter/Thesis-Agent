@@ -40,6 +40,8 @@ It answers with `{"id": 1}`. Look at progress with `curl http://127.0.0.1:8000/a
 
 To change what is asked, use the Fields page (papers read with older questions are marked "out of date"), or edit `config/fields.yaml` or `config/prompts/system.md`; the prompt version (a short hash stored with each extraction) updates by itself.
 
+To change how papers are read (which model backend, how long one call may take, how much text per call, the page limit), edit `config/pipeline.yaml` and restart the app. It has a short comment on every line. A `THESIS_...` environment variable, for example `THESIS_MAX_PAGES`, wins over the file. If the file has a typo, the app says which line setting is wrong and does not start.
+
 Each field has its own question (listed in `config/fields.yaml`, shown on the results page), and one passage of the paper can back only one field.
 
 - Whole-paper: contribution (what is new), methodology (mathematical and physical approach), main results, outlook and future work.

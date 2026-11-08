@@ -89,3 +89,20 @@ def test_bad_fields_file_prints_one_line_and_exits_2(env, tmp_path, monkeypatch,
     rc = main(["--all"], provider=FakeProvider([GOOD]))
     err = capsys.readouterr().err
     assert rc == 2 and "fields.yaml" in err and len(err.strip().splitlines()) == 1
+
+
+def test_cli_unknown_provider_exits_2_with_one_line(env, capsys, monkeypatch):
+    monkeypatch.setenv("THESIS_LLM_PROVIDER", "claude")
+    rc = main(["--paper", "1", "--model", "m"])
+    err = capsys.readouterr().err
+    assert rc == 2 and 'Unknown provider "claude"' in err and "pipeline.yaml" in err
+    assert len(err.strip().splitlines()) == 1
+
+
+def test_cli_broken_pipeline_yaml_exits_2_with_one_line(env, capsys, monkeypatch, tmp_path):
+    bad = tmp_path / "pipeline.yaml"
+    bad.write_text("bogus: 1\n")
+    monkeypatch.setenv("THESIS_PIPELINE_PATH", str(bad))
+    rc = main(["--paper", "1", "--model", "m"])
+    err = capsys.readouterr().err
+    assert rc == 2 and "bogus" in err and len(err.strip().splitlines()) == 1

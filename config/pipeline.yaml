@@ -1,0 +1,23 @@
+# How the agent reads papers. Edited by hand; restart the app after a change.
+# A THESIS_... environment variable (for example THESIS_MAX_PAGES) wins over this file.
+
+# Which model backend to use. "ollama" runs on this computer.
+provider: ollama
+
+# Model name (see: ollama list). null means you choose it in the app or with --model.
+model: null
+
+# true lets models such as qwen3 "think" before answering. Much slower; keep false.
+think: false
+
+# Seconds one model call may take before it is given up.
+timeout_s: 1200
+
+# How much text the model can read at once (tokens).
+num_ctx: 16384
+
+# Characters of paper text sent per model call (at least 1000).
+chunk_chars: 12000
+
+# Papers longer than this many pages are cut off.
+max_pages: 80

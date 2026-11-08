@@ -19,12 +19,14 @@ class OllamaProvider:
         timeout_s: float = 300.0,
         transport: httpx.BaseTransport | None = None,
         num_ctx: int = 16384,
+        think: bool = False,
     ) -> None:
         self.host = host.rstrip("/")
         self.model = model
         self.timeout_s = timeout_s
         self.transport = transport
         self.num_ctx = num_ctx
+        self.think = think
 
     @property
     def remote(self) -> bool:
@@ -37,7 +39,7 @@ class OllamaProvider:
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
             "stream": False,
             "format": "json",
-            "think": False,  # qwen3-style models otherwise spend minutes "thinking" before answering
+            "think": self.think,  # False by default: qwen3-style models otherwise spend minutes "thinking"
             "options": {"temperature": 0, "num_ctx": self.num_ctx},
         }
         try:

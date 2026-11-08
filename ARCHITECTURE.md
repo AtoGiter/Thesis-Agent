@@ -9,7 +9,7 @@ jobs       thesis_agent/jobs       background work (planned)
   |
 stages     thesis_agent/stages     ingest, parse, chunking, prompts, extract
   |
-providers  thesis_agent/providers  model backends (base, ollama)      store  thesis_agent/store  SQLite access
+providers  thesis_agent/providers  model backends (base, ollama, registry)      store  thesis_agent/store  SQLite access
   \                                 /
 core       thesis_agent/core       schema, quotes, guard, budget, policy
 ```
@@ -19,12 +19,14 @@ core       thesis_agent/core       schema, quotes, guard, budget, policy
 `api -> jobs -> stages -> providers/store -> core`
 
 `core` imports nothing from the other layers; `tests/test_layout.py` enforces this.
-`config.py`, `folder_picker.py` and `extract_cli.py` sit at the package top level.
+`config.py`, `pipeline.py`, `folder_picker.py` and `extract_cli.py` sit at the package top level.
 
 ## Recipes
 
 - Change the database: add a numbered file in `store/migrations/` (`NNN_name.sql`, or `NNN_name.py` exposing `run(conn)`). Never edit an applied one. Each runs once in its own transaction and is recorded in `schema_version`; `connect()` applies pending ones.
 - Results tables: `runs` (one extraction attempt per paper, with `prompt_hash` and status), `claims` (one row per field value or `limitation`, ordered by `position`), `evidence` (supporting passages of a claim, first is the main one), `chunk_results` (raw per-chunk output) and `reviews` (approve/edit/note on a claim) live in migration 002 and are read and written through `store/runs.py` (no function commits on its own beyond its own `with conn:` block). Migration 003 imported the old one-row-per-paper `extractions` table; that table stays but is unused. `current_run` is the latest run with status `done`. Extraction creates one run per attempt (skipped and failed attempts included, unchanged skips and refused or unreadable papers excepted) and never writes `extractions`. Each model reply that parsed as a JSON object is saved to `chunk_results` (with the sha256 of the chunk text) before it is merged; a run that ended `interrupted` (timeout, Ollama down, Ctrl-C) is resumed by the next `extract_paper` call with the same paper, model and prompt hash, which reuses the run row, skips the saved chunks and merges them exactly like live replies. A bug-failed run is never resumed, `force` ignores saved chunks, and if any saved chunk's sha differs from the current chunking (changed `chunk_chars`, parser output or paper) a fresh run starts instead.
+- Add a provider: one file in `providers/` plus one `register` line. Write a class with `name`, `model`, `remote` and `complete_json(system, user)`, then call `register("name", lambda settings, model: MyProvider(...))` in `providers/registry.py`; `make_provider(name, model, settings)` builds it for the CLI and the job runner (`create_app(provider_factory=...)` still overrides this in tests). The policy wrapper is unchanged: a provider whose `remote` is true is refused for confidential or unreviewed papers and while `monthly_cap_eur` is 0, however it was registered. `/api/v1/models` lists Ollama models only.
+- Change a setting: edit `config/pipeline.yaml` (provider, model, think, timeout_s, num_ctx, chunk_chars, max_pages, ollama_host; loaded by `thesis_agent/pipeline.py`, unknown keys are refused), or set a `THESIS_...` environment variable, which wins. Order: environment, then `.env`, then `pipeline.yaml`, then built-in defaults. A missing file means defaults; a broken one stops the CLI (exit 2), the server and each job with a plain message.
 - Add or reword a field, or change a question: use the Fields page or edit `config/fields.yaml` (loaded and written by `thesis_agent/fields.py`); papers read with older questions are marked out of date.
 - Tables: `stages/parse.py` renders every table PyMuPDF finds as a `[[TABLE n]]` Markdown block appended to the page text (bump `PARSER_VERSION` when parsed text changes); `core/quotes.py` verifies a quote containing `|` as one table row.
 - Change the prompt: edit `config/prompts/system.md` or `config/fields.yaml`; the version updates by itself.

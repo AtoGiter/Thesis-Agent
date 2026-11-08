@@ -204,6 +204,19 @@ def test_job_fails_plainly_when_fields_file_is_broken(env):
     assert job["status"] == "failed" and "fields.yaml" in job["error"]
 
 
+def test_job_with_unknown_provider_fails_with_plain_message(env):
+    settings, make = env
+    settings.llm_provider = "claude"
+    r = JobRunner(settings.db_path, settings)  # the real construction path, no test factory
+    try:
+        r.start()
+        job = wait_for(r, r.enqueue("extract", {"paper_ids": [1], "model": "m", "force": False}))
+    finally:
+        r.stop(timeout=5)
+    assert job["status"] == "failed"
+    assert 'Unknown provider "claude"' in job["error"] and "pipeline.yaml" in job["error"]
+
+
 def test_job_fails_when_no_model(env):
     settings, make = env
     r = make()

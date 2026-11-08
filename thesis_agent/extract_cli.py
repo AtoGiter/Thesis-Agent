@@ -13,7 +13,7 @@ from thesis_agent.stages.extract import extract_paper
 from thesis_agent.core.guard import ConfidentialPaperError
 from thesis_agent.core.policy import ProviderPolicyError
 from thesis_agent.providers.base import LLMProvider
-from thesis_agent.providers.ollama import OllamaProvider
+from thesis_agent.providers.registry import make_provider
 
 
 def main(argv: list[str] | None = None, provider: LLMProvider | None = None) -> int:
@@ -27,8 +27,8 @@ def main(argv: list[str] | None = None, provider: LLMProvider | None = None) -> 
     if not args.paper and not args.all:
         print("Choose --paper ID (repeatable) or --all.", file=sys.stderr)
         return 2
-    settings = Settings()
     try:
+        settings = Settings()
         fields = load_fields(settings.fields_path)
         template = settings.template_path.read_text(encoding="utf-8")
     except ConfigError as e:
@@ -42,7 +42,11 @@ def main(argv: list[str] | None = None, provider: LLMProvider | None = None) -> 
         if not model:
             print("Pass --model NAME (the model you downloaded; run 'ollama list' to see it).", file=sys.stderr)
             return 2
-        provider = OllamaProvider(settings.ollama_host, model, timeout_s=settings.ollama_timeout_s, num_ctx=settings.ollama_num_ctx)
+        try:
+            provider = make_provider(settings.llm_provider, model, settings)
+        except ConfigError as e:
+            print(" ".join(str(e).split()), file=sys.stderr)
+            return 2
 
     conn = connect(settings.db_path)
     budget = BudgetGuard(conn, settings.monthly_cap_eur)

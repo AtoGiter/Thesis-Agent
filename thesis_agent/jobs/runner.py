@@ -33,9 +33,8 @@ def _now() -> str:
 
 def _default_factory(settings: Settings) -> Callable[[str], LLMProvider]:
     def build(model: str) -> LLMProvider:
-        from thesis_agent.providers.ollama import OllamaProvider
-        return OllamaProvider(settings.ollama_host, model, timeout_s=settings.ollama_timeout_s,
-                              num_ctx=settings.ollama_num_ctx)
+        from thesis_agent.providers.registry import make_provider
+        return make_provider(settings.llm_provider, model, settings)
     return build
 
 
@@ -191,6 +190,8 @@ class JobRunner:
             return self._finish(conn, job_id, "failed", " ".join(str(e).split()))
         try:
             provider = self.provider_factory(model)
+        except ConfigError as e:
+            return self._finish(conn, job_id, "failed", " ".join(str(e).split()))
         except Exception as e:
             return self._finish(conn, job_id, "failed", f"The model could not be set up: {e}")
         budget = BudgetGuard(conn, settings.monthly_cap_eur)

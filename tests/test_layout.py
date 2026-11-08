@@ -7,7 +7,7 @@ import pytest
 MODULES = [
     "thesis_agent.core.schema", "thesis_agent.core.quotes", "thesis_agent.core.guard",
     "thesis_agent.core.budget", "thesis_agent.core.policy",
-    "thesis_agent.providers.base", "thesis_agent.providers.ollama",
+    "thesis_agent.providers.base", "thesis_agent.providers.ollama", "thesis_agent.providers.registry",
     "thesis_agent.stages.ingest", "thesis_agent.stages.parse", "thesis_agent.stages.chunking",
     "thesis_agent.stages.prompts", "thesis_agent.stages.extract",
     "thesis_agent.store.db", "thesis_agent.api.app",

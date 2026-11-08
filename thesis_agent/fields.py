@@ -8,6 +8,8 @@ from pathlib import Path
 import yaml
 from pydantic import BaseModel, ConfigDict, StrictBool, ValidationError
 
+from thesis_agent.core.errors import ConfigError  # noqa: F401  (re-exported: fields.ConfigError still works)
+
 ALLOWED = ("name", "label", "group", "question", "hint", "enabled")
 NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 MAX_FIELDS = 60
@@ -16,10 +18,6 @@ HEADER = (
     "# Edited from the Fields page or by hand. Saving from the page rewrites this file, "
     "so hand-written comments are lost.\n"
 )
-
-
-class ConfigError(Exception):
-    """The fields file is missing or wrong. The message is plain English for the owner."""
 
 
 class FieldSpec(BaseModel):

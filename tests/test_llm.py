@@ -169,3 +169,26 @@ def test_remote_provider_blocked_when_cap_is_zero_even_with_zero_estimate(conn):
     pid = _paper(conn, "unclassified")
     with pytest.raises(BudgetExceeded, match="free mode"):
         ensure_allowed(conn, FakeProvider(["{}"], remote=True), pid, _budget(conn, 0.0))
+
+
+@pytest.mark.parametrize("think", [True, False])
+def test_think_flag_sent_in_request(think):
+    seen = {}
+
+    def handler(request):
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"message": {"content": "{}"}})
+
+    _ollama(handler, think=think).complete_json("s", "u")
+    assert seen["body"]["think"] is think
+
+
+def test_think_defaults_to_false():
+    seen = {}
+
+    def handler(request):
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"message": {"content": "{}"}})
+
+    _ollama(handler).complete_json("s", "u")
+    assert seen["body"]["think"] is False
