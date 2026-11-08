@@ -159,6 +159,29 @@ body.on-panel .ask-error { border: var(--border-width) dashed var(--panel-edge);
   background: var(--panel-well); border: var(--border-width) solid var(--panel-line); border-radius: var(--panel-radius-lg); }
 .panel-dashboard .panel-plate { width: var(--panel-plate-w); }
 
+/* shared cards and the job bar: words on the old pages, symbols on the panel (components/panel/sym.js) */
+.sym-only { display: none; }
+body.on-panel .sym-only { display: inline-grid; place-items: center; vertical-align: middle; margin-right: var(--space-2); }
+body.on-panel .sym-only .panel-icon { width: var(--panel-icon-sm); height: var(--panel-icon-sm); }
+body.on-panel .word-only { display: none; }
+body.on-panel .word-sr { position: absolute; width: var(--sr-size); height: var(--sr-size); overflow: hidden; clip: rect(0, 0, 0, 0);
+  white-space: nowrap; }
+body.on-panel button .sym-only { margin-right: 0; }
+body.on-panel .sym-button { font-size: 0; line-height: 0; }
+body.on-panel .sym-only[tabindex]:focus-visible { outline: var(--focus-width) solid var(--panel-accent); outline-offset: var(--focus-offset); }
+body.on-panel .brainstorm-badge { background: transparent; color: var(--panel-accent); padding: 0; }
+body.on-panel .job-line { display: flex; align-items: center; gap: var(--space-5); }
+body.on-panel .job-sym { display: inline-flex; align-items: center; gap: var(--space-3); }
+body.on-panel .job-num { font-variant-numeric: tabular-nums; margin-right: var(--space-3); }
+.job-progress { display: inline-block; width: var(--panel-progress-w); height: var(--panel-progress-h); border-radius: var(--radius-pill);
+  background: var(--panel-line); overflow: hidden; }
+.job-progress i { display: block; height: var(--panel-full); background: var(--panel-accent); }
+body.on-panel .job-line [role="alert"], body.on-panel .cancel-error, .panel-message:not(:empty) {
+  display: inline-flex; align-items: center; gap: var(--space-3); }
+body.on-panel .job-line [role="alert"], body.on-panel .cancel-error {
+  padding: var(--space-2) var(--space-5); border: var(--border-width) dashed var(--panel-edge); border-radius: var(--panel-radius); }
+.panel-message .panel-icon { width: var(--panel-icon-sm); height: var(--panel-icon-sm); flex: none; }
+
 @media (max-width: 860px) {
   .panel-row { grid-template-columns: var(--panel-fr); }
 }

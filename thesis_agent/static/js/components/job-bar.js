@@ -4,6 +4,8 @@
 import { get, post } from "../api.js";
 import { el } from "./el.js";
 import { set, state } from "../store.js";
+import { data, errorLine, symButton, symOnly, wordOnly } from "./panel/sym.js";
+import { CARD_WORDS } from "./panel/words.js";
 
 export const POLL_MS = 2000;
 export const MAX_FAILED_POLLS = 5;
@@ -46,25 +48,70 @@ function schedule() {
   if (jobId !== null && !document.hidden) timer = setTimeout(tick, POLL_MS);
 }
 
+// The panel form of a running job: the layers symbol, a progress bar and numbers (paper n/N, chunk c/C) and the
+// paper's name; the words stay in `.job-text` (read by screen readers, visually hidden on the panel).
+function progressForm(job) {
+  const p = job.progress || {};
+  const kids = [symOnly("layers", CARD_WORDS.job, { decorative: true })];
+  if (cancelling) kids.push(symOnly("stop", CARD_WORDS.cancelling, { decorative: true }), symOnly("dots", CARD_WORDS.cancelling, { decorative: true }));
+  else if (job.status === "queued" || !p.paper) kids.push(symOnly("dots", CARD_WORDS.waiting, { decorative: true }));
+  else {
+    const bar = el("span", "job-progress");
+    const fill = el("i");
+    const done = p.papers ? ((p.paper - 1) + (p.chunks > 0 ? p.chunk / p.chunks : 0)) / p.papers : 0;
+    fill.style.width = Math.max(0, Math.min(100, Math.round(done * 100))) + "%";
+    bar.append(fill);
+    kids.push(bar, data("span", "job-num", p.paper + "/" + p.papers));
+    if (p.chunks > 0) kids.push(data("span", "job-num", p.chunk + "/" + p.chunks));
+    if (p.current) kids.push(data("span", "job-paper", p.current));
+  }
+  return kids;
+}
+
 function showActive(job) {
   if (!line) {
     const root = el("div", "job-line");
-    const text = el("span", "job-text");
-    const cancel = el("button", null, "Cancel");
+    const text = el("span", "job-text word-sr");
+    const form = el("span", "job-sym sym-only");
+    form.setAttribute("aria-hidden", "true");
+    const cancel = symButton("Cancel", "stop", CARD_WORDS.cancel);
     cancel.addEventListener("click", onCancel);
-    root.append(text, cancel);
+    root.append(form, text, cancel);
     box.replaceChildren(root);
-    line = { root, text, cancel };
+    line = { root, text, form, cancel };
   }
   const text = cancelling ? CANCELLING : describe(job);
-  if (line.text.textContent !== text) line.text.textContent = text;  // the bar is a live region: only announce a change
+  if (line.text.textContent !== text) {  // the bar is a live region: only change (and announce) a new text
+    line.text.textContent = text;
+    line.form.replaceChildren(...progressForm(job));
+  }
   line.cancel.disabled = cancelling;
 }
 
-function showText(text, finished) {
+// A finished job: the words in `.job-text`; on the panel a check with numbers (done, failed, skipped), a stop
+// symbol (cancelled) or a cross with the reason (failed, interrupted, lost).
+function showText(text, finished, job = null, problem = null) {
   line = null;
   const root = el("div", "job-line" + (finished ? " finished" : ""));
-  root.append(el("span", "job-text", text));
+  if (problem !== null) {
+    const err = errorLine("", "job-text", "span");
+    const words = err.querySelector(".error-text");
+    words.append(wordOnly(problem.prefix), document.createTextNode(problem.reason));
+    root.append(err);
+  } else {
+    const form = el("span", "job-sym sym-only");
+    form.setAttribute("aria-hidden", "true");
+    if (job && job.status === "cancelled") form.append(symOnly("stop", CARD_WORDS.cancelled, { decorative: true }));
+    else if (job) {
+      const results = (job.progress && job.progress.results) || [];
+      const n = (f) => results.filter(f).length;
+      form.append(symOnly("check", CARD_WORDS.extracted, { decorative: true }), data("span", "job-num", String(n((r) => r.status === "done"))),
+        symOnly("cross", CARD_WORDS.failed, { decorative: true }), data("span", "job-num", String(n((r) => r.status === "failed"))));
+      const skipped = n((r) => r.status.startsWith("skipped"));
+      if (skipped) form.append(symOnly("skip", { en: "Skipped", de: "Übersprungen" }, { decorative: true }), data("span", "job-num", String(skipped)));
+    }
+    root.append(form, el("span", "job-text word-sr", text));
+  }
   box.replaceChildren(root);
 }
 
@@ -74,7 +121,7 @@ function giveUp(message) {
   cancelling = false;
   failures = 0;
   stop();
-  showText(message, false);
+  showText(message, false, null, { prefix: "", reason: message });
 }
 
 async function tick() {
@@ -99,14 +146,17 @@ async function tick() {
   jobId = null;
   cancelling = false;
   stop();
-  showText(summarize(job), true);
+  if (job.status === "failed") showText(summarize(job), true, job, { prefix: "Failed: ", reason: job.error || "unknown error" });
+  else if (job.status === "interrupted") showText(summarize(job), true, job, { prefix: "", reason: summarize(job) });
+  else showText(summarize(job), true, job);
   set({ jobsFinished: (state.jobsFinished || 0) + 1 });  // views refresh their data
 }
 
 async function onCancel() {
   if (jobId === null || !line) return;
   line.cancel.disabled = true;
-  try { await post("/api/v1/jobs/" + jobId + "/cancel"); cancelling = true; if (line) line.text.textContent = CANCELLING; }
+  try { await post("/api/v1/jobs/" + jobId + "/cancel"); cancelling = true;
+    if (line) { line.text.textContent = CANCELLING; line.form.replaceChildren(...progressForm({})); } }
   catch { /* already finished: the next poll shows how it ended */ }
   stop();
   tick();

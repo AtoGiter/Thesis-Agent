@@ -6,6 +6,8 @@ import { trackJob } from "./job-bar.js";
 import { readPref, writePref } from "../prefs.js";
 
 const MODEL_KEY = "thesis-agent.model";
+let changedHere = false;  // the owner changed a Model box in this page session
+let synced = false;       // a remembered local choice was copied to the server once
 
 export function modelControl() {
   const root = el("div", "model-control");
@@ -17,8 +19,9 @@ export function modelControl() {
   root.append(label, input, list, hint);
   input.value = readPref(MODEL_KEY) || "";
   let touched = false;  // typed into before the stored choice arrived: the owner's typing wins
-  input.addEventListener("input", () => { touched = true; });
+  input.addEventListener("input", () => { touched = true; changedHere = true; });
   input.addEventListener("change", async () => {
+    changedHere = true;
     const value = input.value.trim();
     writePref(MODEL_KEY, value);
     const failed = "The model was not saved: ";
@@ -32,7 +35,13 @@ export function modelControl() {
     value: () => input.value.trim(),
     async load() {
       get("/api/v1/panel/settings").then((st) => {
-        if (st.model && !touched) { input.value = st.model; writePref(MODEL_KEY, st.model); }
+        if (st.model && !touched) { input.value = st.model; writePref(MODEL_KEY, st.model); return; }
+        // nothing stored yet but a choice remembered in this browser: store it once, so spoken turns use it too
+        const local = input.value.trim();
+        if (!st.model && !touched && local && !synced) {
+          synced = true;
+          put("/api/v1/panel/settings", { model: local }).catch(() => { synced = false; });
+        }
       }).catch(() => { /* the remembered choice stays */ });
       try {
         const r = await get("/api/v1/models");
@@ -44,8 +53,11 @@ export function modelControl() {
   return ctl;
 }
 
-// The model chosen in the page (the Model box if shown, else the remembered choice); null when none.
+// The model to send with a question: only one the owner changed in this session (the Model box if shown, else
+// the remembered choice). Otherwise null, so the server uses the stored panel `model` for typed and spoken turns
+// alike (a stale localStorage value must never beat the stored one).
 export function chosenModel() {
+  if (!changedHere) return null;
   const box = document.getElementById("model");
   return (box && box.value.trim()) || readPref(MODEL_KEY) || null;
 }

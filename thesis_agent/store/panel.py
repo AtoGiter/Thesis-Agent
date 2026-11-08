@@ -16,7 +16,7 @@ MODES = ("rules", "think")
 LOCKED = ("confirm_actions",)
 MODEL_MAX = 100
 # An Ollama-style model name: letters, digits and . _ : / @ + - (no spaces, no control characters).
-MODEL_NAME = re.compile(r"[\w.:/@+-]{1,%d}" % MODEL_MAX)
+MODEL_NAME = re.compile(r"[\w.:/@+-]{1,%d}" % MODEL_MAX, re.ASCII)
 
 
 class PanelSettingsError(ValueError):

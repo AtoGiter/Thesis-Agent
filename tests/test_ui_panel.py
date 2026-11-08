@@ -61,12 +61,33 @@ def env(tmp_path):
     registry.unregister(NAME)
 
 
-def open_panel(browser, base, hash_="#/", **ctx_kwargs):
+CONTEXTS = []
+
+
+@pytest.fixture(autouse=True)
+def _close_contexts():
+    """Every browser context opened by open_panel is closed after its test."""
+    yield
+    while CONTEXTS:
+        try:
+            CONTEXTS.pop().close()
+        except Exception:
+            pass
+
+
+def open_panel(browser, base, hash_="#/", before=None, storage=None, **ctx_kwargs):
+    """`before(page)` runs before the first navigation (routes); `storage` seeds localStorage."""
     ctx = browser.new_context(viewport={"width": 1200, "height": 1000}, **ctx_kwargs)
+    CONTEXTS.append(ctx)
+    if storage:
+        ctx.add_init_script("(s => { for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); })(%s)"
+                            % json.dumps(storage))
     pg = ctx.new_page()
     pg.set_default_timeout(T)
     pg.problems, pg.urls, pg.puts = [], [], []
-    pg.on("console", lambda m: pg.problems.append(m.text) if m.type == "error" and "status of" not in m.text else None)
+    # a request the test makes fail on purpose logs "Failed to load resource": expected, not a page problem
+    pg.on("console", lambda m: pg.problems.append(m.text)
+          if m.type == "error" and "Failed to load resource" not in m.text else None)
     pg.on("pageerror", lambda e: pg.problems.append(str(e)))
 
     def seen(r):
@@ -74,6 +95,8 @@ def open_panel(browser, base, hash_="#/", **ctx_kwargs):
         if r.method == "PUT" and r.url.endswith(SETTINGS):
             pg.puts.append(r.post_data_json)
     pg.on("request", seen)
+    if before:
+        before(pg)
     pg.goto(base + "/" + hash_)
     if hash_ == "#/":
         pg.wait_for_selector(".panel-home[data-ready='1']")
@@ -103,7 +126,9 @@ def visible_text(pg, sel):
       const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
       for (let n = w.nextNode(); n; n = w.nextNode()) {
         const e = n.parentElement; if (!n.textContent.trim() || !e.checkVisibility()) continue;
-        const r = e.getBoundingClientRect(); if (r.width <= 1 || r.height <= 1) continue;
+        const g = document.createRange(); g.selectNodeContents(n);
+        const r = g.getBoundingClientRect(), b = e.getBoundingClientRect();  // sr-only box or zero-size text
+        if (r.width <= 1 || r.height <= 1 || b.width <= 1 || b.height <= 1) continue;
         out.push(n.textContent.trim()); }
       return out.join(' '); }""", sel)
 
@@ -131,7 +156,7 @@ def test_home_route_shows_panel_with_talk_button_knobs_and_levers(browser, env):
         assert pg.inner_text(sel).strip() == ""
     # no visible words: the panel shows symbols only until the owner's own data arrives
     assert visible_text(pg, ".panel-home") == ""
-    assert pg.inner_text(".panel-live") == "Ready"  # the screen-reader live region carries the state word
+    assert pg.inner_text(".panel-live") == ""  # nothing announced on mount (never "Ready")
     assert not EMOJI.search(pg.inner_text("body"))
     assert not pg.is_visible(".app-header nav") and not pg.is_visible(".app-header h1")
     # the one Ask panel lives in the display strip; its typed field is hidden until the keyboard symbol is pressed
@@ -231,6 +256,7 @@ def test_failed_save_rolls_back_and_says_why_plainly(browser, env):
     msg = pg.inner_text(".panel-message")
     assert msg.startswith("Not saved:") and "The language must be" in msg
     assert pg.get_attribute(".panel-message", "role") == "alert"
+    assert pg.locator(".panel-message svg").count() == 1  # the reason comes with a cross symbol
     pg.unroute("**" + SETTINGS)
     pg.route("**" + SETTINGS, lambda r: r.abort() if r.request.method == "PUT" else r.continue_())
     before = pg.get_attribute(LANG, "aria-valuetext")
@@ -242,6 +268,7 @@ def test_failed_save_rolls_back_and_says_why_plainly(browser, env):
     pg.unroute("**" + SETTINGS)
     pg.click(lever("read_quotes"))  # a later good save clears the message
     pg.wait_for_function("document.querySelector('.panel-message').textContent === ''")
+    assert pg.problems == []
 
 
 # ---- keyboard --------------------------------------------------------------------------------------
@@ -339,7 +366,7 @@ def test_talk_button_drives_ring_state_and_symbol_for_each_voice_state(browser, 
     base, voice, _, _ = env
     pg = open_panel(browser, base)
     ring_state(pg, "ready")
-    assert symbol(pg) == "microphone" and pg.inner_text(".panel-live") == "Ready"
+    assert symbol(pg) == "microphone" and pg.inner_text(".panel-live") == ""  # not announced on mount
     pg.click(TALK)
     for name in ("listening", "thinking", "speaking"):
         voice.state = name
@@ -347,7 +374,7 @@ def test_talk_button_drives_ring_state_and_symbol_for_each_voice_state(browser, 
         assert symbol(pg) == STATE_SYMBOL[name]
         assert pg.get_attribute(".panel-states .on", "data-state-symbol") == name
         assert pg.eval_on_selector_all(".panel-states .on", "e => e.length") == 1
-        assert pg.inner_text(".panel-live")
+        assert pg.inner_text(".panel-live") == ""  # the voice controller announces its own states
     voice.state = "idle"
     ring_state(pg, "ready")
     # an action waiting for a yes: the confirm symbol; answering it returns to ready
@@ -357,11 +384,11 @@ def test_talk_button_drives_ring_state_and_symbol_for_each_voice_state(browser, 
     pg.click(TALK)
     pg.wait_for_selector(".panel-strip .confirm-card")
     ring_state(pg, "confirm")
-    assert symbol(pg) == "shield-check"
+    assert symbol(pg) == "shield-check" and pg.inner_text(".panel-live") == "Waiting for your yes or no"
     pg.route("**/api/v1/ask/confirm", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(
         {"conversation_id": "v-1", "language": "en", "text": "Not started.", "spoken": "x", "sources": [],
          "question": None, "options": [], "pending_action": None})))
-    pg.click(".panel-strip .confirm-card button:text-is('No')")
+    pg.click(".panel-strip .confirm-card button[aria-label='No']")
     ring_state(pg, "ready")
     # an error: the cross symbol (shape, not colour), and the reason as the button's words
     voice.start_error = VoiceDeviceError("The microphone could not be used.")
@@ -528,7 +555,8 @@ def test_theme_button_switches_and_remembers_the_theme(browser, env):
 
 
 NEW_FILES = [STATIC / "js" / "views" / "panel.js", STATIC / "js" / "components" / "panel" / "knob.js",
-             STATIC / "js" / "components" / "panel" / "lever.js", STATIC / "js" / "components" / "panel" / "ring.js"]
+             STATIC / "js" / "components" / "panel" / "lever.js", STATIC / "js" / "components" / "panel" / "ring.js",
+             STATIC / "js" / "components" / "panel" / "sym.js"]
 
 
 def test_panel_files_use_text_content_only_and_no_emoji_or_literal_colours():
@@ -581,3 +609,268 @@ def test_light_and_dark_screenshots_saved(browser, env):
         shot("error")
         pg.context.close()
     assert len(saved) == 12 and all(p.stat().st_size > 1000 for p in saved)
+
+
+# ---- symbols instead of words in the hosted cards and the job bar ---------------------------------------
+
+JOB = {"id": 7, "type": "extract", "status": "running", "error": None,
+       "progress": {"paper": 2, "papers": 3, "chunks": 4, "chunk": 1, "current": "b_battery.pdf", "results": []}}
+SRC = [{"paper_id": 1, "paper": "a.pdf", "field": "solver", "label": "Solver", "backs": "value",
+        "evidence": [{"quote": "we use HiGHS", "page": 3}]},
+       {"paper_id": 2, "paper": "b.pdf", "field": "solver", "label": "Solver", "backs": "model_value",
+        "evidence": [{"quote": "Gurobi solves it", "page": 7}]}]
+CONFIRM = {"text": "Shall I extract paper 3?", "pending_action": {"description": "extract paper 3"},
+           "sources": SRC, "question": "Which one?", "options": ["a.pdf", "b.pdf"]}
+DATA_ONLY = r"/^[\d\s\/.,:%+\-–—]*$/"
+
+
+def running_job(pg):
+    pg.route(re.compile(r".*/api/v1/jobs\?limit=1$"), lambda r: r.fulfill(
+        status=200, content_type="application/json", body=json.dumps([JOB])))
+    pg.route(re.compile(r".*/api/v1/jobs/7$"), lambda r: r.fulfill(
+        status=200, content_type="application/json", body=json.dumps(JOB)))
+
+
+def words_on(pg):
+    """Visible text that is neither owner data ([data-data]), an error reason ([role=alert]) nor numbers."""
+    return pg.evaluate("""(re) => { const bad = []; const ok = new RegExp(re.slice(1, -1));
+      const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let n = w.nextNode(); n; n = w.nextNode()) {
+        const t = n.textContent.trim(), e = n.parentElement;
+        if (!t || !e.checkVisibility()) continue;
+        const g = document.createRange(); g.selectNodeContents(n);
+        const r = g.getBoundingClientRect(), b = e.getBoundingClientRect();  // sr-only box or zero-size text
+        if (r.width <= 1 || r.height <= 1 || b.width <= 1 || b.height <= 1) continue;
+        if (e.closest('[data-data], [role=alert]') || ok.test(t)) continue;
+        bad.push(t); }
+      return bad; }""", DATA_ONLY)
+
+
+def spoken_answer(pg, voice, extra):
+    voice.state, voice.answer_extra = "idle", extra
+    pg.click(TALK)
+    ring_state(pg, "listening")
+    pg.click(TALK)
+
+
+def test_no_visible_words_on_the_panel_with_an_answer_card_a_confirm_card_a_thinking_card_and_a_running_job(browser, env):
+    base, voice, gate, _ = env
+    pg = open_panel(browser, base, before=running_job)
+    pg.wait_for_selector("#job-bar .job-progress")
+    spoken_answer(pg, voice, CONFIRM)
+    pg.wait_for_selector(".panel-strip .confirm-card")
+    pg.evaluate("document.querySelectorAll('.panel-strip details').forEach(d => d.open = true)")
+    assert words_on(pg) == []
+    # the data is there and visible
+    text = pg.inner_text("body")
+    for d in ("what solver?", "Shall I extract paper 3?", "extract paper 3", "a.pdf — Solver", "we use HiGHS", "b_battery.pdf", "2/3"):
+        assert d in text, d
+    pg.click(".panel-keyboard")
+    pg.fill("#ask-input", ASK)
+    pg.press("#ask-input", "Enter")
+    pg.wait_for_selector(".panel-strip .thinking-card[aria-busy='true']")
+    assert words_on(pg) == []
+    gate.set()
+    pg.wait_for_selector(".panel-strip .thinking-card .brainstorm-badge")
+    pg.evaluate("document.querySelectorAll('.panel-strip details').forEach(d => d.open = true)")
+    assert words_on(pg) == []
+    # an error reason is the one allowed sentence: with a cross symbol and role=alert
+    pg.route("**/api/v1/ask", lambda r: r.fulfill(status=500, body="boom"))
+    pg.fill("#ask-input", "anything")
+    pg.press("#ask-input", "Enter")
+    pg.wait_for_selector(".panel-strip .ask-error")
+    assert pg.get_attribute(".panel-strip .ask-error", "role") == "alert"
+    assert pg.locator(".panel-strip .ask-error [data-symbol='cross']").is_visible()
+    assert words_on(pg) == []
+    assert pg.problems == []
+
+
+def test_the_old_papers_page_keeps_its_words(browser, env):
+    base, voice, _, _ = env
+    pg = open_panel(browser, base, "#/papers", before=running_job)
+    pg.wait_for_selector("#job-bar .job-text")
+    pg.wait_for_function("!document.querySelector('#ask .mic-btn').dataset.checking")
+    voice.answer_extra = CONFIRM
+    pg.click("#ask .mic-btn")
+    pg.wait_for_function("document.querySelector('#ask .mic-btn').dataset.state === 'listening'")
+    pg.click("#ask .mic-btn")
+    pg.wait_for_selector("#ask .confirm-card")
+    pg.evaluate("document.querySelectorAll('#ask details').forEach(d => d.open = true)")
+    text = pg.inner_text("body")
+    for w in ("I heard: what solver?", "Sources: a.pdf — Solver", "The model's sources: b.pdf — Solver", "Page 3",
+              "You edited this value.", "Yes", "No", "Paper 2 of 3, chunk 1 of 4 — b_battery.pdf", "Cancel"):
+        assert w in text, w
+    assert pg.locator(".sym-only:visible").count() == 0
+    assert pg.problems == []
+
+
+def tip_word(pg, sel):
+    pg.locator(sel).scroll_into_view_if_needed()
+    pg.mouse.move(2, 2)
+    pg.hover(sel)
+    pg.wait_for_selector('[role="tooltip"].show', timeout=2500)
+    word = pg.inner_text('[role="tooltip"]')
+    pg.mouse.move(2, 2)
+    return word
+
+
+def test_answer_and_confirm_cards_show_symbols_with_words_in_tooltips(browser, env):
+    base, voice, _, _ = env
+    pg = open_panel(browser, base)
+    spoken_answer(pg, voice, CONFIRM)
+    pg.wait_for_selector(".panel-strip .confirm-card")
+    pg.evaluate("document.querySelectorAll('.panel-strip details').forEach(d => d.open = true)")
+    yes, no = ".panel-strip .confirm-card button.primary", ".panel-strip .confirm-card button:not(.primary)"
+    assert pg.locator(yes + " [data-symbol='check']").is_visible() and pg.locator(no + " [data-symbol='cross']").is_visible()
+    assert (pg.get_attribute(yes, "aria-label"), pg.get_attribute(no, "aria-label")) == ("Yes", "No")
+    assert tip_word(pg, yes) == "Yes"
+    strip = pg.locator(".panel-strip")
+    assert strip.locator("summary [data-symbol='source']").first.is_visible()
+    assert strip.locator("summary [data-symbol='edit']").first.get_attribute("aria-label") == "The model's sources"
+    note = strip.locator(".source-note [data-symbol='info']")
+    assert note.is_visible() and note.get_attribute("tabindex") == "0" and "You edited this value" in note.get_attribute("aria-label")
+    page = strip.locator(".page").first
+    assert page.locator("[data-symbol='page']").is_visible() and visible_text(pg, ".panel-strip .page") == "3"
+    heard = strip.locator(".heard")
+    assert heard.locator("[data-symbol='ear']").get_attribute("aria-label") == "I heard" and visible_text(pg, ".panel-strip .heard") == "what solver?"
+    assert tip_word(pg, ".panel-strip .heard [data-symbol='ear']") == "I heard"
+    voice.heard = ""
+    spoken_answer(pg, voice, {})
+    pg.wait_for_selector(".panel-strip .heard [data-symbol='ear-off']")
+    assert visible_text(pg, ".panel-strip .heard") == ""
+    assert "did not hear" in pg.get_attribute(".panel-strip .heard [data-symbol='ear-off']", "aria-label")
+    assert pg.problems == []
+
+
+def test_thinking_card_shows_symbols_with_words_in_tooltips(browser, env):
+    base, _, gate, app = env
+    pg = open_panel(browser, base)
+    pg.click(".panel-keyboard")
+    pg.fill("#ask-input", ASK)
+    pg.press("#ask-input", "Enter")
+    card = ".panel-strip .thinking-card"
+    pg.wait_for_selector(card + " [data-symbol='dots']")
+    assert visible_text(pg, card + " .answer-text") == ""  # "Thinking…" only for screen readers
+    assert pg.text_content(card + " .answer-text").strip() == "Thinking…"
+    assert pg.inner_text(".panel-live") == "Thinking now"  # a typed question's thinking: the panel announces it
+    cancel = card + " button"
+    assert pg.locator(cancel + " [data-symbol='stop']").is_visible() and pg.get_attribute(cancel, "aria-label") == "Cancel"
+    pg.click(cancel)
+    pg.wait_for_selector(card + " .answer-text [data-symbol='stop']")
+    assert pg.get_attribute(card + " .answer-text [data-symbol='stop']", "aria-label") == "Stopped"
+    assert visible_text(pg, card + " .answer-text") == ""
+    gate.set()  # the cancelled job ends; the next question runs straight through
+    app.state.thinking.wait_idle(5)
+    pg.fill("#ask-input", ASK)
+    pg.press("#ask-input", "Enter")
+    badge = card + " .brainstorm-badge [data-symbol='brain']"
+    pg.wait_for_selector(badge)
+    assert pg.get_attribute(badge, "aria-label") == "Brainstorm, not verified" and pg.get_attribute(badge, "tabindex") == "0"
+    assert visible_text(pg, card + " .brainstorm-badge") == ""
+    assert pg.locator(card + " details summary [data-symbol='source']").get_attribute("aria-label") == "Material the brainstorm used"
+    assert visible_text(pg, card + " details summary") == ""
+    assert tip_word(pg, badge) == "Brainstorm, not verified"
+    assert pg.problems == []
+
+
+def test_job_bar_shows_symbols_and_numbers_on_the_panel(browser, env):
+    base, *_ = env
+    state = {"job": JOB}
+
+    def routes(pg):
+        pg.route(re.compile(r".*/api/v1/jobs\?limit=1$"), lambda r: r.fulfill(
+            status=200, content_type="application/json", body=json.dumps([JOB])))
+        pg.route(re.compile(r".*/api/v1/jobs/7$"), lambda r: r.fulfill(
+            status=200, content_type="application/json", body=json.dumps(state["job"])))
+    pg = open_panel(browser, base, before=routes)
+    bar = "#job-bar"
+    pg.wait_for_selector(bar + " .job-progress")
+    assert pg.locator(bar + " [data-symbol='layers']").is_visible()
+    assert visible_text(pg, bar).split() == ["2/3", "1/4", "b_battery.pdf"]
+    assert pg.text_content(bar + " .job-text") == "Paper 2 of 3, chunk 1 of 4 — b_battery.pdf"  # for screen readers
+    assert pg.locator(bar + " button [data-symbol='stop']").is_visible() and pg.get_attribute(bar + " button", "aria-label") == "Cancel"
+    state["job"] = {**JOB, "status": "done", "progress": {**JOB["progress"], "results": [
+        {"status": "done"}, {"status": "done"}, {"status": "failed"}, {"status": "skipped_scanned"}]}}
+    pg.wait_for_selector(bar + " [data-symbol='check']", timeout=T)
+    assert visible_text(pg, bar).split() == ["2", "1", "1"]
+    assert pg.locator(bar + " [data-symbol='skip']").is_visible()
+    assert pg.text_content(bar + " .job-text").startswith("Done: 2 extracted, 1 failed, 1 skipped")
+    assert words_on(pg) == []
+    assert pg.problems == []
+
+
+def test_a_failed_job_shows_a_cross_and_its_reason(browser, env):
+    base, *_ = env
+    failed = {**JOB, "status": "failed", "error": "The model is not downloaded."}
+
+    def routes(pg):
+        pg.route(re.compile(r".*/api/v1/jobs\?limit=1$"), lambda r: r.fulfill(
+            status=200, content_type="application/json", body=json.dumps([JOB])))
+        pg.route(re.compile(r".*/api/v1/jobs/7$"), lambda r: r.fulfill(
+            status=200, content_type="application/json", body=json.dumps(failed)))
+    pg = open_panel(browser, base, before=routes)
+    err = "#job-bar [role=alert]"
+    pg.wait_for_selector(err)
+    assert visible_text(pg, err) == "The model is not downloaded."  # "Failed: " is a label: only on old pages
+    assert pg.text_content(err) == "Failed: The model is not downloaded."
+    assert pg.locator(err + " [data-symbol='cross']").is_visible()
+    assert words_on(pg) == []
+
+
+def test_typed_ask_errors_are_announced_once(browser, env):
+    base, *_ = env
+    pg = open_panel(browser, base)
+    pg.route("**/api/v1/ask", lambda r: r.fulfill(status=500, body="boom"))
+    pg.click(".panel-keyboard")
+    pg.fill("#ask-input", "hello")
+    pg.press("#ask-input", "Enter")
+    pg.wait_for_selector(".ask-error")
+    assert pg.evaluate("""() => { const e = document.querySelector('.ask-error');
+      return e.getAttribute('role') === 'alert' && e.parentElement.closest('[aria-live], [role=alert]') === null; }""")
+    assert pg.locator(".ask-error").count() == 1
+
+
+# ---- model: one model for typed and spoken turns ---------------------------------------------------------
+
+def test_a_model_remembered_in_this_browser_is_stored_once_when_the_server_has_none(browser, env):
+    base, *_ = env
+    pg = open_panel(browser, base, "#/papers", storage={"thesis-agent.model": "local:1b"})
+    wait_puts(pg, 1)
+    assert pg.puts == [{"model": "local:1b"}]
+    pg.wait_for_function("fetch('/api/v1/panel/settings').then(r => r.json()).then(s => s.model === 'local:1b')")
+    again = open_panel(browser, base, "#/papers", storage={"thesis-agent.model": "other:1b"})
+    again.wait_for_function("document.getElementById('model')?.value === 'local:1b'")  # the stored one wins
+    again.wait_for_timeout(300)
+    assert again.puts == []
+
+
+def test_typed_questions_send_a_model_only_when_the_box_changed_in_this_session(browser, env):
+    base, *_ = env
+    httpx.put(base + SETTINGS, json={"model": "srv:1b"})
+    pg = open_panel(browser, base, storage={"thesis-agent.model": "stale:1b"})
+    pg.click(".panel-keyboard")
+    with pg.expect_request(lambda r: r.url.endswith("/api/v1/ask") and r.method == "POST") as req:
+        pg.fill("#ask-input", "summarise paper 1")
+        pg.press("#ask-input", "Enter")
+    assert req.value.post_data_json["model"] is None  # the server uses the stored model, as for a spoken turn
+    pg.evaluate("location.hash = '#/papers'")
+    pg.wait_for_selector("#model")
+    pg.fill("#model", "chosen:1b")
+    pg.press("#model", "Tab")
+    with pg.expect_request(lambda r: r.url.endswith("/api/v1/ask") and r.method == "POST") as req:
+        pg.fill("#ask-input", "summarise paper 1")
+        pg.press("#ask-input", "Enter")
+    assert req.value.post_data_json["model"] == "chosen:1b"
+
+
+def test_show_sources_applies_when_the_session_starts_on_the_papers_page(browser, env):
+    base, voice, _, _ = env
+    httpx.put(base + SETTINGS, json={"show_sources": True})
+    pg = open_panel(browser, base, "#/papers")
+    pg.wait_for_function("!document.querySelector('#ask .mic-btn').dataset.checking")
+    voice.answer_extra = {"sources": SRC[:1]}
+    pg.click("#ask .mic-btn")
+    pg.wait_for_function("document.querySelector('#ask .mic-btn').dataset.state === 'listening'")
+    pg.click("#ask .mic-btn")
+    pg.wait_for_selector("#ask details.source")
+    assert pg.evaluate("document.querySelector('#ask details.source').open") is True

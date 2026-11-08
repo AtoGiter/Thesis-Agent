@@ -44,6 +44,7 @@
   --panel-lever-w: 26px; --panel-lever-h: 52px; --panel-thumb-h: 20px; --panel-thumb-inset: 3px; --panel-thumb-on: 27px;
   --panel-led: 6px; --panel-lever-sym: 22px;
   --panel-dial: 300px; --panel-talk: 132px; --panel-face: 108px; --panel-face-icon: 38px; --panel-state-icon: 22px;
+  --panel-progress-w: 96px; --panel-progress-h: 4px;
   --panel-press: .97; --panel-turn: 350ms; --panel-strip-min: 48px; --panel-agenda-min: 80px; --panel-dash-min: 120px;
 }
 @media (prefers-color-scheme: dark) {

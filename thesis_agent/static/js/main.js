@@ -6,6 +6,8 @@ import { fieldsView } from "./views/fields.js";
 import { iconSheetView } from "./views/icon-sheet.js";
 import { panelView } from "./views/panel.js";
 import { initTheme } from "./theme.js";
+import { get } from "./api.js";
+import { setSourcesOpen } from "./components/answer-card.js";
 import { mountJobBar } from "./components/job-bar.js";
 import { mountAskPanel } from "./components/ask-panel.js";
 import { mountVoiceButton } from "./components/voice-button.js";
@@ -21,4 +23,6 @@ mountJobBar(document.getElementById("job-bar"));
 mountAskPanel(document.getElementById("ask"));
 mountVoiceButton(document.getElementById("voice-header"), { compact: true });
 startVoice();
+// "Show sources" applies to answers on every page, also when the session starts on #/papers
+get("/api/v1/panel/settings").then((st) => setSourcesOpen(st.show_sources)).catch(() => { /* sources start closed */ });
 start();

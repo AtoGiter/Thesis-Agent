@@ -31,6 +31,38 @@ export const WORDS = {
   theme: { en: "Light or dark", de: "Hell oder dunkel" },
   close: { en: "Close", de: "Schließen" },
   fields: { en: "Fields", de: "Felder" },
+  stop: { en: "Stop", de: "Stopp" },
+  skip: { en: "Skipped", de: "Übersprungen" },
+  edit: { en: "Edited by you", de: "Von Ihnen bearbeitet" },
+  info: { en: "Note", de: "Hinweis" },
+  page: { en: "Page", de: "Seite" },
+  "speaker-off": { en: "Not read aloud", de: "Nicht vorgelesen" },
+  "ear-off": { en: "Nothing heard", de: "Nichts gehört" },
+};
+
+// Words of the answer, thinking, confirm and job symbols (the panel shows the symbol, the tooltip the word).
+export const CARD_WORDS = {
+  yes: { en: "Yes", de: "Ja" },
+  no: { en: "No", de: "Nein" },
+  cancel: { en: "Cancel", de: "Abbrechen" },
+  thinking: { en: "Thinking", de: "Denkt nach" },
+  stopped: { en: "Stopped", de: "Gestoppt" },
+  notRead: { en: "Not read aloud: voice was busy", de: "Nicht vorgelesen: die Stimme war belegt" },
+  material: { en: "Material the brainstorm used", de: "Material des Brainstormings" },
+  sources: { en: "Sources", de: "Quellen" },
+  modelSources: { en: "The model's sources", de: "Quellen des Modells" },
+  editNote: { en: "You edited this value. These quotes do not back your edit; they back the model's answer.",
+    de: "Sie haben diesen Wert bearbeitet. Diese Zitate belegen das Modell, nicht Ihre Änderung." },
+  page: { en: "Page", de: "Seite" },
+  heard: { en: "I heard", de: "Ich habe gehört" },
+  notHeard: { en: "I did not hear anything. Please try again.", de: "Ich habe nichts gehört. Bitte noch einmal." },
+  error: { en: "Error", de: "Fehler" },
+  waiting: { en: "Waiting to start", de: "Wartet auf den Start" },
+  job: { en: "Job", de: "Auftrag" },
+  cancelling: { en: "Cancelling", de: "Wird abgebrochen" },
+  cancelled: { en: "Cancelled", de: "Abgebrochen" },
+  extracted: { en: "Extracted", de: "Extrahiert" },
+  failed: { en: "Failed", de: "Fehlgeschlagen" },
 };
 
 // Words for knob positions, states and other labels that are not a drawing of their own.

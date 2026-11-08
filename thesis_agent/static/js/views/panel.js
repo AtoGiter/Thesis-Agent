@@ -75,8 +75,12 @@ export function panelView() {
   message.id = "panel-message";
   message.setAttribute("role", "alert");
   let messageFrom = null;
-  const say = (text, from) => { message.textContent = text; messageFrom = from; };
-  const unsay = (from) => { if (messageFrom === from) { message.textContent = ""; messageFrom = null; } };
+  // an error is a reason: a cross symbol, the plain sentence, a dashed outline (panel.css), role="alert"
+  const say = (text, from) => {
+    if (message.textContent !== text) message.replaceChildren(icon("cross"), el("span", "error-text", text));
+    messageFrom = from;
+  };
+  const unsay = (from) => { if (messageFrom === from) { message.replaceChildren(); messageFrom = null; } };
 
   // ---- settings: one key per PUT, one PUT in flight per key, the newest wish wins, rollback on failure ----
   const controls = {};
@@ -101,8 +105,10 @@ export function panelView() {
       unsay("settings");
     } catch (e) {
       wanted[key] = confirmed[key];
-      controls[key].set(confirmed[key]);
-      if (applied[key]) applied[key](confirmed[key]);
+      if (confirmed[key] !== undefined) {  // nothing confirmed yet (settings not loaded): nothing to roll back to
+        controls[key].set(confirmed[key]);
+        if (applied[key]) applied[key](confirmed[key]);
+      }
       say("Not saved: " + plain(e), "settings");
     } finally { sending[key] = false; }
     if (wanted[key] !== confirmed[key]) send(key);
@@ -218,7 +224,9 @@ export function panelView() {
     talk.dataset.symbol = STATE_SYMBOL[s];
     face.replaceChildren(icon(STATE_SYMBOL[s]));
     stateSyms.forEach((sym) => sym.classList.toggle("on", sym.dataset.stateSymbol === s));
-    live.textContent = STATE_WORDS[s][pageLang()];
+    // only what the voice controller does not announce itself: a waiting yes/no and a typed question's thinking
+    const own = s === "confirm" || (s === "thinking" && voice.state === "idle");
+    live.textContent = own ? STATE_WORDS[s][pageLang()] : "";
   }
   const watch = new MutationObserver(update);
   watch.observe(strip, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-busy", "disabled"] });

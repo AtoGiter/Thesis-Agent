@@ -8,6 +8,8 @@ import { onResult } from "./voice-controller.js";
 import { chosenModel } from "./model-control.js";
 import { followNewestJob } from "./job-bar.js";
 import { thinkingCard } from "./thinking-card.js";
+import { both, data, errorLine } from "./panel/sym.js";
+import { CARD_WORDS } from "./panel/words.js";
 
 const LANGUAGES = { en: "English", de: "German" };
 const SERVER_ERROR = "Something went wrong. Please try again.";
@@ -33,22 +35,31 @@ export function mountAskPanel(container) {
   const mic = el("div", "voice-host");
   mountVoiceButton(mic);
   form.append(label, input, send);
-  container.replaceChildren(form, mic, hint, out);
+  // errors go next to (not inside) the polite answer region: role="alert" announces them once
+  const errors = el("div", "ask-errors");
+  container.replaceChildren(form, mic, hint, errors, out);
 
   function fail(e) {
     if (thinking) { thinking.destroy(); thinking = null; }
     if (e.status === 404) setConversationId(null);  // expired: the next question starts a new conversation
     const plain = e.status === undefined ? OFFLINE : (e.status >= 500 ? SERVER_ERROR : e.message);
-    out.replaceChildren(el("p", "ask-error", plain));
+    out.replaceChildren();
+    errors.replaceChildren(errorLine(plain));
   }
 
   function show(res, heard = null) {
+    errors.replaceChildren();
     if (thinking) { thinking.destroy(); thinking = null; }
     setConversationId(res.conversation_id);
     if (asked && !res.pending_action) followNewestJob();  // answered by Yes, a typed or a spoken yes: show the job
     asked = !!res.pending_action;
     hint.textContent = "Answer language: " + (LANGUAGES[res.language] || res.language) + ".";
-    const lead = heard === null ? [] : [el("p", "heard", heard)];
+    const lead = [];
+    if (heard !== null) {  // "I heard: " on the old pages, an ear symbol on the panel; the heard words are data
+      const p = el("p", "heard");
+      p.append(...both("I heard: ", "ear", CARD_WORDS.heard), data("span", "heard-text", heard));
+      lead.push(p);
+    }
     if (res.thinking) {
       thinking = thinkingCard(res.thinking.id, res.text);
       out.replaceChildren(...lead, thinking.root);
@@ -83,7 +94,13 @@ export function mountAskPanel(container) {
 
   // A spoken turn: "I heard: ..." above the same answer card a typed question gets. Focus stays on the mic button.
   onResult((res) => {
-    if (!res.heard) { out.replaceChildren(el("p", "heard", "I did not hear anything. Please try again.")); return; }
-    show(res.answer, "I heard: " + res.heard);
+    if (!res.heard) {
+      const p = el("p", "heard");
+      p.append(...both(CARD_WORDS.notHeard.en, "ear-off", CARD_WORDS.notHeard, { focusable: true }));
+      errors.replaceChildren();
+      out.replaceChildren(p);
+      return;
+    }
+    show(res.answer, res.heard);
   });
 }

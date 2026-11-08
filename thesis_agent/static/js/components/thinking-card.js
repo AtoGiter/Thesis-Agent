@@ -5,6 +5,9 @@
 import { get, post } from "../api.js";
 import { el } from "./el.js";
 import { noteSpeaking } from "./voice-controller.js";
+import { quoteBlock } from "./answer-card.js";
+import { both, data, errorLine, symButton } from "./panel/sym.js";
+import { CARD_WORDS } from "./panel/words.js";
 
 const POLL_MS = 500;
 const MAX_FAILURES = 3;
@@ -30,14 +33,12 @@ function announce(text) {
 
 function material(sources) {
   const box = el("details", "material");
-  box.append(el("summary", null, "Material the brainstorm used"));
+  const summary = el("summary");
+  summary.append(...both("Material the brainstorm used", "source", CARD_WORDS.material));
+  box.append(summary);
   for (const s of sources) {
-    box.append(el("p", "material-head", s.paper + " — " + s.label));
-    for (const e of s.evidence) {
-      const quote = el("div", "quote");
-      quote.append(el("blockquote", null, e.quote), el("span", "page", "Page " + e.page));
-      box.append(quote);
-    }
+    box.append(data("p", "material-head", s.paper + " — " + s.label));
+    for (const e of s.evidence) box.append(quoteBlock(e));
   }
   return box;
 }
@@ -47,10 +48,10 @@ export function thinkingCard(id, initial) {
   const root = el("article", "answer-card thinking-card");
   root.setAttribute("aria-live", "off");  // the one announcement is made once, on completion (announce above)
   root.setAttribute("aria-busy", "true");
-  const status = el("p", "answer-text", "Thinking…");
-  const cancel = el("button", null, "Cancel");
-  cancel.type = "button";
-  root.append(status, el("p", "hint", initial || ""), cancel);
+  const status = el("p", "answer-text");
+  status.append(...both("Thinking…", "dots", CARD_WORDS.thinking, { sr: true }));
+  const cancel = symButton("Cancel", "stop", CARD_WORDS.cancel);
+  root.append(status, data("p", "hint", initial || ""), cancel);
   const base = "/api/v1/ask/thinking/" + encodeURIComponent(id);
   let seq = 0;  // bumped on cancel and on destroy: an answer older than the latest is ignored
   let timer = null;
@@ -66,7 +67,11 @@ export function thinkingCard(id, initial) {
     const hadFocus = root.contains(document.activeElement);
     root.removeAttribute("aria-busy");
     const kids = [];
-    if (badge) kids.push(el("span", "chip warn brainstorm-badge", badge));
+    if (badge) {  // the label (e.g. "Brainstorm, not verified"): a brain symbol on the panel, the label as its word
+      const b = el("span", "chip warn brainstorm-badge");
+      b.append(...both(badge, "brain", { en: badge, de: badge }, { focusable: true }));
+      kids.push(b);
+    }
     for (const l of lines) kids.push(l);
     if (sources && sources.length) kids.push(material(sources));
     root.replaceChildren(...kids);
@@ -78,16 +83,24 @@ export function thinkingCard(id, initial) {
   function apply(res) {
     if (res.state === "running") return false;
     // a spoken question whose reply could not be read aloud (the voice was busy): say so, as plain text
-    const notRead = res.read_aloud === false ? [el("p", "hint", NOT_READ)] : [];
+    const notRead = [];
+    if (res.read_aloud === false) {
+      const p = el("p", "hint");
+      p.append(...both(NOT_READ, "speaker-off", CARD_WORDS.notRead, { focusable: true }));
+      notRead.push(p);
+    }
     if (res.read_aloud === true) noteSpeaking();  // the server began reading the reply: follow its speech
-    if (res.state === "done") settle([el("p", "answer-text", res.text), ...notRead], res.label, res.sources);
-    else if (res.state === "cancelled") settle([el("p", "answer-text", STOPPED)], null, null, false);
-    else settle([el("p", "ask-error", res.error || res.text || "Thinking failed. Please ask again."), ...notRead]);
+    if (res.state === "done") settle([data("p", "answer-text", res.text), ...notRead], res.label, res.sources);
+    else if (res.state === "cancelled") {
+      const p = el("p", "answer-text");
+      p.append(...both(STOPPED, "stop", CARD_WORDS.stopped));
+      settle([p], null, null, false);
+    } else settle([errorLine(res.error || res.text || "Thinking failed. Please ask again."), ...notRead]);
     return true;
   }
 
   function problem(text) {
-    settle([el("p", "ask-error", text)], null, null, false);
+    settle([errorLine(text)], null, null, false);
   }
 
   async function poll() {
@@ -128,7 +141,7 @@ export function thinkingCard(id, initial) {
       if (asked !== seq || finished) return;
       if (e.status === 404) return problem(FORGOTTEN);
       reopen();
-      status.textContent = e.status === undefined ? OFFLINE : e.message;
+      status.replaceChildren(errorLine(e.status === undefined ? OFFLINE : e.message, "cancel-error", "span"));
       schedule();
     }
   });

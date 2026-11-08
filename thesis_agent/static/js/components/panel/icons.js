@@ -41,6 +41,13 @@ const PATHS = {
   theme: [circle(12, 12, 8), "M12 4v16", "M12 4a8 8 0 0 1 0 16", "M15 9h2", "M15 12h2.5", "M15 15h2"],
   close: ["M6 6l12 12", "M18 6L6 18"],
   fields: ["M4 4h16v5H4z", "M4 12h16v5H4z", "M4 20.5h9"],
+  stop: [circle(12, 12, 9), "M9 9h6v6H9z"],
+  skip: ["M5 6l6.5 6L5 18z", "M12.5 6l6.5 6-6.5 6z"],
+  edit: ["M4 20h4L19 9l-4-4L4 16z", "M13.5 6.5l4 4"],
+  info: [circle(12, 12, 9), "M12 11v5.5", "M12 7.6h.01"],
+  page: ["M7 3h7l4 4v14H7z", "M14 3v4h4"],
+  "speaker-off": ["M4 9v6h4l5 4V5L8 9z", "M16 9.5l5 5", "M21 9.5l-5 5"],
+  "ear-off": ["M6.5 10a5.5 5.5 0 0 1 11 0c0 2.6-1.8 3.6-2.8 5.2-.9 1.4-.6 4.3-3 4.3a2.7 2.7 0 0 1-2.7-2.7", "M4 4l16 16"],
 };
 
 export const ICON_NAMES = Object.keys(PATHS);
