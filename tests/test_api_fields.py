@@ -213,3 +213,37 @@ def _wait_done(c, job_id):
             return
         time.sleep(0.02)
     pytest.fail("job did not finish")
+
+
+def test_put_all_disabled_returns_422_and_file_unchanged_and_state_unchanged(env):
+    settings, c = env
+    raw = settings.fields_path.read_bytes()
+    before_state = list(c.app.state.fields)
+    fields = rows_of(c)
+    for f in fields:
+        f["enabled"] = False
+    r = c.put("/api/v1/fields", json={"fields": fields})
+    assert r.status_code == 422 and "At least one field must be enabled." in r.json()["detail"]
+    assert settings.fields_path.read_bytes() == raw
+    assert c.app.state.fields == before_state
+
+
+def test_put_quoted_enabled_is_422(env):
+    settings, c = env
+    raw = settings.fields_path.read_bytes()
+    fields = rows_of(c)
+    fields[0]["enabled"] = "false"
+    r = c.put("/api/v1/fields", json={"fields": fields})
+    assert r.status_code == 422 and "without quotes" in r.json()["detail"]
+    assert settings.fields_path.read_bytes() == raw
+
+
+def test_editing_only_label_group_or_hint_keeps_hash_and_marks_no_papers_out_of_date(env):
+    _, c = env
+    before = c.get("/api/v1/fields").json()
+    fields = before["fields"]
+    fields[0].update(label="New label", group="new group", hint="a new hint")
+    r = c.put("/api/v1/fields", json={"fields": fields}).json()
+    assert r["prompt_hash"] == before["prompt_hash"] and r["out_of_date_papers"] == 0
+    assert r["fields"][0]["label"] == "New label"
+    assert [p["out_of_date"] for p in c.get("/api/v1/papers").json()] == [False, False]

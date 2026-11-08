@@ -96,7 +96,7 @@ export function fieldsView() {
 
   const head = el("div", "results-head");
   head.append(el("h2", null, "Fields"));
-  const sub = el("p", "sub", "The questions asked of every paper. Changing a question or switching a field on or off makes papers read earlier out of date.");
+  const sub = el("p", "sub", "The questions asked of every paper. Changing a question, switching a field on or off, or changing the order makes papers read earlier out of date.");
   const info = el("p", "meta");
   const hash = el("code"); hash.id = "fe-hash";
   const path = el("code"); path.id = "fe-path";

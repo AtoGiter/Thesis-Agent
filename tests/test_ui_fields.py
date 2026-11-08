@@ -249,3 +249,23 @@ def test_fields_page_uses_only_api_v1_calls_and_no_literals(env, browser):
     assert api and all("/api/v1/" in u for u in api)
     for f in (Path(__file__).resolve().parent.parent / "thesis_agent/static/js").rglob("*.js"):
         assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(", f.read_text(encoding="utf-8")), f.name
+
+
+def test_save_with_every_field_disabled_shows_plain_error_and_keeps_edits(env, browser):
+    settings, base = env
+    raw = settings.fields_path.read_bytes()
+    pg = open_fields(browser, base)
+    boxes = pg.locator("input[data-control=enabled]")
+    for i in range(boxes.count()):
+        boxes.nth(i).uncheck()
+    pg.click("#fe-save")
+    pg.wait_for_selector("#fe-error:has-text('At least one field must be enabled.')")
+    assert boxes.nth(0).is_checked() is False
+    assert settings.fields_path.read_bytes() == raw
+
+
+def test_page_note_says_order_changes_also_make_papers_out_of_date(env, browser):
+    _, base = env
+    pg = open_fields(browser, base)
+    note = pg.locator("main > p.sub").first.inner_text()
+    assert "question" in note and "on or off" in note and "order" in note and "out of date" in note

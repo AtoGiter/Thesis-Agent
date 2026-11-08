@@ -6,7 +6,7 @@ import os
 import stat
 
 from thesis_agent import fields as fields_mod
-from thesis_agent.fields import ConfigError, FieldSpec, HEADER, load_all_fields, load_fields, write_fields
+from thesis_agent.fields import ConfigError, FieldSpec, HEADER, check_fields, load_all_fields, load_fields, write_fields
 
 SHIPPED = Path(__file__).resolve().parent.parent / "config" / "fields.yaml"
 
@@ -162,11 +162,41 @@ def test_question_variants_count_as_duplicates(tmp_path):
     assert '"a"' in msg and '"b"' in msg
 
 
-def test_enabled_text_no_is_accepted_as_false_by_design(tmp_path):
-    p = write(tmp_path, "fields:\n" + entry("a", "Q a?") + entry("b", "Q b?", '    enabled: "no"\n'))
+def test_enabled_maybe_and_quoted_values_rejected_with_plain_message(tmp_path):
+    for bad in ['"no"', '"false"', '"false "', '"yes"', "maybe", "1"]:
+        msg = err(tmp_path, "fields:\n" + entry("a", "Q a?") + entry("solver", "Q b?", f"    enabled: {bad}\n"))
+        assert "fields.yaml" in msg and 'field "solver"' in msg and "Use true or false without quotes" in msg, bad
+    p = write(tmp_path, "fields:\n" + entry("a", "Q a?") + entry("b", "Q b?", "    enabled: false\n"))
     assert [f.enabled for f in load_all_fields(p)] == [True, False]
-    bad = err(tmp_path, "fields:\n" + entry("a", "Q a?", "    enabled: maybe\n"))
-    assert "enabled" in bad
+
+
+def test_all_disabled_list_is_refused_by_check_fields(tmp_path):
+    p = tmp_path / "f.yaml"
+    with pytest.raises(ConfigError) as e:
+        check_fields([{"name": "a", "label": "A", "group": "g", "question": "Q?", "enabled": False}], str(p))
+    assert "At least one field must be enabled." in str(e.value) and str(p) in str(e.value)
+    with pytest.raises(ConfigError):
+        write_fields(p, [_spec(enabled=False)])
+    assert not p.exists()
+
+
+def test_hand_edited_file_with_all_fields_disabled_gives_plain_error_at_load(tmp_path):
+    p = write(tmp_path, "fields:\n" + entry("a", "Q a?", "    enabled: false\n") + entry("b", "Q b?", "    enabled: false\n"))
+    for fn in (load_fields, load_all_fields):
+        with pytest.raises(ConfigError) as e:
+            fn(p)
+        assert "At least one field must be enabled." in str(e.value) and str(p) in str(e.value)
+
+
+def test_write_fields_fsyncs_before_replace(tmp_path, monkeypatch):
+    p = tmp_path / "f.yaml"
+    calls = []
+    real_fsync, real_replace = os.fsync, os.replace
+    monkeypatch.setattr(fields_mod.os, "fsync", lambda fd: (calls.append("fsync"), real_fsync(fd))[1])
+    monkeypatch.setattr(fields_mod.os, "replace", lambda a, b: (calls.append("replace"), real_replace(a, b))[1])
+    write_fields(p, [_spec()])
+    assert calls[0] == "fsync" and "replace" in calls and calls.index("fsync") < calls.index("replace")
+    assert load_all_fields(p)[0].name == "a"
 
 
 def test_load_all_fields_includes_disabled(tmp_path):

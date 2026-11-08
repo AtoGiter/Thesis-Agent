@@ -1,11 +1,12 @@
 """The fields the agent extracts, read from and written to config/fields.yaml."""
+import json
 import os
 import re
 import tempfile
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, StrictBool, ValidationError
 
 ALLOWED = ("name", "label", "group", "question", "hint", "enabled")
 NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
@@ -29,7 +30,7 @@ class FieldSpec(BaseModel):
     group: str
     question: str
     hint: str = ""
-    enabled: bool = True  # pydantic's lax bool: the quoted text "no" or "false" is accepted as False
+    enabled: StrictBool = True  # only true/false; a quoted "no" is refused, never silently read as False
 
 
 def _one(item: object, index: int, shown: str) -> FieldSpec:
@@ -41,6 +42,9 @@ def _one(item: object, index: int, shown: str) -> FieldSpec:
         raise ConfigError(
             f'{shown}: field "{name}" has an unknown setting "{unknown[0]}". Allowed: {", ".join(ALLOWED)}.'
         )
+    if "enabled" in item and not isinstance(item["enabled"], bool):
+        raise ConfigError(f'{shown}: field "{name}" has enabled: {json.dumps(item["enabled"], ensure_ascii=False)}. '
+                          "Use true or false without quotes.")
     try:
         spec = FieldSpec(**item)
     except ValidationError as e:
@@ -80,6 +84,8 @@ def check_fields(items: object, shown: str) -> list[FieldSpec]:
         if key in questions:
             raise ConfigError(f'{shown}: fields "{questions[key].name}" and "{s.name}" ask the same question.')
         questions[key] = s
+    if not any(s.enabled for s in specs):
+        raise ConfigError(f"{shown}: At least one field must be enabled.")
     return specs
 
 
@@ -127,6 +133,8 @@ def write_fields(path: Path, fields: list[FieldSpec]) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
         try:
             load_all_fields(tmp)
         except ConfigError as e:  # report the real file, not the temp one
@@ -134,6 +142,14 @@ def write_fields(path: Path, fields: list[FieldSpec]) -> None:
         if path.exists():
             os.chmod(tmp, path.stat().st_mode & 0o7777)
         os.replace(tmp, path)
+        try:  # make the rename itself durable; best effort, not every platform allows it
+            dfd = os.open(path.parent, os.O_RDONLY)
+            try:
+                os.fsync(dfd)
+            finally:
+                os.close(dfd)
+        except OSError:
+            pass
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
