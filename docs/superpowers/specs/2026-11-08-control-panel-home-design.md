@@ -110,3 +110,22 @@ Hovering ANY symbol on the control panel (nameplates, knob positions, switches, 
 - **All other numbers are shown digitally**: a strip of seven-segment style readouts (drawn digits, the one accent colour, no words, a symbol plate each, tooltip words): papers total, papers unread, answers, quotes, open tasks, jobs running and queued, last extraction date (DD.MM), and the most used solver as a small data label with its count.
 - **A new page "Library", reachable from the menu** (symbol: books; words only in the tooltip), lists the papers NUMBERED. The number is the paper id, the same number the assistant understands ("paper 5", "Paper fünf"). Each row: an engraved number plate, the title (data, in words), page count, a language code, and status symbols with lamps (read, reviewed share, confidentiality shield, scanned/unreadable); clicking a row opens that paper's results (existing Results view); a symbol filter row (read / unread / books-over-80-pages) and a keyboard-operable selection with an "extract" symbol button (confirmed through the existing job path, model from the stored panel setting). Same design rules as the home page: black base, white faces, ONE accent, no words except data, 0.5 s hover words, light and dark. The old words-based Papers page stays reachable until the Library page covers scan-folder, confidentiality marking, export and model choice, then it is restyled to match (P4).
 - **Menu**: a minimal icon row on every page (home, library, fields, jobs, symbol sheet, legend), same tooltips.
+
+## 10. Owner decision (2026-11-08): the full KPI set; gauge vs digital readout
+Rule: a measurement that CHANGES over time is a gauge; fixed or counted data is a digital readout. All KPIs below are included. Inputs only the owner knows are stored as panel settings and entered through a small symbol-only settings dialog (calendar/flag/papers symbols with digit fields): `thesis_start` (date), `thesis_deadline` (date), `target_papers` (integer). Without them the dependent KPIs show dimmed with the "set it" symbol, never invented values.
+
+**Gauges, research group** (plate symbol: magnifier):
+1. Reading target % = papers read / `target_papers` (falls back to all papers when no target is set).
+2. Fields answered % = current-run claims with a value / (enabled fields x read papers).
+3. Quotes verified % = current-run claims with a code-verified quote / all current-run claims (own notes excluded).
+4. Reviewed % = current-run claims with an approve or edit review / all current-run claims (own notes excluded).
+5. Reading pace (/wk) = papers with a first finished run in the last 7 days / 1 week; scale 0..5 per week, tooltip shows the 4-week average.
+
+**Gauges, thesis group** (plate symbol: book):
+6. Time used % = days since `thesis_start` / days between start and deadline.
+7. Schedule performance % = progress % / time used % x 100 (100 = on plan, above = ahead); progress % = reading target % until the planner provides writing progress; scale 0..150 with a mark at 100.
+8. Tasks done % = agenda tasks done / all tasks (after P2; dimmed before).
+9. Writing progress % = chapters/words against the plan: DIMMED "coming soon" until the thesis planner exists (no fake value).
+
+**Digital readouts (seven-segment, symbol plate, tooltip words):** papers total, papers unread, answers, quotes, open tasks, days left (countdown to the deadline), deadline (DD.MM.YY), start (DD.MM.YY), target papers, last extraction (DD.MM), top solver (data label + count), long books over 80 pages not read.
+**Layout:** research gauges in one row of five, thesis gauges in one row of four, readouts in a strip below; the layout drops to two columns on narrow screens.
