@@ -2,13 +2,15 @@
 import { post } from "../api.js";
 import { el } from "./el.js";
 import { answerCard } from "./answer-card.js";
+import { getConversationId, setConversationId } from "../conversation.js";
+import { mountVoiceButton } from "./voice-button.js";
+import { onResult } from "./voice-controller.js";
 
 const LANGUAGES = { en: "English", de: "German" };
 const SERVER_ERROR = "Something went wrong. Please try again.";
 const OFFLINE = "Could not reach the server. Is the app still running?";
 
 export function mountAskPanel(container) {
-  let conversationId = null;
   let busy = false;
   const form = el("form", "ask-form");
   const label = el("label", null, "Ask about your papers");
@@ -23,20 +25,22 @@ export function mountAskPanel(container) {
   const hint = el("p", "hint", "Ask in English or German. Answers come only from your stored results.");
   const out = el("div", "ask-out");
   out.setAttribute("aria-live", "polite");
+  const mic = el("div", "voice-host");
+  mountVoiceButton(mic);
   form.append(label, input, send);
-  container.replaceChildren(form, hint, out);
+  container.replaceChildren(form, mic, hint, out);
 
   function fail(e) {
-    if (e.status === 404) conversationId = null;  // expired: the next question starts a new conversation
+    if (e.status === 404) setConversationId(null);  // expired: the next question starts a new conversation
     const plain = e.status === undefined ? OFFLINE : (e.status >= 500 ? SERVER_ERROR : e.message);
     out.replaceChildren(el("p", "ask-error", plain));
   }
 
-  function show(res) {
-    conversationId = res.conversation_id;
+  function show(res, heard = null) {
+    setConversationId(res.conversation_id);
     hint.textContent = "Answer language: " + (LANGUAGES[res.language] || res.language) + ".";
     const card = answerCard(res, { pick: (text) => run("/api/v1/ask", { text }), confirm: (yes) => run("/api/v1/ask/confirm", { confirm: yes }) });
-    out.replaceChildren(card);
+    out.replaceChildren(...(heard === null ? [] : [el("p", "heard", heard)]), card);
     return card;
   }
 
@@ -48,7 +52,7 @@ export function mountAskPanel(container) {
     send.disabled = true;
     input.disabled = true;
     let card = null;
-    try { card = show(await post(path, { ...body, conversation_id: conversationId })); }
+    try { card = show(await post(path, { ...body, conversation_id: getConversationId() })); }
     catch (e) { fail(e); }
     finally { busy = false; send.disabled = false; input.disabled = false; }
     if (card && !typed) { card.tabIndex = -1; card.focus(); } else input.focus();
@@ -60,5 +64,11 @@ export function mountAskPanel(container) {
     if (!text || busy) return;
     input.value = "";
     run("/api/v1/ask", { text }, true);
+  });
+
+  // A spoken turn: "I heard: ..." above the same answer card a typed question gets. Focus stays on the mic button.
+  onResult((res) => {
+    if (!res.heard) { out.replaceChildren(el("p", "heard", "I did not hear anything. Please try again.")); return; }
+    show(res.answer, "I heard: " + res.heard);
   });
 }

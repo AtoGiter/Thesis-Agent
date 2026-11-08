@@ -18,6 +18,8 @@
   --msg-min-height: 22px; --dialog-max-width: 420px; --line-height-tight: 1.2; --job-bar-min-height: 40px;
   --shadow-dialog: 0 8px 28px rgba(0, 0, 0, .25);
   --backdrop: rgba(0, 0, 0, .4);
+  --rec-bg: #c62828; --rec-text: #ffffff;
+  --sr-size: 1px; --mic-icon-size: 18px;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -29,6 +31,7 @@
     --selected-mix: 9%;
     --shadow-dialog: 0 8px 28px rgba(0, 0, 0, .6);
     --backdrop: rgba(0, 0, 0, .6);
+    --rec-bg: #ef6a6a; --rec-text: #2a0707;
   }
 }
 :root[data-theme="dark"] {
@@ -40,4 +43,5 @@
   --selected-mix: 9%;
   --shadow-dialog: 0 8px 28px rgba(0, 0, 0, .6);
   --backdrop: rgba(0, 0, 0, .6);
+  --rec-bg: #ef6a6a; --rec-text: #2a0707;
 }

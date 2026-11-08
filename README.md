@@ -73,6 +73,8 @@ It answers with `{"id": 1}`. Look at progress with `curl http://127.0.0.1:8000/a
 
 **Ask about your papers.** The Ask box under the menu answers typed questions in English or German from the stored results only, with the quotes and pages under each answer ("Sources"; "The model's sources" when you edited the value). Nothing is changed or started without a Yes. Conversations live in memory and end after 30 minutes idle.
 
+**Ask by voice.** The microphone button (in the Ask panel, and a small one next to the menu) starts listening; press it again to send. Space or Enter toggles it, Escape stops the spoken answer. The page shows "I heard: ..." above the answer, which has the same quotes and Yes/No buttons as a typed one, and spoken and typed questions share one conversation. If voice is not available the button is disabled and the reason is shown next to it; typing keeps working. If the microphone is blocked, allow it in System Settings > Privacy & Security > Microphone.
+
 ## Reviewing and editing answers
 
 Start the server, open http://127.0.0.1:8000/ and press **View results** on an extracted paper. Under each field, click the arrow ("Based on N passages") to see the quotes and pages the answer comes from.
