@@ -72,3 +72,44 @@ def test_drop_forgets_the_conversation():
     reg.drop(cid)
     reg.drop(cid)
     assert reg.get_or_create(cid, factory_for())[1] is not s
+
+
+def test_registry_survives_concurrent_use():
+    import itertools
+    import threading
+    ticks = itertools.count()
+    reg = ConversationRegistry(ttl_s=5, clock=lambda: next(ticks))
+    errors = []
+
+    def work():
+        try:
+            ids = []
+            for _ in range(300):
+                cid, _s = reg.get_or_create(None, factory_for())
+                ids.append(cid)
+                reg.get_or_create(ids[len(ids) // 2], factory_for())
+                reg.lock_for(cid)
+                reg.sweep()
+                reg.drop(ids[len(ids) // 3])
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+
+    threads = [threading.Thread(target=work) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == []
+
+
+def test_lock_for_is_stable_per_conversation_and_dropped_with_it():
+    reg = ConversationRegistry()
+    a, _ = reg.get_or_create(None, factory_for())
+    b, _ = reg.get_or_create(None, factory_for())
+    la = reg.lock_for(a)
+    assert reg.lock_for(a) is la and reg.lock_for(b) is not la
+    with la:
+        assert not la.acquire(blocking=False)
+        assert reg.lock_for(b).acquire(blocking=False)
+    reg.drop(a)
+    assert reg.lock_for(a) is not la
