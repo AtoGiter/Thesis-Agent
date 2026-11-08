@@ -242,6 +242,10 @@ def test_ask_connection_is_read_only(env):
     assert seen == [1]
 
 
+def registry_get(app, cid):
+    return app.state.conversations.get_or_create(cid, lambda: pytest.fail("conversation vanished"))[1]
+
+
 def test_two_simultaneous_confirms_execute_once(env):
     import threading
     import time
@@ -250,6 +254,14 @@ def test_two_simultaneous_confirms_execute_once(env):
     app.state.execute_action = lambda action: (time.sleep(0.2), executed.append(1), "Done.")[2]
     app.state.answer_fn = _fake([], [_pending_answer()])
     cid = client.post("/api/v1/ask", json={"text": "cancel the job"}).json()["conversation_id"]
+    # widen the check-then-clear window: every confirmation handler pauses after the "is something pending?" check
+    dialogue = registry_get(app, cid)
+    original = dialogue.session._handle_confirmation
+
+    def slow(*args, **kwargs):
+        time.sleep(0.3)
+        return original(*args, **kwargs)
+    dialogue.session._handle_confirmation = slow
     codes = []
     gate = threading.Barrier(4)
 
