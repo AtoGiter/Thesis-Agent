@@ -359,3 +359,89 @@ def test_adding_an_own_note_leaves_the_verified_count_unchanged(make_env, browse
     card.get_by_role("button", name="Save").click()
     pg.wait_for_selector(".own-note")
     assert pg.locator(".results-head .meta").inner_text() == before
+
+
+# ---- 2b. router guard without the Navigation API (fallback path) ----
+
+def fallback_fields_page(browser, base):
+    pg = browser.new_page()
+    pg.set_default_timeout(T)
+    pg.add_init_script("delete window.navigation")
+    pg.goto(base + "/#/papers")
+    pg.wait_for_selector("#rows")
+    assert pg.evaluate("window.navigation") is None
+    pg.click(".app-header nav a[data-route=fields]")
+    pg.wait_for_selector("#fe-list .field-row")
+    pg.locator(".field-row").first.locator("input[data-control=label]").fill("Changed label")
+    return pg
+
+
+def dialog_open(pg):
+    pg.wait_for_selector("dialog[open]")
+
+
+def test_fallback_second_hashchange_while_dialog_open_keeps_exactly_one_dialog(env, browser):
+    _, base = env
+    pg = fallback_fields_page(browser, base)
+    pg.click(".app-header nav a[data-route=papers]")
+    dialog_open(pg)
+    pg.evaluate("location.hash = '#/jobs'")
+    pg.wait_for_function("location.hash === '#/jobs'")
+    pg.evaluate("location.hash = '#/papers'")
+    pg.wait_for_function("location.hash === '#/papers'")
+    assert pg.locator("dialog").count() == 1
+    pg.locator("dialog").get_by_role("button", name="Stay").click()
+    pg.wait_for_selector("dialog", state="detached")
+    pg.wait_for_function("location.hash === '#/fields'")
+    assert pg.locator("#fe-list .field-row").count() > 0
+
+
+def test_fallback_leave_navigates_and_keeps_the_edits_discarded(env, browser):
+    _, base = env
+    pg = fallback_fields_page(browser, base)
+    pg.click(".app-header nav a[data-route=papers]")
+    pg.locator("dialog").get_by_role("button", name="Leave").click()
+    pg.wait_for_selector("#rows")
+    pg.wait_for_selector("dialog", state="detached")
+    assert pg.evaluate("location.hash") == "#/papers"
+    pg.click(".app-header nav a[data-route=fields]")  # the edit was discarded: no prompt on the way out
+    pg.wait_for_selector("#fe-list .field-row")
+    assert pg.locator(".field-row").first.locator("input[data-control=label]").input_value() != "Changed label"
+    pg.click(".app-header nav a[data-route=jobs]")
+    pg.wait_for_selector("#job-rows")
+    assert pg.locator("dialog").count() == 0
+
+
+def test_fallback_cancel_returns_to_the_original_url_and_back_goes_to_the_previous_entry_without_duplicates(env, browser):
+    _, base = env
+    pg = fallback_fields_page(browser, base)
+    pg.click(".app-header nav a[data-route=papers]")
+    dialog_open(pg)
+    pg.locator("dialog").get_by_role("button", name="Stay").click()
+    pg.wait_for_selector("dialog", state="detached")
+    pg.wait_for_function("location.hash === '#/fields'")
+    assert pg.locator(".field-row").first.locator("input[data-control=label]").input_value() == "Changed label"
+    pg.evaluate("history.back()")
+    pg.wait_for_function("location.hash === '#/papers'")  # entry A, not a duplicate of the fields entry
+    # the edit is still unsaved, so leaving by Back asks again (once); no stale dialog from the cancelled leave
+    dialog_open(pg)
+    assert pg.locator("dialog").count() == 1
+    pg.locator("dialog").get_by_role("button", name="Leave").click()
+    pg.wait_for_selector("#rows")
+    pg.wait_for_selector("dialog", state="detached")
+    assert pg.evaluate("location.hash") == "#/papers"
+
+
+def test_fallback_does_not_block_later_navigation(env, browser):
+    _, base = env
+    pg = fallback_fields_page(browser, base)
+    pg.click(".app-header nav a[data-route=papers]")
+    dialog_open(pg)
+    pg.locator("dialog").get_by_role("button", name="Stay").click()
+    pg.wait_for_function("location.hash === '#/fields'")
+    pg.click(".app-header nav a[data-route=jobs]")  # still dirty: asks again
+    dialog_open(pg)
+    assert pg.locator("dialog").count() == 1
+    pg.locator("dialog").get_by_role("button", name="Leave").click()
+    pg.wait_for_selector("#job-rows")
+    assert pg.evaluate("location.hash") == "#/jobs"

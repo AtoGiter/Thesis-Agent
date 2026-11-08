@@ -64,14 +64,29 @@ function onNavigate(ev) {
   mayLeave().then((left) => { if (left) { guard = null; location.hash = target; } });
 }
 
+// Fallback (no Navigation API, and back/forward): the new entry already exists when hashchange fires, so
+// staying walks back to the entry we came from with history.go (never replaceState, which would leave a
+// duplicate). The entry is added briefly and a forward entry remains until the next navigation; only the
+// Navigation API path above adds no entry at all.
+let restoring = false;  // the hashchange our own history.go causes: ignore it
+let extra = 0;          // entries added by further navigations while the dialog was open
+
 async function onHashChange() {
+  if (restoring) { restoring = false; current = location.hash; return; }
   const target = location.hash;
   if (guard && target !== current) {
-    history.replaceState(null, "", current || "#/");  // stay put while the owner decides (no hashchange event)
-    if (deciding) return;
-    if (!(await mayLeave())) return;
+    if (deciding) { extra += 1; return; }  // a second navigation while the dialog is open: ignored
+    extra = 0;
+    const left = await mayLeave();
+    if (!left) {
+      const steps = 1 + extra;
+      extra = 0;
+      restoring = true;
+      history.go(-steps);
+      return;
+    }
+    extra = 0;
     guard = null;
-    history.replaceState(null, "", target);
   }
   current = location.hash;
   render();
