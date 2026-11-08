@@ -7,6 +7,7 @@ import { mountVoiceButton } from "./voice-button.js";
 import { onResult } from "./voice-controller.js";
 import { chosenModel } from "./model-control.js";
 import { followNewestJob } from "./job-bar.js";
+import { thinkingCard } from "./thinking-card.js";
 
 const LANGUAGES = { en: "English", de: "German" };
 const SERVER_ERROR = "Something went wrong. Please try again.";
@@ -15,6 +16,7 @@ const OFFLINE = "Could not reach the server. Is the app still running?";
 export function mountAskPanel(container) {
   let busy = false;
   let asked = false;  // the last answer asked "Shall I ...?"
+  let thinking = null;  // the one live thinking card (its timer is stopped when a newer answer replaces it)
   const form = el("form", "ask-form");
   const label = el("label", null, "Ask about your papers");
   label.htmlFor = "ask-input";
@@ -34,18 +36,26 @@ export function mountAskPanel(container) {
   container.replaceChildren(form, mic, hint, out);
 
   function fail(e) {
+    if (thinking) { thinking.destroy(); thinking = null; }
     if (e.status === 404) setConversationId(null);  // expired: the next question starts a new conversation
     const plain = e.status === undefined ? OFFLINE : (e.status >= 500 ? SERVER_ERROR : e.message);
     out.replaceChildren(el("p", "ask-error", plain));
   }
 
   function show(res, heard = null) {
+    if (thinking) { thinking.destroy(); thinking = null; }
     setConversationId(res.conversation_id);
     if (asked && !res.pending_action) followNewestJob();  // answered by Yes, a typed or a spoken yes: show the job
     asked = !!res.pending_action;
     hint.textContent = "Answer language: " + (LANGUAGES[res.language] || res.language) + ".";
+    const lead = heard === null ? [] : [el("p", "heard", heard)];
+    if (res.thinking) {
+      thinking = thinkingCard(res.thinking.id, res.text);
+      out.replaceChildren(...lead, thinking.root);
+      return thinking.root;
+    }
     const card = answerCard(res, { pick: (text) => run("/api/v1/ask", { text, model: chosenModel() }), confirm: (yes) => run("/api/v1/ask/confirm", { confirm: yes }) });
-    out.replaceChildren(...(heard === null ? [] : [el("p", "heard", heard)]), card);
+    out.replaceChildren(...lead, card);
     return card;
   }
 

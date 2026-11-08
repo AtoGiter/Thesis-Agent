@@ -148,3 +148,9 @@ code { font-size: var(--fs-small); }
 .mic-btn[aria-disabled="true"] { cursor: default; opacity: var(--opacity-disabled); }
 .voice-note { color: var(--muted); font-size: var(--fs-small); }
 .ask-panel .heard { margin: var(--space-4) 0; color: var(--muted); font-style: italic; }
+.thinking-card .hint { color: var(--muted); font-size: var(--fs-small); margin: 0 0 var(--space-4); }
+.thinking-card .brainstorm-badge { margin: 0 0 var(--space-4); }
+.thinking-card .material-head { margin: var(--space-4) 0 0; font-size: var(--fs-small); font-weight: 600; }
+.thinking-card .quote { margin: var(--space-3) 0; }
+.thinking-card blockquote { margin: 0; padding-left: var(--space-6); border-left: var(--quote-bar) solid var(--line); font-size: var(--fs-quote); }
+.thinking-card .page { color: var(--muted); font-size: var(--fs-tiny); padding-left: var(--space-6); }
