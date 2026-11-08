@@ -279,3 +279,27 @@ def test_editing_only_label_group_or_hint_keeps_hash_and_marks_no_papers_out_of_
     assert r["prompt_hash"] == before["prompt_hash"] and r["out_of_date_papers"] == 0
     assert r["fields"][0]["label"] == "New label"
     assert [p["out_of_date"] for p in c.get("/api/v1/papers").json()] == [False, False]
+
+
+def test_saving_from_the_page_keeps_hand_written_aliases_and_alias_edits_never_mark_papers_out_of_date(env):
+    settings, c = env
+    before = c.get("/api/v1/fields").json()
+    assert before["out_of_date_papers"] == 0
+    solver_aliases = next(f for f in load_all_fields(settings.fields_path) if f.name == "solver").aliases
+    assert "Löser" in solver_aliases
+    text = settings.fields_path.read_text(encoding="utf-8").replace("Löser", "Löser, Rechenkern")
+    settings.fields_path.write_text(text, encoding="utf-8")  # a hand edit of an alias
+    after_edit = c.get("/api/v1/fields").json()
+    assert after_edit["out_of_date_papers"] == 0 and after_edit["prompt_hash"] == before["prompt_hash"]
+    rows = after_edit["fields"]  # the page sends rows without aliases
+    assert all("aliases" not in r for r in rows)
+    rows[0]["label"] = "Contribution (new label)"
+    r = c.put("/api/v1/fields", json={"fields": rows})
+    assert r.status_code == 200 and r.json()["out_of_date_papers"] == 0
+    kept = {f.name: f.aliases for f in load_all_fields(settings.fields_path)}
+    i = solver_aliases.index("Löser") + 1
+    assert kept["solver"] == solver_aliases[:i] + ["Rechenkern"] + solver_aliases[i:]
+    assert all(kept[f.name] == f.aliases for f in load_all_fields(SHIPPED) if f.name != "solver")
+    rows[1]["aliases"] = ["only this"]  # an explicit list (another client) replaces the stored one
+    c.put("/api/v1/fields", json={"fields": rows})
+    assert next(f for f in load_all_fields(settings.fields_path) if f.name == rows[1]["name"]).aliases == ["only this"]

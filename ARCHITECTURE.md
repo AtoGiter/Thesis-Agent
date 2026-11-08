@@ -14,7 +14,7 @@ The code is split into layers. A layer may import only from layers below it.
 api        thesis_agent/api        web routes (FastAPI) and the page
  |
 voice      thesis_agent/voice      microphone, Whisper speech-to-text, `say` text-to-speech, dialogue session
-assistant  thesis_agent/assistant  (planned) answers questions from stored results; imports core, store, fields
+assistant  thesis_agent/assistant  answers questions from stored results (rule-based); imports core, store, fields
  |
 jobs       thesis_agent/jobs       background work, one job at a time
  |
@@ -138,6 +138,12 @@ Every colour, size, radius, font and spacing value is a CSS custom property in `
 2. Add the key to its pinned list in `tests/test_api_contract.py`, in the same change.
 3. Show it in the page: for an answer, `thesis_agent/static/js/components/field-card.js` or `thesis_agent/static/js/views/results.js`. Calls to the API go through `thesis_agent/static/js/api.js`.
 4. Tests: `tests/test_api_contract.py` and the browser test `tests/test_ui_results.py`.
+
+### Teach the assistant a word
+
+1. Add it to `aliases:` in `config/fields.yaml`, on the field it should mean (for example `aliases: [software, optimizer, Löser]` on `solver`). English and German words both go in the same list; matching ignores case, umlauts (`Loeser` finds `Löser`) and plural endings, and whole words only. Aliases are not part of the prompt or its version hash (`thesis_agent/stages/prompts.py` uses only name and question), so editing them never marks papers out of date. The Fields page does not show aliases; saving from it keeps the aliases the file has for each field name (`thesis_agent/api/routes_fields.py`).
+2. The words are read by `resolve_fields` in `thesis_agent/assistant/resolve.py`; `thesis_agent/assistant/answers.py` builds the answer from the current run, and every sentence it says is in both languages in `thesis_agent/assistant/messages.py` (add a new sentence to both tables). Paper numbers ("paper five", "Paper fünf") and question words ("summarise", "Einschränkungen") live in `resolve.py` and `answers.py`.
+3. Tests: `tests/test_assistant_resolve.py` (`test_field_aliases_from_fields_yaml_are_used`), `tests/test_assistant_answers.py`, and `tests/test_fields.py` (`test_shipped_fields_have_english_and_german_aliases` pins at least two English and one German alias per shipped field; add the new word there if it must never be lost).
 
 ## Tables, reviews and out-of-date papers
 

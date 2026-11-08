@@ -34,6 +34,18 @@ def routes(get_conn) -> APIRouter:
         return {"fields": [f.model_dump() for f in everything], "prompt_hash": now, "out_of_date_papers": stale,
                 "path": path, "warning": warning}
 
+    def keep_aliases(items: list, path) -> list:
+        """The page does not edit aliases (they are hand-written in the file), so a row sent without an
+        "aliases" key keeps the aliases the file has for that field name; an explicit list replaces them."""
+        try:
+            stored = {f.name: f.aliases for f in load_all_fields(path)}
+        except ConfigError:
+            return items  # a broken file has nothing to keep; check_fields reports the rows' own problems
+        return [{**item, "aliases": list(stored[item["name"]])}
+                if isinstance(item, dict) and "aliases" not in item and isinstance(item.get("name"), str)
+                and stored.get(item["name"]) else item
+                for item in items]
+
     @router.get("/api/v1/fields", response_model=FieldsOut)
     def get_fields(request: Request, conn=Depends(get_conn)) -> dict:
         state = request.app.state
@@ -48,7 +60,7 @@ def routes(get_conn) -> APIRouter:
         state = request.app.state
         path = state.settings.fields_path
         try:
-            specs = check_fields(body.fields, str(path))
+            specs = check_fields(keep_aliases(body.fields, path), str(path))
             write_fields(path, specs)
         except ConfigError as e:
             raise HTTPException(422, str(e))

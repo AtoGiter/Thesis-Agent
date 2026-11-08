@@ -3,63 +3,79 @@ fields:
     label: Contribution
     group: whole paper
     question: "What is new in this paper? What do the authors say they contribute that earlier work did not?"
+    aliases: [novelty, innovation, key contribution, what is new, Beitrag, Neuheit, Neuerung]
   - name: methodology
     label: Methodology
     group: whole paper
     question: "What is the main mathematical and physical approach? Name the model equations, the physical balances or laws (e.g. energy balance, heat transfer), and how the control or optimization problem is built from them."
+    aliases: [method, approach, model equations, Methodik, Methode, Ansatz, Vorgehen]
   - name: main_results
     label: Main results
     group: whole paper
     question: "What did the authors find? Give the key numerical results with units (percent savings, kWh, EUR, temperatures, error values, number of switching operations), taken from the results and conclusion sections."
+    aliases: [results, findings, outcome, Ergebnisse, Ergebnis, Resultate, Befunde]
   - name: outlook_and_future_work
     label: Outlook and future work
     group: whole paper
     question: "What do the authors propose as future work, open problems or next steps?"
+    aliases: [outlook, future work, next steps, open problems, Ausblick, zukünftige Arbeiten, nächste Schritte]
   - name: formulation
     label: Formulation
     group: model details
     question: "What type of optimization problem is it (LP, MILP, QP, nonlinear, stochastic...) and what are its decision variables?"
+    aliases: [problem type, problem formulation, decision variables, Problemformulierung, Formulierung, Entscheidungsvariablen]
   - name: objective
     label: Objective
     group: model details
     question: "What exactly is minimized or maximized (cost, energy, emissions, peak load, switching)?"
+    aliases: [objective function, goal, cost function, Zielfunktion, Ziel, Optimierungsziel]
   - name: solver
     label: Solver
     group: model details
     question: "Which named solver or software package solves the problem (e.g. Gurobi, CPLEX, HiGHS, CasADi, IPOPT)? Answer null if no solver or software is named."
+    aliases: [software, optimizer, optimiser, solver package, Löser, Lösungsverfahren]
   - name: horizon_and_timestep
     label: Horizon and timestep
     group: model details
     question: "What are the prediction/control horizon length and the time step or sampling time?"
+    aliases: [prediction horizon, control horizon, time step, sampling time, Zeitschritt, Horizont, Prädiktionshorizont, Abtastzeit]
   - name: forecasting
     label: Forecasting
     group: model details
     question: "How are demand, prices, weather or production predicted, and with what method or data source?"
+    aliases: [forecast, prediction, predictions, Prognose, Vorhersage, Prognosen]
   - name: system_assets
     label: System assets
     group: model details
     question: "Which physical equipment is modeled (heat pumps, storage, PV, kilns, chillers, boilers, batteries)?"
+    aliases: [equipment, components, assets, Anlagen, Komponenten, Geräte]
   - name: setting_and_sector
     label: Setting and sector
     group: model details
     question: "In which plant, building or industry is it applied or tested?"
+    aliases: [industry, case study, application, Branche, Sektor, Industrie, Anwendung, Fallstudie]
   - name: process_constraints
     label: Process constraints
     group: model details
     question: "Which physical or operational limits are imposed (temperatures, capacities, ramp rates, schedules, comfort bands)?"
+    aliases: [constraints, limits, restrictions, Nebenbedingungen, Randbedingungen, Beschränkungen]
   - name: fuels_and_emissions
     label: Fuels and emissions
     group: model details
     question: "Which energy carriers and fuels are considered, and how is CO2 or primary energy counted?"
+    aliases: [emissions, energy carriers, fuels, CO2, Emissionen, Brennstoffe, Energieträger]
   - name: metrics_and_definitions
     label: Metrics and definitions
     group: model details
     question: "Which performance indicators are defined, and how are they calculated?"
+    aliases: [KPIs, performance indicators, indicators, Kennzahlen, Kennwerte, Leistungskennzahlen]
   - name: economics
     label: Economics
     group: model details
     question: "Which tariffs, prices, costs, investments or monetary savings are reported?"
+    aliases: [costs, prices, tariffs, savings, Kosten, Preise, Tarife, Wirtschaftlichkeit, Einsparungen]
   - name: validation_and_baseline
     label: Validation and baseline
     group: model details
     question: "How was it validated (simulation, experiment, field test) and against which baseline?"
+    aliases: [validation, baseline, benchmark, Validierung, Vergleichsfall, Referenzfall]

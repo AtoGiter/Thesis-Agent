@@ -296,3 +296,70 @@ def test_shipped_file_survives_a_write_roundtrip(tmp_path):
     p = tmp_path / "f.yaml"
     write_fields(p, load_all_fields(SHIPPED))
     assert load_all_fields(p) == load_all_fields(SHIPPED)
+
+
+# ---- aliases: words the assistant understands for a field (never part of the prompt) -------------------
+
+def test_aliases_key_loads_and_unknown_keys_still_rejected(tmp_path):
+    p = write(tmp_path, "fields:\n" + entry("solver", "Q?", "    aliases: [Löser, optimiser]\n"))
+    assert load_fields(p)[0].aliases == ["Löser", "optimiser"]
+    assert FieldSpec(name="a", label="A", group="g", question="Q?").aliases == []
+    p = write(tmp_path, "fields:\n" + entry("solver", "Q?", "    aliases: [x]\n    alias: [y]\n"))
+    with pytest.raises(ConfigError) as e:
+        load_fields(p)
+    assert '"alias"' in str(e.value) and "aliases" in str(e.value)
+    for bad in ("    aliases: Löser\n", "    aliases: [1]\n", '    aliases: [""]\n', "    aliases: [{a: b}]\n",
+                f"    aliases: [{'x' * 81}]\n", "    aliases: [" + ", ".join(f"a{i}" for i in range(31)) + "]\n"):
+        p = write(tmp_path, "fields:\n" + entry("solver", "Q?", bad))
+        with pytest.raises(ConfigError) as e:
+            load_fields(p)
+        assert "solver" in str(e.value) and "aliases" in str(e.value), bad
+
+
+def test_aliases_survive_a_write_roundtrip_and_are_left_out_when_empty(tmp_path):
+    p = tmp_path / "f.yaml"
+    write_fields(p, [_spec(aliases=["Löser", "optimiser"]), _spec(name="b", question="Qb?")])
+    text = p.read_text(encoding="utf-8")
+    assert "aliases:" in text and text.count("aliases:") == 1 and "Löser" in text
+    assert load_all_fields(p)[0].aliases == ["Löser", "optimiser"]
+
+
+def test_editing_an_alias_does_not_change_the_prompt_or_mark_papers_out_of_date():
+    from thesis_agent.config import Settings
+    from thesis_agent.stages.prompts import build_system_prompt, prompt_hash
+    template = Settings().template_path.read_text(encoding="utf-8")
+    fields = load_fields(SHIPPED)
+    edited = [f.model_copy(update={"aliases": f.aliases + ["brand new word"]}) for f in fields]
+    assert prompt_hash(template, edited) == prompt_hash(template, fields)
+    assert build_system_prompt(template, edited, ("s",)) == build_system_prompt(template, fields, ("s",))
+    assert "brand new word" not in build_system_prompt(template, edited, ("s",))
+
+
+# At least two English and one German alias per field, pinned here because the file does not tag languages.
+REQUIRED_ALIASES = {
+    "contribution": ("novelty", "innovation", "Beitrag"),
+    "methodology": ("method", "approach", "Methodik"),
+    "main_results": ("results", "findings", "Ergebnisse"),
+    "outlook_and_future_work": ("outlook", "future work", "Ausblick"),
+    "formulation": ("problem type", "decision variables", "Problemformulierung"),
+    "objective": ("objective function", "goal", "Zielfunktion"),
+    "solver": ("software", "optimizer", "Löser"),
+    "horizon_and_timestep": ("prediction horizon", "time step", "Zeitschritt"),
+    "forecasting": ("forecast", "prediction", "Prognose"),
+    "system_assets": ("equipment", "components", "Anlagen"),
+    "setting_and_sector": ("industry", "case study", "Branche"),
+    "process_constraints": ("constraints", "limits", "Nebenbedingungen"),
+    "fuels_and_emissions": ("emissions", "energy carriers", "Emissionen"),
+    "metrics_and_definitions": ("KPIs", "performance indicators", "Kennzahlen"),
+    "economics": ("costs", "prices", "Kosten"),
+    "validation_and_baseline": ("validation", "baseline", "Validierung"),
+}
+
+
+def test_shipped_fields_have_english_and_german_aliases():
+    fields = load_all_fields(SHIPPED)
+    assert {f.name for f in fields} == set(REQUIRED_ALIASES)
+    for f in fields:
+        for word in REQUIRED_ALIASES[f.name]:
+            assert word in f.aliases, f"{f.name} is missing the alias {word!r}"
+        assert len({a.lower() for a in f.aliases}) == len(f.aliases), f"{f.name} lists an alias twice"

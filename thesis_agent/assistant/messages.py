@@ -1,0 +1,91 @@
+"""Every sentence the assistant says, in English and German (the same keys and placeholders in both)."""
+from __future__ import annotations
+
+MESSAGES: dict[str, dict[str, str]] = {
+    "en": {
+        "paper": "Paper {id} ({name})",
+        "paper_short": "Paper {id}",
+        "value": "{paper}, {label}: {value}",
+        "value_short": "{label}: {value}",
+        "source": "  Page {page}: “{quote}”",
+        "not_stated": "Paper {id} does not state {label}.",
+        "not_read": "Paper {id} has not been read yet. Say or type 'extract paper {id}' to read it.",
+        "no_such_paper": "There is no paper {id}. Ask 'what have you read' to hear which papers I know.",
+        "which_one": "Which one: {options}?",
+        "which_paper": "Which paper do you mean? Say for example 'paper 3'.",
+        "what_about": "What would you like to know about paper {id}? For example its solver, a summary or its limitations.",
+        "summary_head": "{paper} in short:",
+        "limitations_head": "{paper} names these limitations:",
+        "limitations_label": "limitations",
+        "limitation_field": "Limitation",
+        "item": "- {value}",
+        "uses_head_one": "1 paper mentions “{term}”:",
+        "uses_head_many": "{n} papers mention “{term}”:",
+        "uses_spoken": "{n} papers mention “{term}”: {names}.",
+        "uses_spoken_one": "1 paper mentions “{term}”: {names}.",
+        "uses_none": "No read paper mentions “{term}”.",
+        "read_some": "I have read {done} of {total} papers: {names}.",
+        "read_none": "I have not read any of the {total} papers yet. Say or type 'extract paper 1' to start.",
+        "no_papers": "There are no papers yet. Choose a folder with PDFs and scan it first.",
+        "and_more": "and {n} more",
+        "or": "or",
+        "and": "and",
+        "help": ("I answer questions about the extracted results: a field of a paper (for example "
+                 "'which solver does paper 1 use?'), a summary ('summarise paper 1'), its limitations or outlook, "
+                 "which papers use something (for example 'which papers use MILP?') and which papers I have read."),
+        "unknown": ("I can answer questions about the extracted results, for example 'which solver does paper 1 "
+                    "use?' or 'which papers use MILP?'. Say 'help' to hear more."),
+    },
+    "de": {
+        "paper": "Paper {id} ({name})",
+        "paper_short": "Paper {id}",
+        "value": "{paper}, {label}: {value}",
+        "value_short": "{label}: {value}",
+        "source": "  Seite {page}: „{quote}“",
+        "not_stated": "Paper {id} macht keine Angabe zu {label}.",
+        "not_read": ("Paper {id} wurde noch nicht gelesen. Sagen oder tippen Sie „extrahiere Paper {id}“, "
+                     "um es zu lesen."),
+        "no_such_paper": ("Es gibt kein Paper {id}. Fragen Sie „was hast du gelesen“, um die bekannten Paper "
+                          "zu hören."),
+        "which_one": "Welches meinen Sie: {options}?",
+        "which_paper": "Welches Paper meinen Sie? Sagen Sie zum Beispiel „Paper 3“.",
+        "what_about": ("Was möchten Sie über Paper {id} wissen? Zum Beispiel den Solver, eine Zusammenfassung "
+                       "oder die Einschränkungen."),
+        "summary_head": "{paper} in Kürze:",
+        "limitations_head": "{paper} nennt diese Einschränkungen:",
+        "limitations_label": "Einschränkungen",
+        "limitation_field": "Einschränkung",
+        "item": "- {value}",
+        "uses_head_one": "1 Paper erwähnt „{term}“:",
+        "uses_head_many": "{n} Paper erwähnen „{term}“:",
+        "uses_spoken": "{n} Paper erwähnen „{term}“: {names}.",
+        "uses_spoken_one": "1 Paper erwähnt „{term}“: {names}.",
+        "uses_none": "Kein gelesenes Paper erwähnt „{term}“.",
+        "read_some": "Ich habe {done} von {total} Papern gelesen: {names}.",
+        "read_none": ("Ich habe noch keines der {total} Paper gelesen. Sagen oder tippen Sie „extrahiere Paper 1“, "
+                      "um zu beginnen."),
+        "no_papers": "Es gibt noch keine Paper. Wählen Sie zuerst einen Ordner mit PDFs und lesen Sie ihn ein.",
+        "and_more": "und {n} weitere",
+        "or": "oder",
+        "and": "und",
+        "help": ("Ich beantworte Fragen zu den extrahierten Ergebnissen: ein Feld eines Papers (zum Beispiel "
+                 "„Welchen Solver nutzt Paper 1?“ oder auf Englisch 'which solver does paper 1 use?'), eine "
+                 "Zusammenfassung („Fasse Paper 1 zusammen“), Einschränkungen oder Ausblick, welche Paper etwas "
+                 "verwenden (zum Beispiel „Welche Paper verwenden MILP?“, 'which papers use MILP?') und welche "
+                 "Paper ich gelesen habe."),
+        "unknown": ("Ich kann Fragen zu den extrahierten Ergebnissen beantworten, zum Beispiel „Welchen Solver "
+                    "nutzt Paper 1?“ oder „Welche Paper verwenden MILP?“. Sagen Sie „Hilfe“ für mehr."),
+    },
+}
+
+
+def msg(language: str, key: str, **values) -> str:
+    table = MESSAGES.get(language, MESSAGES["en"])
+    return table[key].format(**values)
+
+
+def join_names(language: str, names: list[str], word: str = "and") -> str:
+    """'a', 'a and b', 'a, b and c' (or 'oder' / 'or' with word="or")."""
+    if len(names) <= 1:
+        return "".join(names)
+    return ", ".join(names[:-1]) + f" {msg(language, word)} " + names[-1]

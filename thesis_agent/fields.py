@@ -6,14 +6,16 @@ import tempfile
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel, ConfigDict, StrictBool, ValidationError
+from pydantic import BaseModel, ConfigDict, StrictBool, StrictStr, ValidationError
 
 from thesis_agent.core.errors import ConfigError  # noqa: F401  (re-exported: fields.ConfigError still works)
 
-ALLOWED = ("name", "label", "group", "question", "hint", "enabled")
+ALLOWED = ("name", "label", "group", "question", "hint", "enabled", "aliases")
 NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 MAX_FIELDS = 60
 LIMITS = {"label": 80, "group": 40, "question": 1000, "hint": 400}
+MAX_ALIASES = 30
+ALIAS_LIMIT = 80
 HEADER = (
     "# Edited from the Fields page or by hand. Saving from the page rewrites this file, "
     "so hand-written comments are lost.\n"
@@ -29,6 +31,9 @@ class FieldSpec(BaseModel):
     question: str
     hint: str = ""
     enabled: StrictBool = True  # only true/false; a quoted "no" is refused, never silently read as False
+    # Words the assistant understands for this field (English and German). Not part of the prompt or its
+    # version hash (stages/prompts.py uses only name and question), so editing them never marks papers out of date.
+    aliases: list[StrictStr] = []
 
 
 def _one(item: object, index: int, shown: str) -> FieldSpec:
@@ -63,6 +68,13 @@ def _one(item: object, index: int, shown: str) -> FieldSpec:
     for key, limit in LIMITS.items():
         if len(getattr(spec, key)) > limit:
             raise ConfigError(f'{shown}: field "{spec.name}" has a {key} longer than {limit} characters.')
+    if len(spec.aliases) > MAX_ALIASES:
+        raise ConfigError(f'{shown}: field "{spec.name}" has {len(spec.aliases)} aliases; at most {MAX_ALIASES} are allowed.')
+    for alias in spec.aliases:
+        if not alias.strip():
+            raise ConfigError(f'{shown}: field "{spec.name}" has an empty entry in aliases.')
+        if len(alias) > ALIAS_LIMIT:
+            raise ConfigError(f'{shown}: field "{spec.name}" has an entry in aliases longer than {ALIAS_LIMIT} characters.')
     return spec
 
 
@@ -133,6 +145,8 @@ def _row(f: FieldSpec) -> dict:
         row["hint"] = f.hint
     if not f.enabled:
         row["enabled"] = False
+    if f.aliases:
+        row["aliases"] = list(f.aliases)
     return row
 
 

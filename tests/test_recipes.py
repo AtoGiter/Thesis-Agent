@@ -135,7 +135,7 @@ def test_new_migration_file_is_applied(tmp_path):
 ARCH = (ROOT / "ARCHITECTURE.md").read_text(encoding="utf-8")
 HEADINGS = ["Add or reword a field", "Change the prompt", "Add a provider", "Change a setting", "Add a job type",
             "Add a view", "Restyle", "Change the database", "Change the Word layout",
-            "Teach the page a new API field"]
+            "Teach the page a new API field", "Teach the assistant a word"]
 
 
 def _recipes() -> str:
