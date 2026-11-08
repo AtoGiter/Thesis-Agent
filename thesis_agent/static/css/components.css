@@ -39,6 +39,8 @@ tr.selected td { background: color-mix(in srgb, var(--accent) var(--selected-mix
 #selbar { display: none; align-items: center; gap: var(--space-4); flex-wrap: wrap; margin-bottom: var(--space-5); padding: var(--space-4) var(--space-6);
           background: var(--surface); border: var(--border-width) solid var(--accent); border-radius: var(--radius); }
 #selbar.on { display: flex; }
+#exportbar { align-items: center; gap: var(--space-3); }
+label.check { display: inline; cursor: pointer; }
 #selbar .count { font-weight: 600; margin-right: auto; }
 .field { background: var(--surface); border: var(--border-width) solid var(--line); border-radius: var(--radius); padding: var(--space-6) var(--space-7); margin-bottom: var(--space-4); }
 .field .fname { font-size: var(--fs-tiny); text-transform: uppercase; letter-spacing: var(--letter-spacing-caps); color: var(--muted); font-weight: 600; }

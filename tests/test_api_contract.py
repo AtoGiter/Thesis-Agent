@@ -186,3 +186,15 @@ def test_creating_many_apps_does_not_accumulate_papers_routes(tmp_path):
         paths += [x.path for x in getattr(r, "original_router", r).routes] if hasattr(r, "original_router") else [r.path]
     for path in ("/api/v1/papers", "/api/v1/scan", "/api/v1/papers/{paper_id}/runs", "/papers", "/api/v1/health"):
         assert paths.count(path) == 1, path
+
+
+def test_export_docx_contract(client):
+    r = client.post("/api/v1/exports/docx", json={"paper_ids": [1], "include_evidence": True, "field_names": None})
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    assert r.headers["content-disposition"].startswith('attachment; filename="thesis-results-')
+    assert r.headers["content-disposition"].endswith('.docx"')
+    assert r.headers["x-skipped-papers"] == "" and r.content[:2] == b"PK"
+    assert client.post("/api/v1/exports/docx", json={"paper_ids": []}).status_code == 422
+    assert client.post("/api/v1/exports/docx", json={"paper_ids": [99]}).status_code == 404
+    assert "/api/v1/exports/docx" in client.get("/openapi.json").json()["paths"]

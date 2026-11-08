@@ -1,4 +1,5 @@
-import { get, post } from "../api.js";
+import { get, post, postFile } from "../api.js";
+import { readPref, writePref } from "../prefs.js";
 import { el } from "../components/el.js";
 import { chip, LABEL } from "../components/chip.js";
 import { go } from "../router.js";
@@ -7,6 +8,7 @@ import { modelControl, startExtract as start } from "../components/model-control
 
 let model = null;  // the model control of the mounted view
 
+const QUOTES_PREF = "exportQuotes";
 const selected = new Set();
 let currentPapers = [];
 let anchorIndex = null;  // last plain-clicked row, start of a shift+click range
@@ -32,11 +34,16 @@ function shell() {
   const folder = el("input"); folder.type = "text"; folder.id = "folder";
   folder.placeholder = "Folder with your PDFs, e.g. /Users/you/papers"; folder.setAttribute("aria-label", "Papers folder");
   bar.append(folder, button("browse", "Browse…"), button("scan", "Scan folder", "primary"));
+  const exportBar = el("div", "bar"); exportBar.id = "exportbar";
+  const quotes = el("input"); quotes.type = "checkbox"; quotes.id = "export-quotes";
+  quotes.checked = readPref(QUOTES_PREF) !== "0";
+  const quotesLabel = el("label", "check", "Include quotes and page numbers"); quotesLabel.htmlFor = "export-quotes";
+  exportBar.append(button("export-all", "Export all to Word"), quotes, quotesLabel);
   model = modelControl();
   const msg = el("div"); msg.id = "msg"; msg.setAttribute("role", "status");
   const selbar = el("div"); selbar.id = "selbar"; selbar.setAttribute("role", "region"); selbar.setAttribute("aria-label", "Selected papers");
   const count = el("span", "count"); count.id = "selcount";
-  selbar.append(count, button("bulk-extract", "Extract selected", "primary"), button("bulk-conf", "Confidential"),
+  selbar.append(count, button("bulk-extract", "Extract selected", "primary"), button("bulk-export", "Export to Word"), button("bulk-conf", "Confidential"),
     button("bulk-ok", "OK to send"), button("bulk-clear", "Clear"));
   const wrap = el("div", "tablewrap");
   const table = el("table");
@@ -48,7 +55,7 @@ function shell() {
   const thead = el("thead"); thead.append(head);
   const tbody = el("tbody"); tbody.id = "rows";
   table.append(thead, tbody); wrap.append(table);
-  frag.append(sub, cards, bar, model.root, msg, selbar, wrap);
+  frag.append(sub, cards, bar, exportBar, model.root, msg, selbar, wrap);
   return frag;
 }
 
@@ -172,6 +179,29 @@ async function bulk(label) {
   } catch (e) { setMsg(e.message, true); }
 }
 
+let exporting = false;
+
+async function exportDocx(ids) {
+  if (exporting) return;
+  exporting = true;
+  const buttons = ["export-all", "bulk-export"].map($).filter(Boolean);
+  buttons.forEach((b) => { b.disabled = true; });
+  setMsg("Preparing the Word document…");
+  try {
+    const asked = ids ? ids.length : currentPapers.filter((p) => p.extracted).length;
+    const r = await postFile("/api/v1/exports/docx", { paper_ids: ids, include_evidence: $("export-quotes").checked });
+    const url = URL.createObjectURL(r.blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = r.filename; a.style.display = "none";
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const done = Math.max(asked - r.skipped.length, 0);
+    setMsg("Saved " + r.filename + ". " + done + (done === 1 ? " paper" : " papers") + " exported, "
+      + r.skipped.length + " skipped (no results yet).");
+  } catch (e) { setMsg(e.message, true); }
+  finally { exporting = false; buttons.forEach((b) => { b.disabled = false; }); }
+}
+
 async function classify(id, label) {
   try { await post("/api/v1/papers/" + id + "/confidentiality", { label }); await refresh(); setMsg("Saved."); }
   catch (e) { setMsg(e.message, true); }
@@ -185,6 +215,9 @@ function wire() {
     renderRows(currentPapers); updateSelection();
   });
   $("bulk-extract").addEventListener("click", extractSelected);
+  $("bulk-export").addEventListener("click", () => exportDocx([...selected]));
+  $("export-all").addEventListener("click", () => exportDocx(null));
+  $("export-quotes").addEventListener("change", (ev) => writePref(QUOTES_PREF, ev.target.checked ? "1" : "0"));
   $("bulk-conf").addEventListener("click", () => bulk("confidential"));
   $("bulk-ok").addEventListener("click", () => bulk("unclassified"));
   $("bulk-clear").addEventListener("click", () => { selected.clear(); anchorIndex = null; renderRows(currentPapers); updateSelection(); });

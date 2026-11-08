@@ -34,6 +34,7 @@ core       thesis_agent/core       schema, quotes, guard, budget, policy
 
 - API contract: the API contract is the tests in `tests/test_api_contract.py`; add a field to a response model (`api/schemas.py`) and its test together.
 - Paper routes live in `api/routes_papers.py`: each handler is served on `/api/v1/...` and, hidden from the docs, on its old path (legacy aliases kept for compatibility; the page calls only `/api/v1/...`).
+- Change the Word layout: edit `stages/export_docx.py` (`build_docx`, python-docx; every string passes through `clean()` to drop characters XML cannot hold). The data comes from `stages/views.py` (`build_extraction_view`), the same effective view the results page uses, so edits, own notes and notes need no extra code. `POST /api/v1/exports/docx` (`api/routes_export.py`) builds the file in memory and writes nothing to disk.
 
 ### Restyle: edit `static/css/tokens.css`
 

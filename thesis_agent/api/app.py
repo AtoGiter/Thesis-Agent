@@ -18,6 +18,7 @@ from thesis_agent.api.routes_models import routes as model_routes
 from thesis_agent.api.routes_review import routes as review_routes
 from thesis_agent.api.routes_papers import routes as paper_routes
 from thesis_agent.api.routes_fields import routes as field_routes
+from thesis_agent.api.routes_export import routes as export_routes
 from thesis_agent.jobs.runner import JobRunner
 from thesis_agent.providers.base import LLMProvider
 
@@ -77,6 +78,7 @@ def create_app(settings: Settings | None = None,
     app.include_router(review_routes(get_conn, app.state))
     app.include_router(model_routes())
     app.include_router(field_routes(get_conn))
+    app.include_router(export_routes(get_conn))
     return app
 
 

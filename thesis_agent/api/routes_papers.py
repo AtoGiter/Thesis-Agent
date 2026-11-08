@@ -10,8 +10,8 @@ from thesis_agent.core.guard import Confidentiality, set_confidentiality, set_co
 from thesis_agent.folder_picker import pick_folder
 from thesis_agent.stages.ingest import scan_folder
 from thesis_agent.stages.prompts import prompt_hash
-from thesis_agent.store.reviews import claim_ids, effective_value, latest_note, own_notes, review_state
-from thesis_agent.store.runs import current_done_hashes, current_run, list_runs, load_record
+from thesis_agent.stages.views import build_extraction_view
+from thesis_agent.store.runs import current_done_hashes, current_run, list_runs
 
 PAPER_FIELDS = "id, filename, pages, language, is_scanned, readable, confidentiality"
 NO_RESULTS = "That run has no results for this paper."
@@ -98,35 +98,7 @@ def routes(get_conn) -> APIRouter:
                                (run_id, paper_id)).fetchone()
             if run is None:
                 raise HTTPException(404, NO_RESULTS)
-        record = load_record(conn, run["id"])
-        field_ids, lim_ids = claim_ids(conn, run["id"])
-        notes = own_notes(conn, run["id"])
-        fields = []
-        for spec in state.fields:
-            claim = record.fields.get(spec.name)
-            cid = field_ids.get(spec.name) if claim else None
-            fields.append({
-                "name": spec.name, "question": spec.question, "label": spec.label, "group": spec.group,
-                "value": effective_value(conn, cid) if cid else None,
-                "evidence": [e.model_dump() for e in claim.evidence] if claim else [],
-                "claim_id": cid, "model_value": claim.value if claim else None,
-                "review": review_state(conn, cid) if cid else "none",
-                "note": latest_note(conn, cid) if cid else None,
-                "own_note": effective_value(conn, notes[spec.name][0]) if not claim and spec.name in notes else None,
-                "own_note_id": notes[spec.name][0] if not claim and spec.name in notes else None,
-            })
-        limitations = [{**c.model_dump(), "claim_id": cid, "model_value": c.value,
-                        "value": effective_value(conn, cid), "review": review_state(conn, cid),
-                        "note": latest_note(conn, cid)} for c, cid in zip(record.limitations, lim_ids)]
-        return {
-            "paper": dict(paper),
-            "meta": {"status": run["status"], "model": run["model"], "prompt_version": run["prompt_hash"],
-                     "created_at": run["finished_at"], "error": run["error"]},
-            "run_id": run["id"], "prompt_hash": run["prompt_hash"],
-            "out_of_date": run["prompt_hash"] != prompt_hash(state.template, state.fields),
-            "fields": fields, "sector": record.sector,
-            "limitations": limitations, "stats": record.stats,
-        }
+        return build_extraction_view(conn, paper_id, run["id"], state.fields, prompt_hash(state.template, state.fields))
 
     @router.get("/api/v1/papers/{paper_id}/runs", response_model=list[RunOut])
     def runs(paper_id: int, request: Request, conn=Depends(get_conn)) -> list[dict]:

@@ -14,3 +14,15 @@ export const get = (path) => request("GET", path);
 export const post = (path, body) => request("POST", path, body);
 export const put = (path, body) => request("PUT", path, body);
 export const patch = (path, body) => request("PATCH", path, body);
+
+// POST JSON, get a file back: { blob, filename, skipped } where skipped is the list of paper ids left out.
+export async function postFile(path, body) {
+  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(typeof data.detail === "string" ? data.detail : "Request failed");
+  }
+  const named = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") || "");
+  const skipped = (res.headers.get("X-Skipped-Papers") || "").split(",").filter(Boolean);
+  return { blob: await res.blob(), filename: named ? named[1] : "thesis-results.docx", skipped };
+}
