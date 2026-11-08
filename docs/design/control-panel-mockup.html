@@ -102,6 +102,8 @@
   .arc-tick { stroke: var(--ink-3); stroke-width: 1; }
   .needle { stroke: var(--ink); stroke-width: 1.4; stroke-linecap: round; transform-origin: 60px 60px; transition: transform 1s cubic-bezier(.3,1.3,.4,1); }
   .num { fill: var(--ink); font-size: 15px; font-weight: 600; text-anchor: middle; }
+  .tip { position: fixed; z-index: 50; pointer-events: none; padding: 7px 12px; border-radius: 8px; background: var(--btn-face); color: var(--btn-ink); font: 500 12.5px/1.2 -apple-system, sans-serif; letter-spacing: .02em; box-shadow: 0 8px 20px #000a; opacity: 0; transform: translateY(4px); transition: opacity .18s, transform .18s; white-space: nowrap; }
+  .tip.show { opacity: 1; transform: none; }
   @media (max-width: 860px) { .top, .main { grid-template-columns: 1fr; } .gauges { grid-template-columns: repeat(2, 1fr); } }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
@@ -122,7 +124,7 @@
   <div class="row main">
     <section class="well">
       <div class="cap-ic" data-i="globe" data-tip="Language"></div>
-      <div class="rot" id="knobLang" data-i0="2" data-g="A,Ä,auto" tabindex="0" role="slider" aria-label="Language"></div>
+      <div class="rot" id="knobLang" data-i0="2" data-g="A,Ä,auto" data-tips="English|German|Automatic language" tabindex="0" role="slider" aria-label="Language"></div>
       <div class="sws">
         <div class="sw on" tabindex="0" role="switch" aria-checked="true" aria-label="Read answers aloud"><i class="led"></i><i class="pill"></i><span class="sym" data-i="speaker"></span></div>
         <div class="sw" tabindex="0" role="switch" aria-checked="false" aria-label="Read quotes aloud"><i class="led"></i><i class="pill"></i><span class="sym" data-i="quote"></span></div>
@@ -134,13 +136,13 @@
       <div class="dialwrap"><canvas id="ring" width="600" height="600"></canvas>
         <button class="talk" id="talk" type="button" aria-label="Talk to the assistant"><span class="face" id="face"></span></button>
       </div>
-      <div class="state-row" id="states" aria-hidden="true"><span data-s="ready" data-i="mic" class="on"></span><span data-s="listening" data-i="wave"></span><span data-s="thinking" data-i="dots"></span><span data-s="speaking" data-i="speaker"></span></div>
+      <div class="state-row" id="states" aria-hidden="true"><span data-s="ready" data-i="mic" data-tip="Ready" class="on"></span><span data-s="listening" data-i="wave" data-tip="Listening"></span><span data-s="thinking" data-i="dots" data-tip="Thinking"></span><span data-s="speaking" data-i="speaker" data-tip="Speaking"></span></div>
       <div class="sr" id="live" aria-live="polite">Ready</div>
     </section>
 
     <section class="well">
       <div class="cap-ic" data-i="sliders" data-tip="Mode"></div>
-      <div class="rot" id="knobMode" data-i0="1" data-g="rules,brain,calendar" data-dim="2" tabindex="0" role="slider" aria-label="Mode"></div>
+      <div class="rot" id="knobMode" data-i0="1" data-g="rules,brain,calendar" data-tips="Rules only|Thinking mode|Planner (coming soon)" data-dim="2" tabindex="0" role="slider" aria-label="Mode"></div>
       <div class="sws">
         <div class="sw on lock" tabindex="0" role="switch" aria-checked="true" aria-disabled="true" aria-label="Confirm before actions, locked on"><i class="led"></i><i class="pill"></i><span class="sym" data-i="shield"></span></div>
         <div class="sw on" tabindex="0" role="switch" aria-checked="true" aria-label="Show sources"><i class="led"></i><i class="pill"></i><span class="sym" data-i="doc"></span></div>
@@ -151,10 +153,10 @@
 
   <section class="well ag">
     <div class="head"><div class="plate" data-i="agenda" data-tip="Agenda"></div><span class="count" id="openCount" aria-label="open tasks">3</span></div>
-    <div class="tag on"><i class="dot"></i><span class="t">Read Qi Pan: Linear Programming Computation</span><span class="kind" data-i="book"></span><span class="num">739</span></div>
-    <div class="tag on"><i class="dot"></i><span class="t">Read Camacho: Model Predictive Control</span><span class="kind" data-i="book"></span><span class="num">390</span></div>
-    <div class="tag on"><i class="dot"></i><span class="t">LP-based MPC for brick kilns</span><span class="kind" data-i="search"></span><span class="num"></span></div>
-    <div class="tag done"><i class="dot"></i><span class="t">Compare the objectives of papers 4, 6 and 11</span><span class="kind" data-i="brain"></span><span class="num"></span></div>
+    <div class="tag on"><i class="dot"></i><span class="t">Read Qi Pan: Linear Programming Computation</span><span class="kind" data-i="book" data-tip="Read a book"></span><span class="num">739</span></div>
+    <div class="tag on"><i class="dot"></i><span class="t">Read Camacho: Model Predictive Control</span><span class="kind" data-i="book" data-tip="Read a book"></span><span class="num">390</span></div>
+    <div class="tag on"><i class="dot"></i><span class="t">LP-based MPC for brick kilns</span><span class="kind" data-i="search" data-tip="Search a topic"></span><span class="num"></span></div>
+    <div class="tag done"><i class="dot"></i><span class="t">Compare the objectives of papers 4, 6 and 11</span><span class="kind" data-i="brain" data-tip="Think it through"></span><span class="num"></span></div>
   </section>
 
   <section class="gauges" id="gauges">
@@ -196,7 +198,7 @@
   }
   var $ = function (s, r) { return (r || document).querySelector(s); }, $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   $$('[data-i]').forEach(function (el) { if (el.classList.contains('rot') || el.tagName === 'SPAN' && el.hasAttribute('data-s')) { } if (!el.classList.contains('rot')) { var ic = document.createElement('span'); ic.className = 'ic'; ic.style.display = 'block'; ic.style.width = ic.style.height = '100%'; ic.appendChild(svg(el.dataset.i)); if (el.classList.contains('plate')) { ic.style.width = ic.style.height = '20px'; } el.appendChild(ic); } });
-  $$('[data-tip]').forEach(function (el) { el.setAttribute('title', el.dataset.tip); el.setAttribute('aria-label', el.dataset.tip); });
+  $$('[data-tip]').forEach(function (el) { el.setAttribute('aria-label', el.dataset.tip); });
   var cab = $('#cab');
 
   /* knobs with symbol positions */
@@ -206,7 +208,8 @@
     el.innerHTML = ring + '<i class="base"></i><i class="cap"></i>';
     g.forEach(function (name, k) {
       var l = document.createElement('span'); l.className = 'l'; l.style.left = spots[k][0] + 'px'; l.style.top = spots[k][1] + 'px';
-      if (P[name]) l.appendChild(svg(name)); else l.textContent = name; el.appendChild(l);
+      if (P[name]) l.appendChild(svg(name)); else l.textContent = name;
+      l.dataset.tip = (el.dataset.tips || '').split('|')[k] || ''; el.appendChild(l);
     });
     function paint() { $('.cap', el).style.setProperty('--r', angles[i] + 'deg'); $$('.l', el).forEach(function (s, k) { s.classList.toggle('on', k === i); s.classList.toggle('dim', k === dim); }); }
     function step() { i = (i + 1) % 3; if (i === dim) i = (i + 1) % 3; paint(); }
@@ -226,7 +229,7 @@
     for (var k = 0; k <= 10; k++) { var a = (-135 + k * 27) * Math.PI / 180, r1 = 53, r2 = k % 5 === 0 ? 48 : 50.5; ticks += '<line class="arc-tick" x1="' + (60 + r1 * Math.sin(a)).toFixed(1) + '" y1="' + (60 - r1 * Math.cos(a)).toFixed(1) + '" x2="' + (60 + r2 * Math.sin(a)).toFixed(1) + '" y2="' + (60 - r2 * Math.cos(a)).toFixed(1) + '"/>'; }
     var d = 'M ' + (60 + 46 * Math.sin(-135 * Math.PI / 180)).toFixed(2) + ' ' + (60 - 46 * Math.cos(-135 * Math.PI / 180)).toFixed(2) + ' A 46 46 0 1 1 ' + (60 + 46 * Math.sin(135 * Math.PI / 180)).toFixed(2) + ' ' + (60 - 46 * Math.cos(135 * Math.PI / 180)).toFixed(2);
     g.innerHTML = '<svg class="gs" viewBox="0 0 120 120" role="img" aria-label="' + g.dataset.label + '">' + ticks + '<path class="arc-bg" d="' + d + '"/><path class="arc-fg" d="' + d + '" stroke-dasharray="' + len.toFixed(1) + '" stroke-dashoffset="' + len.toFixed(1) + '" data-target="' + (len * (1 - v / 100)).toFixed(1) + '"/><line class="needle" x1="60" y1="60" x2="60" y2="22" style="transform: rotate(-135deg)" data-angle="' + (-135 + v * 2.7) + '"/><circle cx="60" cy="60" r="3" fill="var(--ink)"/><text class="num" x="60" y="94">' + g.dataset.n + '</text></svg>';
-    var pl = document.createElement('div'); pl.className = 'plate'; pl.title = g.dataset.label; var ic = document.createElement('span'); ic.className = 'ic'; ic.appendChild(svg(g.dataset.i)); pl.appendChild(ic); g.appendChild(pl);
+    var pl = document.createElement('div'); pl.className = 'plate'; pl.dataset.tip = g.dataset.label; var ic = document.createElement('span'); ic.className = 'ic'; ic.appendChild(svg(g.dataset.i)); pl.appendChild(ic); g.appendChild(pl);
   });
   setTimeout(function () { $$('.arc-fg').forEach(function (p) { p.style.strokeDashoffset = p.dataset.target; }); $$('.needle').forEach(function (n) { n.style.transform = 'rotate(' + n.dataset.angle + 'deg)'; }); }, 250);
 
@@ -265,6 +268,20 @@
     else set('ready');
   });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { clearTimeout(timer); set('ready'); } });
+  /* hovering a symbol for 2 seconds shows its word; keyboard focus shows it at once */
+  var tip = document.createElement('div'); tip.className = 'tip'; tip.setAttribute('role', 'tooltip'); document.body.appendChild(tip);
+  var tipTimer, TARGETS = '[data-tip], .sw, .rot, .talk, .count, #theme, .plate';
+  function wordOf(el) { return el.dataset.tip || el.getAttribute('aria-label') || ''; }
+  function showTip(el) { var w = wordOf(el); if (!w) return; tip.textContent = w; tip.classList.add('show'); var r = el.getBoundingClientRect(), tw = tip.offsetWidth; tip.style.left = Math.max(8, Math.min(innerWidth - tw - 8, r.left + r.width / 2 - tw / 2)) + 'px'; tip.style.top = (r.bottom + 10) + 'px'; }
+  function hideTip() { clearTimeout(tipTimer); tip.classList.remove('show'); }
+  var current = null;
+  document.addEventListener('mouseover', function (e) {
+    var el = e.target.closest(TARGETS); if (el === current) return; current = el; hideTip(); if (!el) return;
+    tipTimer = setTimeout(function () { showTip(el); }, 2000);
+  });
+  document.addEventListener('mousedown', function () { current = null; hideTip(); }); document.addEventListener('scroll', hideTip, true);
+  document.addEventListener('focusin', function (e) { var el = e.target.closest(TARGETS); if (el && e.target.matches(':focus-visible')) showTip(el); });
+  document.addEventListener('focusout', hideTip);
   $('#theme').addEventListener('click', function () { document.body.classList.toggle('light'); cab.classList.toggle('light'); });
 })();
 </script>
