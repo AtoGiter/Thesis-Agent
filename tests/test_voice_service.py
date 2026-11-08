@@ -144,7 +144,9 @@ def test_speak_async_refuses_while_listening_and_with_speaking_off():
     assert svc.speak_async("Done thinking.", "en") is False and svc.status().state == "listening"
     svc.interrupt()
     dialogues.speak = False
-    assert svc.speak_async("Done thinking.", "en") is False and svc.status().state == "idle"
+    assert svc.speak_async("Done thinking.", "en") is None and svc.status().state == "idle"  # off, not busy
+    dialogues.speak = True
+    assert svc.speak_async("  ", "en") is None  # nothing to say
     assert tts.calls == []
 
 

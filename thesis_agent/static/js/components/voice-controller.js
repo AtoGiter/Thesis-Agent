@@ -5,6 +5,7 @@ import { getConversationId, setConversationId } from "../conversation.js";
 
 const POLL_MS = 400;
 const MAX_POLL_FAILURES = 3;
+const BUSY = /busy answering/i;
 const LOST = "Lost contact with the server.";
 const OFFLINE = "Could not reach the server. Is the app still running?";
 const SERVER_ERROR = "Something went wrong with voice. Please try again.";
@@ -92,6 +93,10 @@ export async function refresh() {
   emit();
 }
 
+// The server may start speaking on its own (a finished thinking reply): look at the status once, so polling
+// resumes, the state shows "speaking", and Escape and the mic button can interrupt it.
+export const noteSpeaking = refresh;
+
 export async function interrupt() {
   try { await post("/api/v1/voice/interrupt"); } catch { /* nothing to interrupt */ }
 }
@@ -104,7 +109,13 @@ async function begin() {
     // to start, so another tab's recording is never stolen (the server answers "Already listening.").
     seq++;
     if (view.state === "speaking" || view.state === "thinking") await interrupt();
-    const res = await post("/api/v1/voice/start", { conversation_id: getConversationId() });
+    let res;
+    try { res = await post("/api/v1/voice/start", { conversation_id: getConversationId() }); }
+    catch (e) {
+      if (e.status !== 409 || !BUSY.test(e.message)) throw e;
+      await interrupt();  // speech the page did not know about: cut it off once and try again once
+      res = await post("/api/v1/voice/start", { conversation_id: getConversationId() });
+    }
     setConversationId(res.conversation_id);
     setState("listening");
   } catch (e) {

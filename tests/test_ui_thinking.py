@@ -86,8 +86,7 @@ def test_thinking_card_appears_then_result_with_badge(browser, env):
     assert "Thinking" in pg.inner_text(".thinking-card .answer-text")
     assert pg.is_visible(".thinking-card button")
     assert not pg.query_selector(".brainstorm-badge")  # the label is only for a finished reply
-    assert pg.inner_text("#thinking-live") if pg.query_selector("#thinking-live") else True
-    assert (pg.text_content("#thinking-live") or "") == "" if pg.query_selector("#thinking-live") else True
+    assert (pg.text_content("#thinking-live") if pg.query_selector("#thinking-live") else "") == ""  # nothing announced yet
     gate.set()
     wait_done(pg)
     assert pg.inner_text(".brainstorm-badge") == "Brainstorm, not verified"
@@ -260,12 +259,73 @@ def test_reply_not_read_aloud_says_so_as_plain_text(browser, env):
                                                            body=json.dumps(body)))
     ask(pg)
     wait_done(pg)
-    assert pg.inner_text(".thinking-card .hint") == "Not read aloud: the microphone was busy."
+    assert pg.inner_text(".thinking-card .hint") == "Not read aloud: voice was busy."
     body.update(read_aloud=True)
     ask(pg)
     pg.wait_for_function("!document.querySelector('.thinking-card .hint')"
                          " || document.querySelector('.thinking-card .hint').textContent !== "
-                         "'Not read aloud: the microphone was busy.'", timeout=T)
+                         "'Not read aloud: voice was busy.'", timeout=T)
     wait_done(pg)
     assert "Not read aloud" not in pg.inner_text(".thinking-card")
     assert pg.problems == []
+
+
+def finish_spoken_job(pg, voice):
+    """The server starts reading a finished voice reply on its own: the fake voice is 'speaking' and the poll says so."""
+    body = {"state": "done", "text": "Gurobi is used most.", "spoken": "Gurobi is used most.", "sources": [],
+            "label": "Brainstorm, not verified", "error": None, "read_aloud": True}
+
+    def answer(route):
+        voice.state = "speaking"
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+    pg.route("**/api/v1/ask/thinking/*", answer)
+    ask(pg)
+    wait_done(pg)
+
+
+MIC = "#ask .mic-btn"
+
+
+def test_page_follows_server_speech_of_a_finished_reply_escape_interrupts(browser, env):
+    base, gate, _, _, voice = env
+    pg = page(browser, base)
+    pg.wait_for_function(f"!document.querySelector('{MIC}')?.dataset.checking", timeout=T)
+    finish_spoken_job(pg, voice)
+    pg.wait_for_function(f"document.querySelector('{MIC}').dataset.state === 'speaking'", timeout=T)
+    pg.keyboard.press("Escape")
+    pg.wait_for_function(f"document.querySelector('{MIC}').dataset.state === 'idle'", timeout=T)
+    assert voice.calls[-1] == "interrupt" and voice.state == "idle"
+    assert pg.problems == []
+
+
+def test_mic_button_interrupts_then_starts_after_server_speech(browser, env):
+    base, gate, _, _, voice = env
+    pg = page(browser, base)
+    pg.wait_for_function(f"!document.querySelector('{MIC}')?.dataset.checking", timeout=T)
+    finish_spoken_job(pg, voice)
+    pg.wait_for_function(f"document.querySelector('{MIC}').dataset.state === 'speaking'", timeout=T)
+    pg.click(MIC)
+    pg.wait_for_function(f"document.querySelector('{MIC}').dataset.state === 'listening'", timeout=T)
+    assert voice.calls[-2:] == ["interrupt", "start"]
+    assert not pg.query_selector(".voice-error, [role=alert]") or not pg.inner_text(".voice-error, [role=alert]").strip()
+    assert pg.problems == []
+
+
+def test_mic_button_recovers_from_a_busy_409_by_interrupting_once(browser, env):
+    base, gate, _, _, voice = env
+    pg = page(browser, base)
+    pg.wait_for_function(f"!document.querySelector('{MIC}')?.dataset.checking", timeout=T)
+    voice.state = "speaking"  # the page has not looked yet: it thinks the voice is idle
+    pg.click(MIC)
+    pg.wait_for_function(f"document.querySelector('{MIC}').dataset.state === 'listening'", timeout=T)
+    assert voice.calls == ["start", "interrupt", "start"]  # refused once, interrupted once, retried once
+    assert pg.problems == [] or all("409" in p for p in pg.problems)
+
+
+def test_cancelled_and_poll_problems_are_not_announced(browser, env):
+    base, gate, _, _, _ = env
+    pg = page(browser, base)
+    ask(pg)
+    pg.click(".thinking-card button")
+    pg.wait_for_function("document.querySelector('.thinking-card .answer-text')?.textContent === 'Stopped.'", timeout=T)
+    assert (pg.text_content("#thinking-live") if pg.query_selector("#thinking-live") else "") == ""

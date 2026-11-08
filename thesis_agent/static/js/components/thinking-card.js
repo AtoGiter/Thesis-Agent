@@ -4,6 +4,7 @@
 // destroys the old one); no timer outlives the card.
 import { get, post } from "../api.js";
 import { el } from "./el.js";
+import { noteSpeaking } from "./voice-controller.js";
 
 const POLL_MS = 500;
 const MAX_FAILURES = 3;
@@ -11,7 +12,7 @@ const OFFLINE = "Could not reach the server. Is the app still running?";
 const LOST = "Lost contact with the server while thinking. Please ask again.";
 const FORGOTTEN = "This question is no longer being thought about. Please ask again.";
 const STOPPED = "Stopped.";
-const NOT_READ = "Not read aloud: the microphone was busy.";
+const NOT_READ = "Not read aloud: voice was busy.";
 let live = null;
 
 function announce(text) {
@@ -59,7 +60,7 @@ export function thinkingCard(id, initial) {
 
   function stop() { if (timer) { clearTimeout(timer); timer = null; } }
 
-  function settle(lines, badge, sources) {
+  function settle(lines, badge, sources, say = true) {
     finished = true;
     stop();
     const hadFocus = root.contains(document.activeElement);
@@ -71,21 +72,22 @@ export function thinkingCard(id, initial) {
     root.replaceChildren(...kids);
     root.tabIndex = -1;
     if (hadFocus) root.focus();  // the Cancel button vanished: the card takes focus, never the page body
-    announce(lines.map((l) => l.textContent).join(" "));
+    if (say) announce(lines.map((l) => l.textContent).join(" "));  // completion and failure only
   }
 
   function apply(res) {
     if (res.state === "running") return false;
     // a spoken question whose reply could not be read aloud (the voice was busy): say so, as plain text
     const notRead = res.read_aloud === false ? [el("p", "hint", NOT_READ)] : [];
+    if (res.read_aloud === true) noteSpeaking();  // the server began reading the reply: follow its speech
     if (res.state === "done") settle([el("p", "answer-text", res.text), ...notRead], res.label, res.sources);
-    else if (res.state === "cancelled") settle([el("p", "answer-text", STOPPED)]);
+    else if (res.state === "cancelled") settle([el("p", "answer-text", STOPPED)], null, null, false);
     else settle([el("p", "ask-error", res.error || res.text || "Thinking failed. Please ask again."), ...notRead]);
     return true;
   }
 
   function problem(text) {
-    settle([el("p", "ask-error", text)]);
+    settle([el("p", "ask-error", text)], null, null, false);
   }
 
   async function poll() {

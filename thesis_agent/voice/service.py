@@ -277,9 +277,12 @@ class VoiceService:
             elif self._state == "thinking":
                 self._skip_speech = True  # the answer is still returned, just not spoken
 
-    def speak_async(self, text: str, language: str) -> bool:
+    def speak_async(self, text: str, language: str) -> bool | None:
         """Speak `text` in the background, interruptible like any answer, but only when the service is idle.
-        False (nothing is said) while listening, thinking or speaking, when reading aloud is off, or for no text."""
+        True: speaking. False: not said because the service was busy (listening, thinking or speaking).
+        None: nothing to say, or reading aloud is off (the page then shows nothing)."""
+        if not text.strip() or not self._dialogues.speak_replies():  # asked before taking `_lock`
+            return None
         return self._speak(text, language, only_when_idle=True)
 
     def _not_heard(self, conversation_id: str) -> VoiceResult:

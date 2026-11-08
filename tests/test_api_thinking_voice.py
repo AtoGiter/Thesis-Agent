@@ -188,6 +188,7 @@ def test_no_lock_is_held_while_the_voice_service_is_called(tmp_path, fake):
             seen["thinking_lock"] = jobs._lock.locked()
             seen["view"] = jobs.get(seen["id"])  # would deadlock if the jobs' lock were held
             seen["running"] = jobs.running(seen["id"])
+            seen["cancelled"] = jobs.cancel(seen["id"])  # while delivering: the job counts as finished, left alone
             seen["conversation_lock"] = app.state.conversations.lock_for(seen["cid"]).locked()
             seen["text"] = text
             return True
@@ -198,4 +199,7 @@ def test_no_lock_is_held_while_the_voice_service_is_called(tmp_path, fake):
     assert app.state.thinking.wait_idle(5), "the job thread is stuck (deadlock)"
     assert seen["thinking_lock"] is False and seen["conversation_lock"] is False
     assert seen["text"] == FULL and seen["running"] is False
+    assert seen["view"]["state"] == "running" and seen["view"]["read_aloud"] is None  # the delivering window
+    assert seen["cancelled"]["state"] == "running"  # cancel() during delivering did nothing
+    assert poll(client, seen["id"])["state"] == "done"
     assert poll(client, seen["id"])["read_aloud"] is True
