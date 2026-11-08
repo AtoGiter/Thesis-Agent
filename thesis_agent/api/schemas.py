@@ -200,3 +200,33 @@ class AskOut(BaseModel):
     question: str | None
     options: list[str]
     pending_action: PendingActionOut | None
+
+
+class VoicesOut(BaseModel):
+    en: str
+    de: str
+
+
+class VoiceStatusOut(BaseModel):
+    available: bool
+    reason: str | None  # plain English: why voice cannot be used (typing still works)
+    state: Literal["idle", "listening", "thinking", "speaking"]
+    model_loaded: bool
+    voices: VoicesOut
+    last_error: str | None  # e.g. the answer could not be spoken; cleared by the next start
+
+
+class VoiceStartIn(BaseModel):
+    conversation_id: str | None = None
+
+
+class VoiceStartOut(BaseModel):
+    conversation_id: str
+    state: Literal["listening"]
+
+
+class VoiceResultOut(BaseModel):
+    conversation_id: str
+    heard: str  # "" when nothing was heard; the assistant was not asked
+    language: str
+    answer: AskOut

@@ -20,7 +20,7 @@ from thesis_agent.api.routes_review import routes as review_routes
 from thesis_agent.api.routes_papers import routes as paper_routes
 from thesis_agent.api.routes_fields import routes as field_routes
 from thesis_agent.api.routes_export import routes as export_routes
-from thesis_agent.api.routes_assistant import execute_action_stub, routes as assistant_routes
+from thesis_agent.api.routes_assistant import execute_action_stub, routes as assistant_routes, voice_routes
 from thesis_agent.assistant.answers import answer
 from thesis_agent.jobs.runner import JobRunner
 from thesis_agent.providers.base import LLMProvider
@@ -42,7 +42,8 @@ class RevalidatedStatic(StaticFiles):
 
 def create_app(settings: Settings | None = None,
                provider_factory: Callable[[str], LLMProvider] | None = None,
-               conversation_clock: Callable[[], float] | None = None) -> FastAPI:
+               conversation_clock: Callable[[], float] | None = None,
+               voice_service=None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.jobs.start()
@@ -60,6 +61,7 @@ def create_app(settings: Settings | None = None,
 
     app.state.answer_fn = answer  # tests inject a fake assistant
     app.state.execute_action = execute_action_stub  # the real executor is wired in with the job runner
+    app.state.voice_service = voice_service  # None: the real one is built on the first voice request (lazily)
 
     # Local single-user tool: refuse DNS-rebinding (foreign Host) and cross-site writes (foreign Origin).
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=LOCAL_HOSTS)
@@ -93,6 +95,7 @@ def create_app(settings: Settings | None = None,
     app.include_router(field_routes(get_conn))
     app.include_router(export_routes(get_conn))
     app.include_router(assistant_routes(get_conn, app.state, conversation_clock))
+    app.include_router(voice_routes(app.state))
     return app
 
 

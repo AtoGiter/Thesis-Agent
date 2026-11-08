@@ -1,19 +1,27 @@
-"""Typed Ask: POST /api/v1/ask and /api/v1/ask/confirm over the voice dialogue engine.
+"""Ask by typing or by voice, over ONE dialogue engine.
 
-Each conversation owns a VoiceSession (no microphone, no speaker) whose agent is the rule-based assistant.
+Typed: POST /api/v1/ask and /api/v1/ask/confirm. Voice: /api/v1/voice/{status,start,stop,interrupt}.
+Each conversation owns a VoiceSession (no microphone, no speaker) whose agent is the rule-based assistant; the
+voice service reaches it through `VoiceDialogues`, so a spoken and a typed question share a conversation id, its
+per-conversation lock and the same confirmation rules (a typed yes and a spoken yes can never both execute).
 The assistant only reads stored results; the action executor is a stub until the job runner is wired in.
-Tests inject `app.state.answer_fn` (a fake assistant) and `app.state.execute_action`.
+Tests inject `app.state.answer_fn` (a fake assistant), `app.state.execute_action` and `app.state.voice_service`.
 """
 import re
+import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, Response
 
-from thesis_agent.api.schemas import AskIn, AskOut, ConfirmIn
+from thesis_agent.api.schemas import AskIn, AskOut, ConfirmIn, VoiceResultOut, VoiceStartIn, VoiceStartOut, VoiceStatusOut
 from thesis_agent.assistant.conversation import ConversationRegistry
 from thesis_agent.assistant.resolve import detect_language
 from thesis_agent.assistant.types import Answer, Clarification
+from thesis_agent.store.db import connect
+from thesis_agent.voice.service import (
+    VoiceBusyError, VoiceDeviceError, VoiceError, VoiceNotListening, VoiceUnavailable, build_voice_service,
+)
 from thesis_agent.voice.session import AgentReply, PendingAction, VoiceSession
 
 NOTHING_TO_CONFIRM = "There is nothing to confirm."
@@ -43,12 +51,13 @@ class Dialogue:
     conn: object = None  # the current request's read connection
 
 
-def _language(dialogue: Dialogue, text: str) -> str:
+def _language(dialogue: Dialogue, text: str, heard_as: str | None = None) -> str:
+    """Follow-up words keep the conversation's language; otherwise Whisper's language (voice) or detection (typed)."""
     words = re.findall(r"\w+", text.lower())
     follow_up = bool(words) and all(w in FOLLOW_UP_WORDS or w.isdigit() for w in words)
     if dialogue.language and follow_up:
         return dialogue.language
-    return detect_language(text)
+    return heard_as if heard_as in ("en", "de") else detect_language(text)
 
 
 def routes(get_conn, state, clock=None) -> APIRouter:
@@ -95,11 +104,18 @@ def routes(get_conn, state, clock=None) -> APIRouter:
                 "question": ans.question if ans else None, "options": list(ans.options) if ans else [],
                 "pending_action": {"description": pending.description} if pending else None}
 
+    def answer_text(conversation_id: str | None, text: str, conn, heard_as: str | None = None) -> dict:
+        """One turn of a conversation, typed or spoken, serialised by the conversation's lock."""
+        cid, d = registry.get_or_create(conversation_id, new_dialogue)
+        with registry.lock_for(cid):
+            return turn(cid, d, text, _language(d, text, heard_as), conn)
+
+    state.voice_dialogues = VoiceDialogues(registry, new_dialogue, answer_text,
+                                           lambda: connect(state.settings.db_path, check_same_thread=False))
+
     @router.post("/ask", response_model=AskOut)
     def ask(body: AskIn, conn=Depends(get_conn)) -> dict:
-        cid, d = registry.get_or_create(body.conversation_id, new_dialogue)
-        with registry.lock_for(cid):
-            return turn(cid, d, body.text, _language(d, body.text), conn)
+        return answer_text(body.conversation_id, body.text, conn)
 
     @router.post("/ask/confirm", response_model=AskOut)
     def confirm(body: ConfirmIn, conn=Depends(get_conn)) -> dict:
@@ -116,5 +132,74 @@ def routes(get_conn, state, clock=None) -> APIRouter:
             if d.session.pending is None:
                 raise HTTPException(409, NOTHING_TO_CONFIRM)
             return turn(cid, d, "yes" if body.confirm else "no", d.language or "en", conn)
+
+    return router
+
+
+class VoiceDialogues:
+    """The voice service's door into the typed dialogue engine (the voice layer cannot import this layer)."""
+
+    def __init__(self, registry, new_dialogue, answer_text, open_conn):
+        self._registry = registry
+        self._new_dialogue = new_dialogue
+        self._answer_text = answer_text
+        self._open_conn = open_conn
+
+    def open(self, conversation_id: str | None) -> str:
+        return self._registry.get_or_create(conversation_id, self._new_dialogue)[0]
+
+    def answer(self, conversation_id: str, text: str, language: str) -> dict:
+        conn = self._open_conn()
+        try:
+            return self._answer_text(conversation_id, text, conn, heard_as=language)
+        finally:
+            conn.close()
+
+
+def _voice_http_error(exc: VoiceError) -> HTTPException:
+    if isinstance(exc, (VoiceBusyError, VoiceNotListening)):
+        return HTTPException(409, str(exc))
+    if isinstance(exc, (VoiceUnavailable, VoiceDeviceError)):
+        return HTTPException(503, str(exc))
+    return HTTPException(500, str(exc))
+
+
+def voice_routes(state) -> APIRouter:
+    """`state.voice_service` is injected by tests; otherwise the real one is built on the first voice request."""
+    router = APIRouter(prefix="/api/v1/voice")
+    build_lock = threading.Lock()
+
+    def service():
+        with build_lock:
+            if state.voice_service is None:
+                settings = state.settings
+                state.voice_service = build_voice_service(model_path=settings.whisper_model_path,
+                                                          enabled=settings.voice_enabled,
+                                                          dialogues=state.voice_dialogues)
+            return state.voice_service
+
+    @router.get("/status", response_model=VoiceStatusOut)
+    def status() -> dict:
+        return asdict(service().status())
+
+    @router.post("/start", status_code=202, response_model=VoiceStartOut)
+    def start(body: VoiceStartIn | None = Body(None)) -> dict:
+        try:
+            cid = service().start(body.conversation_id if body else None)
+        except VoiceError as exc:
+            raise _voice_http_error(exc) from exc
+        return {"conversation_id": cid, "state": "listening"}
+
+    @router.post("/stop", response_model=VoiceResultOut)
+    def stop() -> dict:
+        try:
+            return asdict(service().stop())
+        except VoiceError as exc:
+            raise _voice_http_error(exc) from exc
+
+    @router.post("/interrupt", status_code=204)
+    def interrupt() -> Response:
+        service().interrupt()
+        return Response(status_code=204)
 
     return router

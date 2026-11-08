@@ -198,3 +198,17 @@ def test_export_docx_contract(client):
     assert client.post("/api/v1/exports/docx", json={"paper_ids": []}).status_code == 422
     assert client.post("/api/v1/exports/docx", json={"paper_ids": [99]}).status_code == 404
     assert "/api/v1/exports/docx" in client.get("/openapi.json").json()["paths"]
+
+
+def test_voice_out_keys(tmp_path):
+    from tests.test_api_voice import FakeVoice
+    settings = Settings(db_path=tmp_path / "v.db", cache_dir=tmp_path / "c")
+    client = TestClient(create_app(settings, voice_service=FakeVoice()), base_url="http://127.0.0.1")
+    status = client.get("/api/v1/voice/status").json()
+    assert set(status) == {"available", "reason", "state", "model_loaded", "voices", "last_error"}
+    assert set(status["voices"]) == {"en", "de"}
+    assert set(client.post("/api/v1/voice/start", json={}).json()) == {"conversation_id", "state"}
+    result = client.post("/api/v1/voice/stop").json()
+    assert set(result) == {"conversation_id", "heard", "language", "answer"}
+    assert set(result["answer"]) == {"conversation_id", "language", "text", "spoken", "sources", "question", "options",
+                                     "pending_action"}

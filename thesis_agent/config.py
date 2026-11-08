@@ -6,6 +6,10 @@ from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, Settings
 
 from thesis_agent.pipeline import load_pipeline
 
+# The downloaded Whisper model (same path as thesis_agent.voice.whisper_stt.DEFAULT_MODEL_PATH, which needs numpy
+# to import, so it is repeated here; a test keeps the two equal).
+DEFAULT_MODEL_PATH = Path.home() / ".thesis-agent" / "models" / "ggml-large-v3-turbo-q5_0.bin"
+
 # pipeline.yaml key -> Settings field
 PIPELINE_FIELDS = {
     "provider": "llm_provider", "model": "llm_model", "think": "ollama_think", "timeout_s": "ollama_timeout_s",
@@ -31,6 +35,8 @@ class Settings(BaseSettings):
     max_pages: int = 80
     chunk_chars: int = 12000
     pipeline_path: Path = Path("config/pipeline.yaml")
+    voice_enabled: bool = True
+    whisper_model_path: Path = DEFAULT_MODEL_PATH
 
     @classmethod
     def settings_customise_sources(cls, settings_cls, init_settings, env_settings, dotenv_settings,
