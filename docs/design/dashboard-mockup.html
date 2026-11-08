@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboards: research and thesis</title>
+<style>
+  :root { --page:#050607; --panel:#0d0f12; --well:#090a0c; --hair:#ffffff16; --hair-2:#ffffff2b; --ink:#f3f2ee; --ink-2:#9a9da3; --ink-3:#50545a;
+    --face:#f4f3ef; --face-2:#d8d7d2; --face-ink:#0b0c0e; --base:#000; --acc:#5ad1ff; --acc-glow:#5ad1ff55; --acc-dim:#5ad1ff1f; }
+  body.light { --page:#dcdcd8; --panel:#efeeea; --well:#e6e5e0; --hair:#00000018; --hair-2:#0000002b; --ink:#0b0c0e; --ink-2:#5a5d63; --ink-3:#9a9da3;
+    --face:#101114; --face-2:#2c2e33; --face-ink:#f4f3ef; --base:#f7f6f2; --acc:#0a7ad8; --acc-glow:#0a7ad844; --acc-dim:#0a7ad81a; }
+  * { box-sizing: border-box; }
+  body { margin:0; color:var(--ink); font-family:-apple-system,"SF Pro Text",Arial,sans-serif; padding:18px 14px 80px; min-height:100vh; background: radial-gradient(1200px 600px at 50% -10%, #161b24, transparent 60%), var(--page); }
+  body.light { background: radial-gradient(1000px 500px at 50% -10%, #fff, transparent 60%), var(--page); }
+  svg.i { width:100%; height:100%; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; display:block; }
+  .cab { max-width:1080px; margin:0 auto; border-radius:22px; padding:22px; background:var(--panel); border:1px solid var(--hair-2); box-shadow:0 40px 80px #000a, inset 0 1px 0 #ffffff1c; }
+  .bar { display:flex; align-items:center; gap:12px; margin-bottom:16px; }
+  .seg { display:flex; background:var(--base); border:1px solid var(--hair-2); border-radius:999px; padding:3px; gap:2px; }
+  .seg button { display:flex; align-items:center; gap:8px; border:0; border-radius:999px; padding:8px 16px; background:transparent; color:var(--ink-2); font:600 13px -apple-system,sans-serif; cursor:pointer; }
+  .seg button .ic { width:18px; height:18px; } .seg button.on { background:linear-gradient(var(--face),var(--face-2)); color:var(--face-ink); box-shadow:0 2px 4px #0006; }
+  .seg button:focus-visible, .rb:focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
+  .grow { flex:1; }
+  .rb { width:38px; height:38px; padding:9px; border-radius:50%; border:1px solid var(--hair-2); background:transparent; color:var(--ink); cursor:pointer; }
+  .rb.on { background:linear-gradient(var(--face),var(--face-2)); color:var(--face-ink); border-color:transparent; }
+  h3 { margin:18px 0 10px; font:600 11px -apple-system,sans-serif; letter-spacing:.2em; text-transform:uppercase; color:var(--ink-2); }
+  .grid { display:grid; gap:12px; } .gauges { grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); } .reads { grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); }
+  .w { position:relative; background:var(--well); border:1px solid var(--hair); border-radius:16px; padding:12px 12px 14px; text-align:center; }
+  .w .t { font:600 13px -apple-system,sans-serif; margin-top:2px; } .w .h { font:12px -apple-system,sans-serif; color:var(--ink-2); margin-top:3px; min-height:15px; }
+  .w svg.gs { width:100%; max-width:170px; height:auto; display:block; margin:0 auto; }
+  .arc-bg { fill:none; stroke:var(--hair-2); stroke-width:5; stroke-linecap:round; } .arc-fg { fill:none; stroke:var(--acc); stroke-width:5; stroke-linecap:round; filter:drop-shadow(0 0 4px var(--acc)); }
+  .tick { stroke:var(--ink-3); stroke-width:1; } .needle { stroke:var(--ink); stroke-width:1.4; stroke-linecap:round; transform-origin:60px 60px; } .tmark { stroke:var(--acc); stroke-width:2; }
+  .num { fill:var(--ink); font-size:17px; font-weight:600; text-anchor:middle; } .num .u { fill:var(--acc); font-size:9px; } .sub { fill:var(--ink-2); font-size:7.5px; text-anchor:middle; } .end { fill:var(--ink-3); font-size:6px; text-anchor:middle; }
+  .w.rd { display:flex; align-items:center; justify-content:space-between; gap:10px; text-align:left; min-height:60px; }
+  .w.rd { flex-wrap:wrap; } .w.rd .ctl { flex-basis:100%; }
+  .w.rd .t { margin:0; } .w.rd .h { margin:2px 0 0; } .digits { display:flex; gap:3px; align-items:center; } .digits svg { height:28px; width:auto; }
+  .sgon { fill:var(--acc); filter:drop-shadow(0 0 3px var(--acc)); } .sgoff { fill:var(--hair-2); }
+  .w.dim { opacity:.5; } .w.dim .h { color:var(--ink-2); font-style:italic; }
+  /* edit mode */
+  .ctl { display:none; margin-top:10px; border-top:1px solid var(--hair); padding-top:10px; text-align:left; gap:8px; flex-wrap:wrap; }
+  .editing .ctl { display:flex; }
+  .ctl button, .ctl select, .ctl input { font:12px -apple-system,sans-serif; color:var(--ink); background:var(--base); border:1px solid var(--hair-2); border-radius:8px; padding:6px 9px; }
+  .ctl button { cursor:pointer; } .ctl button:hover, .ctl button:focus-visible { border-color:var(--acc); outline:none; }
+  .ctl label { display:flex; flex-direction:column; gap:3px; font:11px -apple-system,sans-serif; color:var(--ink-2); } .ctl input { width:92px; }
+  .editing .w { outline:1px dashed var(--hair-2); outline-offset:3px; }
+  .addtile { display:none; align-items:center; justify-content:center; gap:8px; min-height:80px; border:1.5px dashed var(--hair-2); border-radius:16px; color:var(--ink-2); background:transparent; font:600 13px -apple-system,sans-serif; cursor:pointer; }
+  .editing .addtile { display:flex; } .addtile:hover { border-color:var(--acc); color:var(--ink); } .addtile .ic { width:20px; height:20px; }
+  dialog { width:min(520px,92vw); background:var(--panel); color:var(--ink); border:1px solid var(--hair-2); border-radius:18px; padding:20px; } dialog::backdrop { background:#000a; }
+  dialog h2 { margin:0 0 12px; font:600 16px -apple-system,sans-serif; } dialog .row { display:flex; gap:10px; align-items:center; padding:9px 0; border-top:1px solid var(--hair); font:13px -apple-system,sans-serif; } dialog .row:first-of-type { border-top:0; } dialog .row span { flex:1; }
+  dialog button { font:13px -apple-system,sans-serif; color:var(--ink); background:var(--base); border:1px solid var(--hair-2); border-radius:999px; padding:7px 14px; cursor:pointer; } dialog button:hover { border-color:var(--acc); }
+  dialog form.m { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px; } dialog form.m label { display:flex; flex-direction:column; gap:4px; font:12px -apple-system,sans-serif; color:var(--ink-2); } dialog form.m input { padding:8px; background:var(--base); border:1px solid var(--hair-2); border-radius:8px; color:var(--ink); }
+  .note { max-width:1080px; margin:12px auto 0; color:var(--ink-2); font:12px/1.5 -apple-system,sans-serif; }
+</style>
+</head>
+<body>
+<main class="cab" id="cab">
+  <div class="bar">
+    <div class="seg" role="tablist" id="tabs">
+      <button type="button" role="tab" class="on" data-k="research"><span class="ic" data-i="search"></span>Research</button>
+      <button type="button" role="tab" data-k="thesis"><span class="ic" data-i="book"></span>Thesis</button>
+    </div>
+    <span class="grow"></span>
+    <button class="rb" id="edit" type="button" aria-pressed="false" aria-label="Edit dashboard" title="Edit dashboard"><span data-i="edit"></span></button>
+    <button class="rb" id="theme" type="button" aria-label="Light or dark" title="Light or dark"><span data-i="contrast"></span></button>
+  </div>
+  <div id="board"></div>
+</main>
+<div class="note">Mockup: click Research / Thesis to switch dashboards, the pencil to edit (move, hide, rename, change target, add widgets, add a manual KPI). Values are examples; start 06.10.26, deadline 05.04.27 and target 40 papers are invented. Words are allowed here, everything else on the panel stays symbols.</div>
+
+<dialog id="dlg"><h2>Add a widget</h2><div id="catalog"></div>
+  <h2 style="margin-top:16px">New manual KPI</h2>
+  <form class="m" method="dialog" id="manual"><label>Name<input name="n" value="Chapters written"></label><label>Unit<input name="u" value="chapters"></label><label>Current value<input name="v" value="2" inputmode="numeric"></label><label>Target<input name="t" value="6" inputmode="numeric"></label>
+    <div style="grid-column:1/-1;display:flex;gap:10px;justify-content:flex-end"><button value="cancel">Cancel</button><button value="add" id="addm">Add manual KPI</button></div></form>
+</dialog>
+
+<script>
+(function () {
+  var NS = 'http://www.w3.org/2000/svg';
+  var P = { search:'M5 11a6 6 0 1 0 12 0 6 6 0 1 0-12 0 M20 20l-4.5-4.5', book:'M5 4h10a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z M5 17a3 3 0 0 1 3-3h10',
+    edit:'M4 20h4L19 9l-4-4L4 16z M13 7l4 4', contrast:'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0 M12 3v18', up:'M6 15l6-6 6 6', down:'M6 9l6 6 6-6', eye:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0', plus:'M12 5v14 M5 12h14', trash:'M5 7h14 M9 7V4h6v3 M7 7l1 13h8l1-13' };
+  function svg(n) { var s = document.createElementNS(NS, 'svg'); s.setAttribute('viewBox','0 0 24 24'); s.setAttribute('class','i'); s.setAttribute('aria-hidden','true'); var p = document.createElementNS(NS,'path'); p.setAttribute('d', P[n]||''); s.appendChild(p); return s; }
+  document.querySelectorAll('[data-i]').forEach(function (e) { e.appendChild(svg(e.dataset.i)); if (e.tagName === 'SPAN' && !e.className) { e.style.display='block'; e.style.width=e.style.height='100%'; } });
+
+  var DASH = {
+    research: [
+      { k:'reading_target', t:'Reading target', d:'g', v:25, n:'25', u:'%', sub:'10 of 40 papers', h:'papers read / target', tg:100 },
+      { k:'fields', t:'Fields answered', d:'g', v:94, n:'94', u:'%', sub:'270 of 288', h:'completeness of extraction' },
+      { k:'quotes', t:'Quotes verified', d:'g', v:100, n:'100', u:'%', sub:'270 of 270', h:'answers backed by a quote' },
+      { k:'reviewed', t:'Reviewed by you', d:'g', v:8, n:'8', u:'%', sub:'22 of 270', h:'approved or edited answers' },
+      { k:'pace', t:'Reading pace', d:'g', v:60, n:'3.0', u:'/wk', sub:'4-week avg 2.5', h:'papers per week' },
+      { k:'total', t:'Papers', d:'r', n:'14', h:'in your library' }, { k:'unread', t:'Not read yet', d:'r', n:'04', h:'4 are long books' },
+      { k:'answers', t:'Answers', d:'r', n:'270', h:'from 10 papers' }, { k:'quotes_n', t:'Quotes', d:'r', n:'539', h:'verbatim, with pages' },
+      { k:'last', t:'Last extraction', d:'r', n:'08.11', h:'day.month' }, { k:'solver', t:'Most used solver', d:'r', n:'4', word:'Gurobi', h:'in 4 of 10 papers' }
+    ],
+    thesis: [
+      { k:'time', t:'Time used', d:'g', v:22, n:'22', u:'%', sub:'33 of 150 days', h:'start 06.10.26, deadline 05.04.27' },
+      { k:'spi', t:'Schedule performance', d:'g', v:76, n:'114', u:'%', sub:'above 100 = ahead', h:'progress / time used', tg:67 },
+      { k:'tasks', t:'Tasks done', d:'g', v:50, n:'50', u:'%', sub:'2 of 4', h:'from the agenda' },
+      { k:'m1', t:'Chapters written', d:'g', v:33, n:'2', u:'/6', sub:'manual', h:'updated 07.11', manual:true },
+      { k:'m2', t:'Words written', d:'g', v:67, n:'8000', u:'/12000', sub:'manual', h:'updated 08.11', manual:true },
+      { k:'left', t:'Days left', d:'r', n:'117', h:'until the deadline' }, { k:'dl', t:'Deadline', d:'r', n:'05.04.27', h:'day.month.year' },
+      { k:'st', t:'Start', d:'r', n:'06.10.26', h:'day.month.year' }, { k:'open', t:'Open tasks', d:'r', n:'02', h:'in the agenda' },
+      { k:'sup', t:'Supervisor meetings', d:'r', n:'3', h:'of 8 planned', manual:true }
+    ]
+  };
+  var SEG = {'0':'abcdef','1':'bc','2':'abdeg','3':'abcdg','4':'bcfg','5':'acdfg','6':'acdefg','7':'abc','8':'abcdefg','9':'abcdfg'};
+  var SP = {a:'M3 1h8l-1.5 2h-5z',b:'M12 2l-1 8-1.6-1.6.7-4.4z',c:'M11 12l-1 8-1.6-1.6.7-4.4z',d:'M3 21h8l-1.5-2h-5z',e:'M2 12l1 8 1.6-1.6-.7-4.4z',f:'M2 2l1 8 1.6-1.6-.7-4.4z',g:'M3.5 11l1.5-1.4h4l1.5 1.4-1.5 1.4h-4z'};
+  function digit(ch) { var s = document.createElementNS(NS,'svg'); s.setAttribute('viewBox', ch==='.'?'0 0 6 22':'0 0 14 22'); s.setAttribute('aria-hidden','true');
+    if (ch==='.') { var c = document.createElementNS(NS,'circle'); c.setAttribute('cx',3); c.setAttribute('cy',20); c.setAttribute('r',1.6); c.setAttribute('class','sgon'); s.appendChild(c); return s; }
+    Object.keys(SP).forEach(function (k) { var p = document.createElementNS(NS,'path'); p.setAttribute('d',SP[k]); p.setAttribute('class',(SEG[ch]||'').indexOf(k)>=0?'sgon':'sgoff'); s.appendChild(p); }); return s; }
+  function gauge(w) { var v = w.v, len = Math.PI*46*1.5, ticks = '';
+    for (var k=0;k<=10;k++) { var a=(-135+k*27)*Math.PI/180, r1=53, r2=k%5===0?48:50.5; ticks += '<line class="tick" x1="'+(60+r1*Math.sin(a)).toFixed(1)+'" y1="'+(60-r1*Math.cos(a)).toFixed(1)+'" x2="'+(60+r2*Math.sin(a)).toFixed(1)+'" y2="'+(60-r2*Math.cos(a)).toFixed(1)+'"/>'; }
+    var d='M '+(60+46*Math.sin(-135*Math.PI/180)).toFixed(2)+' '+(60-46*Math.cos(-135*Math.PI/180)).toFixed(2)+' A 46 46 0 1 1 '+(60+46*Math.sin(135*Math.PI/180)).toFixed(2)+' '+(60-46*Math.cos(135*Math.PI/180)).toFixed(2);
+    var tm = ''; if (w.tg) { var ta=(-135+w.tg*2.7)*Math.PI/180; tm = '<line class="tmark" x1="'+(60+42*Math.sin(ta)).toFixed(1)+'" y1="'+(60-42*Math.cos(ta)).toFixed(1)+'" x2="'+(60+54*Math.sin(ta)).toFixed(1)+'" y2="'+(60-54*Math.cos(ta)).toFixed(1)+'"/>'; }
+    return '<svg class="gs" viewBox="0 0 120 120" role="img" aria-label="'+w.t+': '+w.n+(w.u||'')+', '+w.sub+'">'+ticks+'<path class="arc-bg" d="'+d+'"/><path class="arc-fg" d="'+d+'" stroke-dasharray="'+len.toFixed(1)+'" stroke-dashoffset="'+(len*(1-v/100)).toFixed(1)+'"/>'+tm+'<line class="needle" x1="60" y1="60" x2="60" y2="22" style="transform:rotate('+(-135+v*2.7)+'deg)"/><circle cx="60" cy="60" r="3" fill="var(--ink)"/><text class="num" x="60" y="88">'+w.n+'<tspan class="u" dx="1">'+w.u+'</tspan></text><text class="sub" x="60" y="104">'+w.sub+'</text></svg>'; }
+  function ctl(w, i, n) { var c = document.createElement('div'); c.className='ctl';
+    function b(txt, fn, label) { var e = document.createElement('button'); e.type='button'; e.textContent=txt; if (label) e.setAttribute('aria-label', label); e.addEventListener('click', fn); return e; }
+    c.appendChild(b('Earlier', function(){ move(i,-1); }, 'Move '+w.t+' earlier')); c.appendChild(b('Later', function(){ move(i,1); }, 'Move '+w.t+' later')); c.appendChild(b('Hide', function(){ cur().splice(i,1); hidden.push(w); render(); }, 'Hide '+w.t));
+    var l = document.createElement('label'); l.textContent='Label'; var li = document.createElement('input'); li.value=w.t; li.addEventListener('input', function(){ w.t = li.value; w._t.textContent = li.value; }); l.appendChild(li); c.appendChild(l);
+    if (w.d==='g') { var t = document.createElement('label'); t.textContent='Target'; var ti = document.createElement('input'); ti.value = w.tg||''; ti.placeholder='none'; ti.inputMode='numeric'; t.appendChild(ti); c.appendChild(t);
+      var s = document.createElement('label'); s.textContent='Show as'; var sel = document.createElement('select'); ['Gauge','Digital'].forEach(function(o){ var op=document.createElement('option'); op.textContent=o; sel.appendChild(op); }); sel.addEventListener('change', function(){ w.d = sel.value==='Digital'?'r':'g'; render(); }); s.appendChild(sel); c.appendChild(s); }
+    if (w.manual) { var m = document.createElement('label'); m.textContent='Value (manual)'; var mi = document.createElement('input'); mi.value = w.n; mi.inputMode='numeric'; m.appendChild(mi); c.appendChild(m); c.appendChild(b('Delete', function(){ cur().splice(i,1); render(); }, 'Delete '+w.t)); }
+    if (w.k==='time'||w.k==='left'||w.k==='dl'||w.k==='st') { var dd = document.createElement('label'); dd.textContent='Start / deadline'; var di = document.createElement('input'); di.value='06.10.26 – 05.04.27'; di.style.width='170px'; dd.appendChild(di); c.appendChild(dd); }
+    return c; }
+  var kind='research', hidden=[], editing=false;
+  function cur(){ return DASH[kind]; }
+  function move(i,d){ var a=cur(), j=i+d; if (j<0||j>=a.length) return; var t=a[i]; a[i]=a[j]; a[j]=t; render(); }
+  function render() {
+    var board = document.getElementById('board'); board.textContent=''; document.getElementById('cab').classList.toggle('editing', editing);
+    [['g','Gauges'],['r','Readouts']].forEach(function (grp) {
+      var ws = cur().map(function (w,i){ return [w,i]; }).filter(function (x){ return x[0].d===grp[0]; });
+      var h = document.createElement('h3'); h.textContent = grp[1]; board.appendChild(h);
+      var g = document.createElement('div'); g.className='grid '+(grp[0]==='g'?'gauges':'reads');
+      ws.forEach(function (x) { var w=x[0], i=x[1], e=document.createElement('div'); e.className='w'+(grp[0]==='r'?' rd':'');
+        if (grp[0]==='g') { var t=document.createElement('div'); t.className='t'; t.textContent=w.t; w._t=t; e.innerHTML = gauge(w); e.appendChild(t); var hh=document.createElement('div'); hh.className='h'; hh.textContent=w.h; e.appendChild(hh); }
+        else { var tx=document.createElement('div'); var t2=document.createElement('div'); t2.className='t'; t2.textContent=w.t; w._t=t2; var h2=document.createElement('div'); h2.className='h'; h2.textContent=w.h; tx.appendChild(t2); tx.appendChild(h2); e.appendChild(tx);
+          var dg=document.createElement('div'); dg.className='digits'; if (w.word){ var ww=document.createElement('b'); ww.textContent=w.word; ww.style.marginRight='6px'; dg.appendChild(ww); } w.n.split('').forEach(function(c){ dg.appendChild(digit(c)); }); e.appendChild(dg); e.setAttribute('aria-label', w.t+': '+w.n); }
+        e.appendChild(ctl(w,i)); g.appendChild(e); });
+      if (grp[0]==='g') { var add=document.createElement('button'); add.type='button'; add.className='addtile'; var ic=document.createElement('span'); ic.className='ic'; ic.appendChild(svg('plus')); add.appendChild(ic); add.appendChild(document.createTextNode('Add widget')); add.addEventListener('click', openCat); g.appendChild(add); }
+      board.appendChild(g); });
+  }
+  function openCat() { var c=document.getElementById('catalog'); c.textContent=''; if (!hidden.length) { var p=document.createElement('div'); p.className='row'; p.textContent='Every built-in KPI is already shown.'; c.appendChild(p); }
+    hidden.forEach(function (w,i) { var r=document.createElement('div'); r.className='row'; var s=document.createElement('span'); s.textContent=w.t+' ('+(w.d==='g'?'gauge':'readout')+')'; var b=document.createElement('button'); b.type='button'; b.textContent='Add'; b.addEventListener('click', function(){ cur().push(w); hidden.splice(i,1); document.getElementById('dlg').close(); render(); }); r.appendChild(s); r.appendChild(b); c.appendChild(r); });
+    document.getElementById('dlg').showModal(); }
+  document.getElementById('manual').addEventListener('submit', function (e) { var f=e.submitter && e.submitter.value; if (f!=='add') return; var d=new FormData(this), v=+d.get('v'), t=+d.get('t')||1; cur().push({ k:'m'+Math.random(), t:d.get('n'), d:'g', v:Math.min(100,Math.round(v/t*100)), n:String(v), u:'/'+t, sub:'manual', h:'updated today', manual:true }); render(); });
+  document.querySelectorAll('#tabs button').forEach(function (b) { b.addEventListener('click', function () { kind=b.dataset.k; document.querySelectorAll('#tabs button').forEach(function(x){ x.classList.toggle('on', x===b); x.setAttribute('aria-selected', x===b); }); hidden=[]; render(); }); });
+  var eb=document.getElementById('edit'); eb.addEventListener('click', function(){ editing=!editing; eb.classList.toggle('on', editing); eb.setAttribute('aria-pressed', editing); render(); });
+  document.getElementById('theme').addEventListener('click', function(){ document.body.classList.toggle('light'); });
+  render();
+})();
+</script>
+</body>
+</html>
