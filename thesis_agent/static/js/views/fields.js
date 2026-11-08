@@ -68,6 +68,37 @@ export function fieldsView() {
     fail(out.warning || "");  // a file with every field switched off: shown here, the rows can be repaired
   }
 
+  // After a Save: take the server's version of every row the owner did not touch while the request ran;
+  // a row typed into meanwhile keeps its typed values (and so stays unsaved), rows added meanwhile stay.
+  function merge(out, sent) {
+    const sentKeys = sent.map((r) => r.key);
+    const sentByKey = new Map(sent.map((r) => [r.key, r.json]));
+    const keyOfName = new Map(sent.map((r) => [r.name, r.key]));
+    const byKey = new Map(rows.map((r) => [r.key, r]));
+    const added = rows.filter((r) => !sentByKey.has(r.key));
+    const reordered = rows.filter((r) => sentByKey.has(r.key)).map((r) => r.key).join() !== sentKeys.join();
+    const next = out.fields.map((f) => {
+      const local = byKey.get(keyOfName.get(f.name));
+      if (!local) return { ...f, key: ++seq, isNew: false };
+      if (JSON.stringify(plain(local)) !== sentByKey.get(local.key)) {  // typed into while saving
+        local.isNew = local.isNew && local.name !== f.name;
+        return local;
+      }
+      Object.assign(local, f, { isNew: false });
+      return local;
+    });
+    if (reordered) {
+      const at = (r) => { const i = rows.indexOf(r); return i < 0 ? rows.length : i; };
+      next.sort((a, b) => at(a) - at(b));
+    }
+    rows = [...next, ...added];
+    saved = JSON.stringify(out.fields.map(plain));
+    $("fe-hash").textContent = out.prompt_hash;
+    $("fe-path").textContent = out.path;
+    renderList();
+    fail(out.warning || "");
+  }
+
   async function reload() {
     fail("");
     try { load(await get("/api/v1/fields")); say(""); }
@@ -78,14 +109,25 @@ export function fieldsView() {
     if (saving) return;
     saving = true; $("fe-save").disabled = true; fail(""); say("Saving…");
     try {
+      const sent = rows.map((r) => ({ key: r.key, name: r.name, json: JSON.stringify(plain(r)) }));
       const out = await put("/api/v1/fields", { fields: rows.map(plain) });
       if (!alive) return;
-      load(out);
+      const a = document.activeElement;  // the owner kept typing: put the cursor back where it was
+      const typing = a && a.dataset && a.dataset.key && a.dataset.control ? { key: Number(a.dataset.key), control: a.dataset.control, at: a.selectionStart } : null;
+      merge(out, sent);
+      if (typing) { focusControl(typing.key, typing.control); const t = document.activeElement; if (typing.at !== null && t.setSelectionRange) try { t.setSelectionRange(typing.at, typing.at); } catch { /* not a text control */ } }
       const n = out.out_of_date_papers;
       say(n === 0 ? "Saved." : n === 1 ? "1 paper is now out of date — extract it again to update."
         : n + " papers are now out of date — extract them again to update.");
     } catch (e) { say(""); fail(e.message); }  // the owner's edits stay on screen
-    finally { saving = false; if (alive) { $("fe-save").disabled = false; $("fe-save").focus(); } }
+    finally {
+      saving = false;
+      if (alive) {
+        $("fe-save").disabled = false;
+        const a = document.activeElement;
+        if (!a || a === document.body || a === $("fe-save")) $("fe-save").focus();  // not while the owner is typing elsewhere
+      }
+    }
   }
 
   async function revert() {

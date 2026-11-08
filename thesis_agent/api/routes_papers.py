@@ -128,6 +128,7 @@ def routes(get_conn) -> APIRouter:
             set_confidentiality(conn, paper_id, body.label)
         except KeyError:
             raise HTTPException(404, f"Paper {paper_id} not found")
+        # Not the list view: `extracted` is as stored and `out_of_date` is false here; the page re-fetches the list.
         return _paper(conn.execute(f"SELECT {PAPER_FIELDS} FROM papers WHERE id = ?", (paper_id,)).fetchone())
 
     return router

@@ -29,7 +29,14 @@ export function fieldEditorRow(row, { index, count, onEdit, onMove, onRemove }) 
   title.id = "f" + row.key + "-title";
   li.setAttribute("aria-labelledby", title.id);
 
-  const name = textInput(row, "name", onEdit);
+  const movers = [];  // buttons whose aria-label names the field; refreshed as the name is typed
+  const refresh = () => {
+    title.textContent = row.label || row.name || "New field";
+    const who = row.name || "new field";
+    movers.forEach((b) => b.setAttribute("aria-label", b.textContent + " " + who));
+  };
+  const edited = () => { refresh(); onEdit(); };
+  const name = textInput(row, "name", edited);
   if (!row.isNew) { name.readOnly = true; name.title = "The name of a saved field cannot change"; }
   const question = el("textarea");
   question.rows = 3; question.value = row.question;
@@ -46,11 +53,10 @@ export function fieldEditorRow(row, { index, count, onEdit, onMove, onRemove }) 
   enabledLabel.append(enabled, l);
 
   const actions = el("div", "fe-actions");
-  const label = row.name || "new field";
   const mk = (action, text, disabled, fn) => {
     const b = el("button", null, text);
     b.type = "button"; b.dataset.key = row.key; b.dataset.control = action;
-    b.setAttribute("aria-label", text + " " + label);
+    movers.push(b);
     b.disabled = disabled;
     b.addEventListener("click", fn);
     return b;
@@ -59,11 +65,12 @@ export function fieldEditorRow(row, { index, count, onEdit, onMove, onRemove }) 
   if (row.isNew) actions.append(mk("remove", "Remove", false, () => onRemove(row)));
 
   const grid = el("div", "fe-grid");
-  grid.append(labelled(row, "name", "Name", name), labelled(row, "label", "Label", textInput(row, "label", onEdit)),
+  grid.append(labelled(row, "name", "Name", name), labelled(row, "label", "Label", textInput(row, "label", edited)),
     labelled(row, "group", "Group", textInput(row, "group", onEdit)));
   const q = labelled(row, "question", "Question", question); q.classList.add("wide");
   const h = labelled(row, "hint", "Hint (optional)", textInput(row, "hint", onEdit)); h.classList.add("wide");
   grid.append(q, h);
+  refresh();
   li.append(title, grid, enabledLabel, actions);
   return li;
 }

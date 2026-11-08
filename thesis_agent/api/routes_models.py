@@ -27,6 +27,8 @@ def routes() -> APIRouter:
             items = res.json()["models"]
             found = [{"name": str(m["name"]), "size_bytes": m.get("size") if isinstance(m.get("size"), int) else None}
                      for m in items]
+        except httpx.InvalidURL:  # a malformed ollama_host (not a url, bad port): a plain message, not a 500
+            return {"models": [], "error": UNREADABLE}
         except (httpx.ConnectError, httpx.TimeoutException):
             return {"models": [], "error": NOT_RUNNING}
         except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):

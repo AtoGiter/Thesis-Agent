@@ -42,3 +42,11 @@ def test_ollama_not_running_message(tmp_path, exc):
 def test_other_problems_give_reading_error(tmp_path, response):
     body = _client(tmp_path, lambda r: response).get("/api/v1/models").json()
     assert body == {"models": [], "error": "Could not read the list of models from Ollama."}
+
+
+@pytest.mark.parametrize("host", ["not a url", "http://", "ftp://example.org", "", "http://[::1", "http://x:abc"])
+def test_malformed_ollama_host_is_a_plain_error_not_a_500(tmp_path, host):
+    app = create_app(Settings(db_path=tmp_path / "t.db", cache_dir=tmp_path / "c", ollama_host=host))
+    body = TestClient(app, base_url="http://127.0.0.1").get("/api/v1/models")
+    assert body.status_code == 200
+    assert body.json() == {"models": [], "error": "Could not read the list of models from Ollama."}

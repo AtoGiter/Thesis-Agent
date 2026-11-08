@@ -119,3 +119,15 @@ def test_bulk_empty_ids_and_bad_label_422(tmp_path):
     c = _client(tmp_path)
     assert c.post("/papers/confidentiality", json={"ids": [], "label": "confidential"}).status_code == 422
     assert c.post("/papers/confidentiality", json={"ids": [1], "label": "public"}).status_code == 422
+
+
+def test_classify_returns_paper_as_stored_and_the_page_refetches_the_list(tmp_path, folder):
+    """classify answers with extracted as stored and out_of_date false (it does not look at runs);
+    the page therefore re-fetches the list after classifying, which carries the real flags."""
+    c = _client(tmp_path)
+    c.post("/scan", json={"folder": str(folder)})
+    pid = c.get("/papers").json()[0]["id"]
+    one = c.post(f"/papers/{pid}/confidentiality", json={"label": "confidential"}).json()
+    assert one["out_of_date"] is False and one["extracted"] is False
+    listed = c.get("/papers").json()[0]
+    assert listed["confidentiality"] == "confidential" and listed["out_of_date"] is False

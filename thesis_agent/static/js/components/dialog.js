@@ -19,7 +19,12 @@ export function openDialog({ title, body, confirmText = "OK", cancelText = "Canc
     let result = false;
     ok.addEventListener("click", () => { result = true; dlg.close(); });
     cancel.addEventListener("click", () => dlg.close());
-    dlg.addEventListener("click", (ev) => { if (ev.target === dlg) dlg.close(); });  // backdrop click
+    dlg.addEventListener("click", (ev) => {  // backdrop click: the pointer is outside the box (padding inside it does not count)
+      if (ev.target !== dlg) return;
+      const r = dlg.getBoundingClientRect();
+      const inside = ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom;
+      if (!inside) dlg.close();
+    });
     dlg.addEventListener("close", () => { dlg.remove(); resolve(result); });
     document.body.append(dlg);
     dlg.showModal();

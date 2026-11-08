@@ -27,11 +27,18 @@ function picker(runs, shownId, onPick) {
   const wrap = el("div", "run-picker");
   const label = el("label", null, "Run"); label.htmlFor = "run-picker";
   const sel = el("select"); sel.id = "run-picker";
-  runs.forEach((r) => {
+  const option = (r) => {
     const o = el("option", null, runLabel(r)); o.value = String(r.id);
     o.selected = r.id === shownId;
-    sel.append(o);
-  });
+    return o;
+  };
+  runs.filter((r) => r.status === "done").forEach((r) => sel.append(option(r)));
+  const rest = runs.filter((r) => r.status !== "done");
+  if (rest.length) {  // runs without results cannot be shown: listed, but not choosable
+    const group = el("optgroup"); group.label = "No results (failed, interrupted or skipped)"; group.disabled = true;
+    rest.forEach((r) => group.append(option(r)));
+    sel.append(group);
+  }
   sel.addEventListener("change", () => onPick(sel.value, shownId));
   wrap.append(label, sel);
   return wrap;
@@ -52,6 +59,7 @@ export function resultsView({ id }) {
     $("msg").textContent = text; $("msg").className = isError ? "error" : "";
   };
 
+  let latest = 0;  // request counter: only the newest load may draw, so a slow older answer cannot overwrite it
   let shown = null;  // the run on screen, so a saved review reloads that run, not the newest one
   // Re-render after a saved review, then put keyboard focus back where the user was (see restoreFocus).
   const reload = async (key, message, origin) => {
@@ -74,11 +82,16 @@ export function resultsView({ id }) {
   }
 
   async function load(runId, mayRestore, key) {
-    const runs = await get("/api/v1/papers/" + id + "/runs");
-    if (!alive) return;
-    if (!runs.some((r) => r.status === "done")) return showUnread();
-    const ex = await get("/api/v1/papers/" + id + "/extraction" + (runId ? "?run_id=" + encodeURIComponent(runId) : ""));
-    if (!alive) return;
+    const mine = ++latest;
+    const stale = () => !alive || mine !== latest;
+    let runs, ex;
+    try {
+      runs = await get("/api/v1/papers/" + id + "/runs");
+      if (stale()) return;
+      if (!runs.some((r) => r.status === "done")) return showUnread(stale);
+      ex = await get("/api/v1/papers/" + id + "/extraction" + (runId ? "?run_id=" + encodeURIComponent(runId) : ""));
+    } catch (e) { if (stale()) return; throw e; }  // an older request failing must not show an error either
+    if (stale()) return;
     shown = ex.run_id;
     const ctx = { runId: ex.run_id, reload };
     const again = el("button", ex.out_of_date ? "primary" : null, "Extract again"); again.id = "extract-again";
@@ -100,9 +113,9 @@ export function resultsView({ id }) {
     if (!key) setMsg("");
   }
 
-  async function showUnread() {
+  async function showUnread(stale) {
     const papers = await get("/api/v1/papers");
-    if (!alive) return;
+    if (stale()) return;
     const paper = papers.find((p) => String(p.id) === String(id));
     const box = el("div", "unread");
     if (paper) box.append(el("h2", null, paper.filename));

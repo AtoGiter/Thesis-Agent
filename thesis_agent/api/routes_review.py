@@ -6,10 +6,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from thesis_agent.api.schemas import OwnNoteOut, ReviewOut
-from thesis_agent.store.reviews import (ReviewError, add_own_note, add_review, effective_value, latest_note,
+from thesis_agent.store.reviews import (FieldHasAnswer, ReviewError, add_own_note, add_review, effective_value, latest_note,
                                         review_state)
-
-HAS_ANSWER = "This field already has an answer; use Add note on it instead."
 
 
 class ReviewRequest(BaseModel):
@@ -50,9 +48,10 @@ def routes(get_conn, state) -> APIRouter:
             raise HTTPException(404, f'Field "{field}" not found.')
         try:
             cid = add_own_note(conn, run_id, field, body.text)
+        except FieldHasAnswer as e:
+            raise HTTPException(409, str(e))
         except ReviewError as e:
-            code = 409 if str(e) == HAS_ANSWER else 422
-            raise HTTPException(code, str(e))
+            raise HTTPException(422, str(e))
         text = conn.execute("SELECT supporting_note FROM claims WHERE id = ?", (cid,)).fetchone()[0]
         return {"claim_id": cid, "field": field, "text": text}
 

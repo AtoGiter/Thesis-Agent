@@ -168,3 +168,27 @@ def test_extraction_exposes_own_note_id_and_none_otherwise(env):
     name, cid = _own(c)
     fields = c.get("/api/v1/papers/1/extraction").json()["fields"]
     assert {f["name"]: f["own_note_id"] for f in fields if f["own_note_id"]} == {name: cid}
+
+
+def test_patch_over_http_leaves_claim_row_identical_and_identical_edit_is_edited(env):
+    settings, c = env
+    cid = _solver(c)[1]["claim_id"]
+
+    def row():
+        conn = connect(settings.db_path)
+        try:
+            return tuple(conn.execute("SELECT * FROM claims WHERE id = ?", (cid,)).fetchone())
+        finally:
+            conn.close()
+
+    before = row()
+    r = c.patch(f"/api/v1/claims/{cid}/review", json={"action": "edit", "edited_value": "HiGHS0"})
+    assert r.status_code == 200 and r.json()["review"] == "edited" and r.json()["value"] == "HiGHS0"
+    c.patch(f"/api/v1/claims/{cid}/review", json={"action": "note", "note": "n"})
+    assert row() == before
+
+
+def test_own_note_on_answered_field_is_409(env):
+    _, c = env
+    r = c.post("/api/v1/runs/1/fields/solver/note", json={"text": "x"})
+    assert r.status_code == 409 and r.json()["detail"] == "This field already has an answer; use Add note on it instead."

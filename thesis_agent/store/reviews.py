@@ -17,6 +17,10 @@ class ReviewError(ValueError):
     """A review that cannot be saved; the message is plain English and safe to show."""
 
 
+class FieldHasAnswer(ReviewError):
+    """An own note was asked for a field the model already answered (the routes map it to 409)."""
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -86,6 +90,25 @@ def latest_note(conn: sqlite3.Connection, claim_id: int) -> str | None:
     return row[0] if row else None
 
 
+def review_overview(conn: sqlite3.Connection, run_id: int) -> dict[int, tuple[ReviewState, str | None, str | None]]:
+    """For every reviewed claim of a run, with ONE query: {claim_id: (state, latest edited value or None,
+    latest note or None)}. Same rules as review_state / effective_value / latest_note, which stay the
+    per-claim versions; a claim without reviews is absent."""
+    out: dict[int, list] = {}
+    for cid, action, edited, note in conn.execute(
+        "SELECT r.claim_id, r.action, r.edited_value, r.note FROM reviews r JOIN claims c ON c.id = r.claim_id "
+        "WHERE c.run_id = ? ORDER BY r.id", (run_id,)
+    ):
+        cur = out.setdefault(cid, ["none", None, None])
+        if action == "edit":
+            cur[0], cur[1] = "edited", edited
+        elif action == "approve":
+            cur[0] = "approved"
+        elif action == "note":
+            cur[2] = note
+    return {cid: (v[0], v[1], v[2]) for cid, v in out.items()}
+
+
 def add_own_note(conn: sqlite3.Connection, run_id: int, field: str, text: str) -> int:
     """The author's own note for a field the model did not answer: a claim with supporting_note set, no
     evidence, verified 0. runs.load_record skips these so the model's record and its stats stay model-only."""
@@ -99,7 +122,7 @@ def add_own_note(conn: sqlite3.Connection, run_id: int, field: str, text: str) -
         raise ReviewError("Limitations cannot have an own note; add a note on a limitation instead.")
     if conn.execute("SELECT 1 FROM claims WHERE run_id = ? AND field = ? AND supporting_note IS NULL",
                     (run_id, field)).fetchone():
-        raise ReviewError("This field already has an answer; use Add note on it instead.")
+        raise FieldHasAnswer("This field already has an answer; use Add note on it instead.")
     if conn.execute("SELECT 1 FROM claims WHERE run_id = ? AND field = ? AND supporting_note IS NOT NULL",
                     (run_id, field)).fetchone():
         raise ReviewError("This field already has your own note.")
