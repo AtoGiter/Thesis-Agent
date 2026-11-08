@@ -1,0 +1,80 @@
+"""python -m thesis_agent.check_config: the shipped files pass; broken copies give one plain line and exit 2."""
+import shutil
+from pathlib import Path
+
+import pytest
+
+from thesis_agent.check_config import main
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+@pytest.fixture
+def cfg(tmp_path, monkeypatch):
+    """Temp copies of the three config files, selected through the THESIS_ environment variables."""
+    paths = {"fields": tmp_path / "fields.yaml", "pipeline": tmp_path / "pipeline.yaml", "prompt": tmp_path / "system.md"}
+    shutil.copy(ROOT / "config" / "fields.yaml", paths["fields"])
+    shutil.copy(ROOT / "config" / "pipeline.yaml", paths["pipeline"])
+    shutil.copy(ROOT / "config" / "prompts" / "system.md", paths["prompt"])
+    monkeypatch.setenv("THESIS_FIELDS_PATH", str(paths["fields"]))
+    monkeypatch.setenv("THESIS_PIPELINE_PATH", str(paths["pipeline"]))
+    monkeypatch.setenv("THESIS_TEMPLATE_PATH", str(paths["prompt"]))
+    return paths
+
+
+def test_shipped_config_is_ok_and_exit_0(cfg, capsys):
+    assert main([]) == 0
+    out = capsys.readouterr().out.strip()
+    assert out.startswith("Config OK: 16 fields (16 enabled), prompt hash ")
+    assert out.endswith(", provider ollama") and "\n" not in out
+
+
+def test_default_run_uses_the_shipped_files(monkeypatch, capsys):
+    for name in ("FIELDS_PATH", "PIPELINE_PATH", "TEMPLATE_PATH"):
+        monkeypatch.delenv(f"THESIS_{name}", raising=False)
+    monkeypatch.chdir(ROOT)
+    assert main([]) == 0
+    assert capsys.readouterr().out.startswith("Config OK:")
+
+
+def test_broken_fields_exit_2_one_line_naming_the_file(cfg, capsys):
+    cfg["fields"].write_text("fields:\n  - name: Bad Name\n    label: x\n    group: g\n    question: q\n", encoding="utf-8")
+    assert main([]) == 2
+    captured = capsys.readouterr()
+    lines = (captured.err + captured.out).strip().splitlines()
+    assert len(lines) == 1 and str(cfg["fields"]) in lines[0] and "Bad Name" in lines[0]
+
+
+def test_all_fields_disabled_exit_2(cfg, capsys):
+    cfg["fields"].write_text("fields:\n  - name: a\n    label: A\n    group: g\n    question: q?\n    enabled: false\n",
+                             encoding="utf-8")
+    assert main([]) == 2
+    assert "At least one field must be enabled" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("missing", ["{fields}", "{sectors}"])
+def test_missing_prompt_placeholder_exit_2(cfg, capsys, missing):
+    cfg["prompt"].write_text(cfg["prompt"].read_text(encoding="utf-8").replace(missing, "gone"), encoding="utf-8")
+    assert main([]) == 2
+    err = capsys.readouterr().err.strip()
+    assert missing in err and str(cfg["prompt"]) in err and "\n" not in err
+
+
+def test_missing_prompt_file_exit_2(cfg, capsys):
+    cfg["prompt"].unlink()
+    assert main([]) == 2
+    assert str(cfg["prompt"]) in capsys.readouterr().err
+
+
+def test_unknown_pipeline_key_exit_2(cfg, capsys):
+    cfg["pipeline"].write_text("modle: x\n", encoding="utf-8")
+    assert main([]) == 2
+    err = capsys.readouterr().err.strip()
+    assert "modle" in err and str(cfg["pipeline"]) in err and "\n" not in err
+
+
+def test_script_check_runs_check_config_before_pytest():
+    text = (ROOT / "scripts" / "check").read_text(encoding="utf-8")
+    assert "set -e" in text
+    assert 0 <= text.index("thesis_agent.check_config") < text.index("pytest")
+    assert (ROOT / "scripts" / "check").stat().st_mode & 0o111

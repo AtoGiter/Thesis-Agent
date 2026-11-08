@@ -1,57 +1,159 @@
 # Architecture
 
+## What the program is
+
+thesis-agent reads scientific papers (PDF files) with a language model that runs on your own Mac (through the Ollama app) and answers a fixed list of questions about each one, for example "which solver is used?". Every answer comes with exact quotes and page numbers, and the code checks each quote against the PDF text, so an answer whose quote is not in the paper is dropped.
+
+You use it in a web page served from your own computer: scan a folder of PDFs, start an extraction, read and correct the answers, and export them to Word. The same extraction also runs from the command line. Nothing is sent to any outside service. Voice input is on a separate branch and is not part of this program.
+
+## Layers and the dependency rule
+
 The code is split into layers. A layer may import only from layers below it.
 
 ```
-api        thesis_agent/api        HTTP routes and the static page
-  |
-jobs       thesis_agent/jobs       background work (planned)
-  |
-stages     thesis_agent/stages     ingest, parse, chunking, prompts, extract
-  |
-providers  thesis_agent/providers  model backends (base, ollama, registry)      store  thesis_agent/store  SQLite access
-  \                                 /
-core       thesis_agent/core       schema, quotes, guard, budget, policy
+api        thesis_agent/api        web routes (FastAPI) and the page
+ |
+jobs       thesis_agent/jobs       background work, one job at a time
+ |
+stages     thesis_agent/stages     ingest, parse, chunking, prompts, extract, views, export_docx
+ |
+providers  thesis_agent/providers  model backends     store  thesis_agent/store  SQLite access
+ |                                 |
+core       thesis_agent/core       schema, quotes, guard, budget, policy, errors
 ```
-
-## Dependency rule
 
 `api -> jobs -> stages -> providers/store -> core`
 
-`core` imports nothing from the other layers; `tests/test_layout.py` enforces this.
-`config.py`, `pipeline.py`, `folder_picker.py` and `extract_cli.py` sit at the package top level.
+`core` imports nothing from the layers above it, and `providers` import only `core`; `tests/test_layout.py` enforces both. Next to the layers, `thesis_agent/config.py` (settings), `thesis_agent/pipeline.py` (reads `config/pipeline.yaml`), `thesis_agent/fields.py` (reads and writes `config/fields.yaml`), `thesis_agent/check_config.py`, `thesis_agent/folder_picker.py` and `thesis_agent/extract_cli.py` sit at the top of the package. The page itself is plain HTML, CSS and JavaScript in `thesis_agent/static/` (no build step).
+
+## Where the data lives
+
+The database is one SQLite file, `data/thesis.db` (not in git). Its tables:
+
+| Table | What it holds |
+|---|---|
+| `papers` | one row per PDF found by a scan: path, pages, language, Confidential / OK to send label |
+| `runs` | one extraction attempt for one paper: model, prompt version (`prompt_hash`), status, error |
+| `claims` | one row per answered field (and per limitation) of a run, in order |
+| `evidence` | the quotes and pages behind a claim; the first one is the main one |
+| `chunk_results` | the raw model reply for each piece of text of a run, kept so an interrupted run can resume |
+| `reviews` | your approve, edit and note actions; each points at a claim |
+| `jobs` | background jobs (type, parameters, status, progress) |
+| `spend` | money spent on paid model calls (stays empty while only the local model is used) |
+| `schema_version` | names of the migration files already applied |
+| `extractions` | legacy: the old one-row-per-paper results; migration 003 copied them into `runs` and `claims`, and nothing reads or writes the table any more |
+
+Parsed PDF text is cached under `data/cache/`.
+
+## Config files
+
+- `config/fields.yaml`: the questions asked of every paper (name, label, group, question, optional hint, enabled). Edited on the Fields page or by hand.
+- `config/prompts/system.md`: the instructions sent to the model. It must contain the placeholders `{fields}` and `{sectors}`, which the code fills in.
+- `config/pipeline.yaml`: which provider and model, timeout, context size, text per call, page limit.
+
+Order of precedence for a setting: a `THESIS_...` environment variable, then the `.env` file, then `config/pipeline.yaml`, then the built-in default in `thesis_agent/config.py`. A missing file means defaults; a broken file stops the command-line run, the server and each job with a plain message that names the file. Run `.venv/bin/python -m thesis_agent.check_config` to check all three files at once (`scripts/check` does this before the tests).
+
+## API contract
+
+The API is documented while the server runs, at http://127.0.0.1:8000/docs. The shape of every response is pinned by the tests in `tests/test_api_contract.py`. Paper routes are served on `/api/v1/...` and, hidden from the docs, on their old paths (kept for compatibility; the page calls only `/api/v1/...`).
 
 ## Recipes
 
-- Change the database: add a numbered file in `store/migrations/` (`NNN_name.sql`, or `NNN_name.py` exposing `run(conn)`). Never edit an applied one. Each runs once in its own transaction and is recorded in `schema_version`; `connect()` applies pending ones.
-- Results tables: `runs` (one extraction attempt per paper, with `prompt_hash` and status), `claims` (one row per field value or `limitation`, ordered by `position`), `evidence` (supporting passages of a claim, first is the main one), `chunk_results` (raw per-chunk output) and `reviews` (approve/edit/note on a claim) live in migration 002 and are read and written through `store/runs.py` (no function commits on its own beyond its own `with conn:` block). Migration 003 imported the old one-row-per-paper `extractions` table; that table stays but is unused. `current_run` is the latest run with status `done`. Extraction creates one run per attempt (skipped and failed attempts included, unchanged skips and refused or unreadable papers excepted) and never writes `extractions`. Each model reply that parsed as a JSON object is saved to `chunk_results` (with the sha256 of the chunk text) before it is merged; a run that ended `interrupted` (timeout, Ollama down, Ctrl-C) is resumed by the next `extract_paper` call with the same paper, model and prompt hash, which reuses the run row, skips the saved chunks and merges them exactly like live replies. A bug-failed run is never resumed, `force` ignores saved chunks, and if any saved chunk's sha differs from the current chunking (changed `chunk_chars`, parser output or paper) a fresh run starts instead.
-- Add a provider: one file in `providers/` plus one `register` line. Write a class with `name`, `model`, `remote` and `complete_json(system, user)`, then call `register("name", lambda settings, model: MyProvider(...))` in `providers/registry.py`; `make_provider(name, model, settings)` builds it for the CLI and the job runner (`create_app(provider_factory=...)` still overrides this in tests). The policy wrapper is unchanged: a provider whose `remote` is true is refused for confidential or unreviewed papers and while `monthly_cap_eur` is 0, however it was registered. `/api/v1/models` lists Ollama models only.
-- Change a setting: edit `config/pipeline.yaml` (provider, model, think, timeout_s, num_ctx, chunk_chars, max_pages, ollama_host; loaded by `thesis_agent/pipeline.py`, unknown keys are refused), or set a `THESIS_...` environment variable, which wins. Order: environment, then `.env`, then `pipeline.yaml`, then built-in defaults. A missing file means defaults; a broken one stops the CLI (exit 2), the server and each job with a plain message.
-- Add or reword a field, or change a question: use the Fields page or edit `config/fields.yaml` (loaded and written by `thesis_agent/fields.py`); papers read with older questions are marked out of date.
-- Tables: `stages/parse.py` renders every table PyMuPDF finds as a `[[TABLE n]]` Markdown block appended to the page text (bump `PARSER_VERSION` when parsed text changes); `core/quotes.py` verifies a quote containing `|` as one table row.
-- Change the prompt: edit `config/prompts/system.md` or `config/fields.yaml`; the version updates by itself.
-- Add a job type: background jobs live in table `jobs` (migration 004) and run on one worker thread in `jobs/runner.py` (own sqlite connection, one job at a time). `JobRunner._run_job` dispatches on the job's `type`: add a branch and a `_run_<type>` method that loads its config once, updates `progress_json` (commit after each update), checks `self._cancelled(job_id)` / `self._stop` between steps and ends through `self._finish`. Then add the type to `JOB_TYPES` in `api/routes_jobs.py`. Startup marks leftover `running` jobs and runs `interrupted`. Start the server only when no command-line extraction is running; after a crash or restart the server marks leftover running jobs and runs as interrupted, and the next extraction resumes them.
+Each recipe lists the files to touch and the test that must pass afterwards. Run everything with `scripts/check`.
 
-- API contract: the API contract is the tests in `tests/test_api_contract.py`; add a field to a response model (`api/schemas.py`) and its test together.
-- Paper routes live in `api/routes_papers.py`: each handler is served on `/api/v1/...` and, hidden from the docs, on its old path (legacy aliases kept for compatibility; the page calls only `/api/v1/...`).
-- Change the Word layout: edit `stages/export_docx.py` (`build_docx`, python-docx; every string passes through `clean()` to drop characters XML cannot hold). The data comes from `stages/views.py` (`build_extraction_view`), the same effective view the results page uses, so edits, own notes and notes need no extra code. `POST /api/v1/exports/docx` (`api/routes_export.py`) builds the file in memory and writes nothing to disk.
+### Add or reword a field
 
-### Restyle: edit `static/css/tokens.css`
+1. Use the Fields page, or edit `config/fields.yaml` (read and written by `thesis_agent/fields.py`). A field needs a unique `name` (lower case, digits, underscores), a `label`, a `group` and a `question`.
+2. Nothing else changes: the prompt, the results page, the API and the Word export follow the file. The prompt version changes, so papers read with the older questions are marked "out of date" until extracted again.
+3. Tests: `tests/test_fields.py`, `tests/test_api_fields.py`, and `tests/test_recipes.py` (`test_adding_a_field_in_yaml_appears_in_prompt_and_api`).
 
-Every colour, size, radius, font and spacing value is a CSS custom property there (light values on `:root`, dark values in the `prefers-color-scheme: dark` block and the `[data-theme="dark"]` block). `components.css` only references tokens; do not add colours to it.
+### Change the prompt
 
-### Add a view: add a file in `static/js/views/` and register it in `main.js`
+1. Edit `config/prompts/system.md`. Keep `{fields}` and `{sectors}`; the JSON braces in the text are literal.
+2. The code in `thesis_agent/stages/prompts.py` builds the prompt and its version (a short hash of the text plus every enabled field's name and question), which updates by itself. Disabled fields do not change it.
+3. Run `.venv/bin/python -m thesis_agent.check_config`, then the tests: `tests/test_prompts.py`.
 
-Export a function `(params) => void | (() => void)` that renders into `#app` (build nodes with `el()` from `components/el.js`; never use innerHTML), then call `register("name", fn)` in `static/js/main.js`. It is reachable at `#/name` (a numeric second segment arrives as `params.id`; anything else is dropped). Add a `<a data-route="name">` to the nav in `index.html` if it needs a menu entry. The package-data glob already ships `static/js/views/*.js`.
+### Add a provider
 
-- Unmount: if the view starts timers, requests that touch the DOM afterwards, or store subscriptions, return a cleanup function; the router calls it before the next view renders. Async code must check the DOM is still there (`if (!$("msg")) return`).
-- Job bar: `components/job-bar.js` lives in the header of every view. Call `trackJob(jobId)` after `POST /api/v1/jobs`; it polls `GET /api/v1/jobs/{id}` every 2 s (one request at a time, paused while the page is hidden, stopped when the job ends), and on finish bumps `state.jobsFinished` in `store.js`. A view that shows data a job changes does `subscribe(refresh)` and returns the unsubscribe function as its cleanup (see `views/papers.js`, `views/results.js`, `views/jobs.js`). At page load the bar attaches to the newest queued or running job.
-- Model list: `GET /api/v1/models` (`api/routes_models.py`) asks the local Ollama app for its models with a 2 s timeout. Tests set `app.state.http_transport = httpx.MockTransport(...)` so no real Ollama is contacted. The `Model` input in `components/model-control.js` remembers its choice in `localStorage` (guarded; the page works with storage blocked).
+A provider is a model backend. Write a class with `name`, `model`, `remote` and `complete_json(system, user)` in a new file in `thesis_agent/providers/` (see `thesis_agent/providers/ollama.py`). Import only from `core`.
 
-## Reviews never overwrite the model's answer
+1. Register it in `thesis_agent/providers/registry.py` with `register("name", lambda settings, model: MyProvider(...))`.
+2. Select it with `provider: name` in `config/pipeline.yaml`. `make_provider(name, model, settings)` builds it for the command line and the job runner.
+3. The policy in `thesis_agent/core/policy.py` is fixed: a provider whose `remote` is true is refused for confidential or unreviewed papers and while `monthly_cap_eur` is 0, however it was registered. `/api/v1/models` lists Ollama models only.
+4. Tests: `tests/test_registry.py` and `tests/test_recipes.py` (`test_registering_a_fake_provider_makes_it_selectable`). In tests, `create_app(provider_factory=...)` still overrides the registry.
+
+### Change a setting
+
+1. Edit `config/pipeline.yaml` (provider, model, think, timeout_s, num_ctx, chunk_chars, max_pages, ollama_host) and restart the app. Unknown keys are refused.
+2. A `THESIS_...` environment variable (for example `THESIS_MAX_PAGES`) wins over the file; order: environment, `.env`, `config/pipeline.yaml`, built-in defaults.
+3. To add a new setting: add its key and check to `thesis_agent/pipeline.py`, and the matching field to `thesis_agent/config.py` (also in `PIPELINE_FIELDS`).
+4. Tests: `tests/test_pipeline.py`, and `.venv/bin/python -m thesis_agent.check_config` (`tests/test_check_config.py`).
+
+### Add a job type
+
+Background jobs live in the table `jobs` and run one at a time on one worker thread in `thesis_agent/jobs/runner.py`, which has its own database connection.
+
+1. In `JobRunner._run_job`, add a branch for the new `type` and a `_run_<type>` method. It loads its config once, updates `progress_json` (commit after each update), checks `self._cancelled(job_id)` and `self._stop` between steps, and ends through `self._finish`.
+2. Add the type to `JOB_TYPES` in `thesis_agent/api/routes_jobs.py`.
+3. Start the server only when no command-line extraction is running. After a crash or restart the server marks leftover `running` jobs and runs as `interrupted`, and the next extraction resumes them.
+4. Resume rules: a run that ended `interrupted` (timeout, Ollama down, Ctrl-C, cancel) is resumed by the next extraction of the same paper, model and prompt hash. It reuses the run, skips the chunks saved in `chunk_results` and merges them like live replies. A run that failed because of a bug is never resumed, `force` ignores saved chunks, and if a saved chunk no longer matches the current chunking (changed `chunk_chars`, parser or paper) a fresh run starts.
+5. Tests: `tests/test_jobs.py` and `tests/test_api_jobs.py`.
+
+### Add a view
+
+A view is a page of the web app, for example Papers or Jobs.
+
+1. Add a file in `thesis_agent/static/js/views/` that exports a function `(params) => void | (() => void)` rendering into `#app`. Build nodes with `el()` from `thesis_agent/static/js/components/el.js`; never use innerHTML.
+2. Register it in `thesis_agent/static/js/main.js` with `register("name", fn)`. It is reachable at `#/name` (a numeric second segment arrives as `params.id`). Add a `<a data-route="name">` to the nav in `thesis_agent/static/index.html` if it needs a menu entry. The package-data glob in `pyproject.toml` already ships `static/js/views/*.js`.
+3. If the view starts timers, requests or store subscriptions, return a cleanup function; the router calls it before the next view. Async code must check the DOM is still there.
+4. The job bar (`thesis_agent/static/js/components/job-bar.js`) sits in the header of every view: call `trackJob(jobId)` after `POST /api/v1/jobs`. A view that shows data a job changes does `subscribe(refresh)` (from `thesis_agent/static/js/store.js`) and returns the unsubscribe function as its cleanup.
+5. The model list comes from `GET /api/v1/models` (`thesis_agent/api/routes_models.py`), which asks Ollama with a 2 s timeout; tests set `app.state.http_transport` to an `httpx.MockTransport`. The Model box (`thesis_agent/static/js/components/model-control.js`) remembers its choice in `localStorage`, guarded so the page works with storage blocked.
+6. Test: `tests/test_ui_shell.py` (a headless browser; needs `.venv/bin/playwright install chromium` once).
+
+### Restyle
+
+Every colour, size, radius, font and spacing value is a CSS custom property in `thesis_agent/static/css/tokens.css` (light values on `:root`, dark values in the `prefers-color-scheme: dark` block and the `[data-theme="dark"]` block). `thesis_agent/static/css/components.css` only references tokens; do not add colours there. Test: `tests/test_ui_shell.py`.
+
+### Change the database
+
+1. Add a numbered file in `thesis_agent/store/migrations/`: `NNN_name.sql`, or `NNN_name.py` exposing `run(conn)`. Take the next free number; never edit one that was already applied.
+2. Each file runs once in its own transaction and is recorded in `schema_version`; `connect()` (`thesis_agent/store/db.py`) applies pending ones, `thesis_agent/store/migrations.py` does the work.
+3. Read and write the new data in `thesis_agent/store/runs.py` or `thesis_agent/store/reviews.py` (no function commits beyond its own `with conn:` block).
+4. Tests: `tests/test_migrations.py` (its expected list of migration names needs the new one) and `tests/test_recipes.py` (`test_new_migration_file_is_applied`).
+
+### Change the Word layout
+
+1. Edit `thesis_agent/stages/export_docx.py` (`build_docx`, using python-docx). Every string passes through `clean()`, which drops characters XML cannot hold.
+2. The data comes from `build_extraction_view` in `thesis_agent/stages/views.py`, the same effective view the results page uses, so edits and notes need no extra code.
+3. `POST /api/v1/exports/docx` (`thesis_agent/api/routes_export.py`) builds the file in memory and writes nothing to disk.
+4. Tests: `tests/test_export_docx.py`, `tests/test_api_export.py`.
+
+### Teach the page a new API field
+
+1. Add the key to the response model in `thesis_agent/api/schemas.py` and fill it where the response is built (for results: `thesis_agent/stages/views.py`; elsewhere the route in `thesis_agent/api/`).
+2. Add the key to its pinned list in `tests/test_api_contract.py`, in the same change.
+3. Show it in the page: for an answer, `thesis_agent/static/js/components/field-card.js` or `thesis_agent/static/js/views/results.js`. Calls to the API go through `thesis_agent/static/js/api.js`.
+4. Tests: `tests/test_api_contract.py` and the browser test `tests/test_ui_results.py`.
+
+## Tables, reviews and out-of-date papers
+
+- Tables in PDFs: `thesis_agent/stages/parse.py` renders every table PyMuPDF finds as a `[[TABLE n]]` Markdown block appended to the page text (bump `PARSER_VERSION` when parsed text changes). `thesis_agent/core/quotes.py` verifies a quote containing `|` as one table row.
+- Runs: extraction creates one run per attempt (skipped and failed attempts included; unchanged skips and refused or unreadable papers excepted) and never writes `extractions`. `current_run` is the latest run with status `done`. Each model reply that parsed as a JSON object is saved to `chunk_results` (with the sha256 of the chunk text) before it is merged.
+- Out of date: every run stores the prompt version it used. A paper whose current run has a different version than the present prompt is marked "out of date" on the papers page and in the API.
+
+### Reviews never overwrite the model's answer
 
 - A review (approve, edit, note) is a row in `reviews` that points at a claim. No code path updates or deletes a model claim because of a review.
 - The page and API show the effective value: the latest edit if there is one, else the model's value. `model_value` is always sent too, and the page keeps "model said: ..." one click away.
 - The state label comes from the latest edit or approve. An edit after an approve is "edited"; an approve after an edit is "approved" but the value stays the edited text. Notes change neither.
-- A field the model left empty can get the author's own note: a claim with `supporting_note` set, no evidence, `verified = 0`. `store.runs.load_record` skips these rows, so the model's record, its stats and the verified count stay model-only.
+- A field the model left empty can get your own note: a claim with `supporting_note` set, no evidence, `verified = 0`. `store.runs.load_record` skips these rows, so the model's record, its stats and the verified count stay model-only.
 - A new extraction run is a new set of claims and starts without reviews; an older run keeps its reviews and stays viewable. Re-saving the claims of an existing run (`save_record`) would delete its reviews, so only a new run is ever written.
+
+## Decisions
+
+- [0001 No JavaScript build step](docs/decisions/0001-no-js-build-step.md)
+- [0002 Fields are data](docs/decisions/0002-fields-as-data.md)
+- [0003 Runs are history and reviews never overwrite](docs/decisions/0003-runs-are-history-and-reviews-never-overwrite.md)
+- [0004 One background job at a time, and resume](docs/decisions/0004-one-background-job-and-resume.md)
+- [0005 Provider registry and a fixed policy](docs/decisions/0005-provider-registry-and-fixed-policy.md)
+- [0006 Word export is built in memory](docs/decisions/0006-word-export-built-in-memory.md)
