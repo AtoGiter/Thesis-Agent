@@ -5,13 +5,12 @@ The assistant only reads stored results; the action executor is a stub until the
 Tests inject `app.state.answer_fn` (a fake assistant) and `app.state.execute_action`.
 """
 import re
-import threading
+import time
 from dataclasses import dataclass, field
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException
 
 from thesis_agent.api.schemas import AskIn, AskOut, ConfirmIn
-from thesis_agent.assistant.answers import answer
 from thesis_agent.assistant.conversation import ConversationRegistry
 from thesis_agent.assistant.resolve import detect_language
 from thesis_agent.assistant.types import Answer, Clarification
@@ -20,7 +19,13 @@ from thesis_agent.voice.session import AgentReply, PendingAction, VoiceSession
 NOTHING_TO_CONFIRM = "There is nothing to confirm."
 EXPIRED = "This conversation has expired. Please ask again."
 NOT_AVAILABLE = "That action is not available yet."
-SHORT_FOLLOW_UP_WORDS = 3  # "yes", "ja", "the second one": reuse the conversation's language
+# Only these words (and digits) keep the previous language: yes/no and picking an option. Anything else is
+# detected from its own text, so a short real question in the other language is answered in that language.
+FOLLOW_UP_WORDS = {
+    "yes", "yeah", "yep", "ok", "okay", "no", "nope", "cancel", "ja", "jawohl", "klar", "nein", "abbrechen",
+    "the", "first", "second", "third", "one", "number", "option", "please", "bitte",
+    "der", "die", "das", "erste", "zweite", "dritte", "nummer", "eins", "zwei", "drei", "two", "three",
+}
 
 
 def execute_action_stub(action: PendingAction) -> str:
@@ -39,17 +44,17 @@ class Dialogue:
 
 
 def _language(dialogue: Dialogue, text: str) -> str:
-    follow_up = dialogue.session.pending is not None or dialogue.clarification is not None \
-        or len(re.findall(r"\w+", text)) <= SHORT_FOLLOW_UP_WORDS
+    words = re.findall(r"\w+", text.lower())
+    follow_up = bool(words) and all(w in FOLLOW_UP_WORDS or w.isdigit() for w in words)
     if dialogue.language and follow_up:
         return dialogue.language
     return detect_language(text)
 
 
-def routes(get_conn, state) -> APIRouter:
+def routes(get_conn, state, clock=None) -> APIRouter:
     """`state` is app.state; the answer function and the executor are looked up per request."""
     router = APIRouter(prefix="/api/v1")
-    registry: ConversationRegistry[Dialogue] = ConversationRegistry()
+    registry: ConversationRegistry[Dialogue] = ConversationRegistry(clock=clock or time.monotonic)
     state.conversations = registry
 
     def new_dialogue() -> Dialogue:
@@ -62,7 +67,8 @@ def routes(get_conn, state) -> APIRouter:
             d.last_paper_ids = list(ans.paper_ids)
             d.clarification = ans.clarification
             pending = ans.pending_action
-            return AgentReply(ans.text, PendingAction(pending.description, dict(pending.payload)) if pending else None)
+            return AgentReply(ans.text, PendingAction(pending.description, dict(pending.payload)) if pending else None,
+                              spoken=ans.spoken)
 
         def execute(action: PendingAction) -> str:
             return state.execute_action(action)
@@ -72,6 +78,7 @@ def routes(get_conn, state) -> APIRouter:
         return d
 
     def turn(cid: str, d: Dialogue, text: str, language: str, conn) -> dict:
+        conn.execute("PRAGMA query_only=ON")  # asking never writes
         d.conn, d.answer = conn, None
         try:
             result = d.session.handle_text(text, language)
@@ -89,13 +96,13 @@ def routes(get_conn, state) -> APIRouter:
                 "pending_action": {"description": pending.description} if pending else None}
 
     @router.post("/ask", response_model=AskOut)
-    def ask(body: AskIn, request: Request, conn=Depends(get_conn)) -> dict:
+    def ask(body: AskIn, conn=Depends(get_conn)) -> dict:
         cid, d = registry.get_or_create(body.conversation_id, new_dialogue)
         with registry.lock_for(cid):
             return turn(cid, d, body.text, _language(d, body.text), conn)
 
     @router.post("/ask/confirm", response_model=AskOut)
-    def confirm(body: ConfirmIn, request: Request, conn=Depends(get_conn)) -> dict:
+    def confirm(body: ConfirmIn, conn=Depends(get_conn)) -> dict:
         created: list[bool] = []
 
         def factory() -> Dialogue:

@@ -25,12 +25,12 @@ class GatedProvider(FakeProvider):
         return super().complete_json(system, user)
 
 
-def serve(settings, provider_factory=None):
+def serve(settings, provider_factory=None, **app_kwargs):
     """Start the app on a free port. Returns (base_url, server, app); set server.should_exit = True to stop."""
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-    app = create_app(settings, provider_factory=provider_factory)
+    app = create_app(settings, provider_factory=provider_factory, **app_kwargs)
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
     threading.Thread(target=server.run, daemon=True).start()
     base = f"http://127.0.0.1:{port}"

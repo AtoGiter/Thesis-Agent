@@ -21,7 +21,10 @@ def browser():
 
 @pytest.fixture
 def env(tmp_path):
-    base, server, app = serve(Settings(db_path=tmp_path / "t.db", cache_dir=tmp_path / "c"))
+    clock = [0.0]
+    base, server, app = serve(Settings(db_path=tmp_path / "t.db", cache_dir=tmp_path / "c"),
+                              conversation_clock=lambda: clock[0])
+    app.state.clock = clock
     app.state.script = []  # answers handed out in order
     app.state.seen = []
 
@@ -132,7 +135,8 @@ def test_confirm_card_yes_and_no_buttons_call_confirm(browser, env):
 def test_ask_panel_has_label_and_live_region(browser, env):
     pg = page(browser, env[0])
     assert pg.inner_text("label[for=ask-input]") == "Ask about your papers"
-    assert pg.get_attribute("#ask", "aria-live") == "polite"
+    assert pg.get_attribute("#ask .ask-out", "aria-live") == "polite"
+    assert pg.get_attribute("#ask", "aria-live") is None
     assert pg.is_visible("#ask button:text-is('Send')")
     assert pg.inner_text("#ask .hint")
     assert pg.get_attribute("#ask-input", "maxlength") == "500"
@@ -157,8 +161,7 @@ def test_expired_conversation_on_confirm_is_explained_and_forgotten(browser, env
     pg = page(browser, base)
     ask(pg, "go")
     pg.wait_for_selector(".confirm-card", timeout=T)
-    for cid in list(app.state.conversations._items):
-        app.state.conversations.drop(cid)
+    app.state.clock[0] += 1801
     pg.click(".confirm-card button:text-is('Yes')")
     pg.wait_for_selector("#ask .ask-error", timeout=T)
     assert pg.inner_text("#ask .ask-error") == "This conversation has expired. Please ask again."
@@ -167,3 +170,46 @@ def test_expired_conversation_on_confirm_is_explained_and_forgotten(browser, env
         ask(pg, "again")
     assert info.value.post_data_json["conversation_id"] is None  # the dead id was forgotten
     assert pg.evaluate("window.localStorage.length") == 0
+
+
+def _active_in_panel(pg):
+    return pg.evaluate("!!document.activeElement.closest('#ask')")
+
+
+def test_focus_returns_to_the_panel_after_answer_option_confirm_and_error(browser, env):
+    base, app = env
+    app.state.script += [
+        Answer(text="Which?", spoken="x", language="en", question="Which?", options=("a.pdf",)),
+        Answer(text="Sure?", spoken="x", language="en", pending_action=PendingAction("go")),
+        Answer(text="ok", spoken="x", language="en")]
+    pg = page(browser, base)
+    ask(pg, "q")
+    pg.wait_for_selector(".options button", timeout=T)
+    assert pg.evaluate("document.activeElement.id") == "ask-input"
+    pg.click(".options button")
+    pg.wait_for_selector(".confirm-card", timeout=T)
+    assert _active_in_panel(pg) and pg.evaluate("document.activeElement !== document.body")
+    pg.click(".confirm-card button:text-is('Yes')")
+    pg.wait_for_function("document.querySelector('.answer-text')?.textContent === 'Cancelled the job.'", timeout=T)
+    assert _active_in_panel(pg) and pg.evaluate("document.activeElement !== document.body")
+    pg.route("**/api/v1/ask", lambda route: route.fulfill(status=500, body="boom"))
+    ask(pg, "again")
+    pg.wait_for_selector(".ask-error", timeout=T)
+    assert pg.evaluate("document.activeElement.id") == "ask-input"
+
+
+def test_input_is_kept_and_disabled_while_a_request_runs(browser, env):
+    base, app = env
+    pg = page(browser, base)
+    release = []
+    pg.route("**/api/v1/ask", lambda route: release.append(route))
+    app.state.script.append(Answer(text="done", spoken="x", language="en"))
+    ask(pg, "first question")
+    pg.wait_for_function("document.getElementById('ask-input').disabled", timeout=T)
+    assert pg.is_disabled("#ask button:text-is('Send')")
+    pg.wait_for_function("true")
+    while not release:
+        pg.wait_for_timeout(50)
+    release[0].continue_()
+    pg.wait_for_function("!document.getElementById('ask-input').disabled", timeout=T)
+    assert pg.input_value("#ask-input") == ""

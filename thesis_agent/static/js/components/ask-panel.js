@@ -10,7 +10,6 @@ const OFFLINE = "Could not reach the server. Is the app still running?";
 export function mountAskPanel(container) {
   let conversationId = null;
   let busy = false;
-  container.setAttribute("aria-live", "polite");
   const form = el("form", "ask-form");
   const label = el("label", null, "Ask about your papers");
   label.htmlFor = "ask-input";
@@ -23,6 +22,7 @@ export function mountAskPanel(container) {
   send.type = "submit";
   const hint = el("p", "hint", "Ask in English or German. Answers come only from your stored results.");
   const out = el("div", "ask-out");
+  out.setAttribute("aria-live", "polite");
   form.append(label, input, send);
   container.replaceChildren(form, hint, out);
 
@@ -35,23 +35,30 @@ export function mountAskPanel(container) {
   function show(res) {
     conversationId = res.conversation_id;
     hint.textContent = "Answer language: " + (LANGUAGES[res.language] || res.language) + ".";
-    out.replaceChildren(answerCard(res, { pick: (text) => run("/api/v1/ask", { text }), confirm: (yes) => run("/api/v1/ask/confirm", { confirm: yes }) }));
+    const card = answerCard(res, { pick: (text) => run("/api/v1/ask", { text }), confirm: (yes) => run("/api/v1/ask/confirm", { confirm: yes }) });
+    out.replaceChildren(card);
+    return card;
   }
 
-  async function run(path, body) {
+  // Focus afterwards: a typed question or an error goes back to the box; a clicked button vanished with the old
+  // card, so the new card takes focus (never the page body).
+  async function run(path, body, typed = false) {
     if (busy) return;
     busy = true;
     send.disabled = true;
-    try { show(await post(path, { ...body, conversation_id: conversationId })); }
+    input.disabled = true;
+    let card = null;
+    try { card = show(await post(path, { ...body, conversation_id: conversationId })); }
     catch (e) { fail(e); }
-    finally { busy = false; send.disabled = false; }
+    finally { busy = false; send.disabled = false; input.disabled = false; }
+    if (card && !typed) { card.tabIndex = -1; card.focus(); } else input.focus();
   }
 
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
     const text = input.value.trim();
-    if (!text) return;
+    if (!text || busy) return;
     input.value = "";
-    run("/api/v1/ask", { text });
+    run("/api/v1/ask", { text }, true);
   });
 }

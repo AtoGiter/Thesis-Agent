@@ -23,6 +23,7 @@ class PendingAction:
 class AgentReply:
     text: str
     pending_action: PendingAction | None = None
+    spoken: str | None = None  # a ready short version for speech; default is `text` shortened
 
 
 AgentFn = Callable[[str, str], AgentReply]
@@ -128,7 +129,7 @@ class VoiceSession:
 
     def _handle_agent(self, user_text: str, language: str) -> tuple[str, str]:
         reply = self._agent(user_text, language)
-        spoken_text = shorten(reply.text, self._max_spoken_chars)
+        spoken_text = shorten(reply.text if reply.spoken is None else reply.spoken, self._max_spoken_chars)
         if reply.pending_action is None:
             return reply.text, spoken_text
         self.pending = reply.pending_action

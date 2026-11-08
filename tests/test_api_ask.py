@@ -143,8 +143,8 @@ def test_ask_does_not_write_to_the_database(env):
         finally:
             c.close()
     before = counts()
-    client.post("/api/v1/ask", json={"text": "what solver does paper 1 use?"})
-    client.post("/api/v1/ask", json={"text": "Welche Paper habe ich gelesen?"})
+    assert client.post("/api/v1/ask", json={"text": "what solver does paper 1 use?"}).status_code == 200
+    assert client.post("/api/v1/ask", json={"text": "Welche Paper habe ich gelesen?"}).status_code == 200
     assert counts() == before
     assert before.get("jobs", 0) == 0 or counts()["jobs"] == before["jobs"]
 
@@ -198,6 +198,86 @@ def test_default_action_executor_is_a_stub(env):
     cid = client.post("/api/v1/ask", json={"text": "cancel the job"}).json()["conversation_id"]
     r = client.post("/api/v1/ask/confirm", json={"conversation_id": cid, "confirm": True})
     assert r.json()["text"] == "That action is not available yet."
+
+
+def test_spoken_is_the_assistants_short_version_not_the_quotes(env):
+    _, app, client = env
+    body = client.post("/api/v1/ask", json={"text": "what solver does paper 1 use?"}).json()
+    assert body["spoken"] and QUOTE not in body["spoken"] and "Page" not in body["spoken"]
+    assert QUOTE in body["text"]
+    app.state.answer_fn = _fake([], [Answer(text="Solver: Gurobi (your edit). Quote: long quote, page 4", spoken="Solver: Gurobi (your edit).",
+                                            language="en"), _pending_answer_with_spoken()])
+    body = client.post("/api/v1/ask", json={"text": "solver"}).json()
+    assert body["spoken"] == "Solver: Gurobi (your edit)."
+    body = client.post("/api/v1/ask", json={"text": "cancel"}).json()
+    assert body["spoken"] == "Short. Shall I cancel the job?" and "long screen text" in body["text"]
+
+
+def _pending_answer_with_spoken():
+    return Answer(text="long screen text with quotes", spoken="Short.", language="en",
+                  pending_action=PendingAction("cancel the job"))
+
+
+def test_a_short_real_question_is_answered_in_its_own_language(env):
+    _, app, client = env
+    calls = []
+    app.state.answer_fn = _fake(calls, [Answer(text="a", spoken="a", language="en")] * 2
+                                + [Answer(text="a", spoken="a", language="de")] * 2)
+    first = client.post("/api/v1/ask", json={"text": "What solver does the first paper use for dispatch?"}).json()
+    client.post("/api/v1/ask", json={"text": "Welcher Solver?", "conversation_id": first["conversation_id"]})
+    assert calls[1]["language"] == "de"
+    client.post("/api/v1/ask", json={"text": "And paper five?", "conversation_id": first["conversation_id"]})
+    assert calls[2]["language"] == "en"
+
+
+def test_ask_connection_is_read_only(env):
+    _, app, client = env
+    seen = []
+
+    def fn(conn, text, fields, language, last, clarification=None):
+        seen.append(conn.execute("PRAGMA query_only").fetchone()[0])
+        return Answer(text="x", spoken="x", language="en")
+    app.state.answer_fn = fn
+    client.post("/api/v1/ask", json={"text": "hello there"})
+    assert seen == [1]
+
+
+def test_two_simultaneous_confirms_execute_once(env):
+    import threading
+    import time
+    _, app, client = env
+    executed = []
+    app.state.execute_action = lambda action: (time.sleep(0.2), executed.append(1), "Done.")[2]
+    app.state.answer_fn = _fake([], [_pending_answer()])
+    cid = client.post("/api/v1/ask", json={"text": "cancel the job"}).json()["conversation_id"]
+    codes = []
+    gate = threading.Barrier(4)
+
+    def confirm():
+        gate.wait()
+        codes.append(client.post("/api/v1/ask/confirm", json={"conversation_id": cid, "confirm": True}).status_code)
+
+    def typed():
+        gate.wait()
+        codes.append(client.post("/api/v1/ask", json={"text": "yes", "conversation_id": cid}).status_code)
+    threads = [threading.Thread(target=confirm), threading.Thread(target=confirm), threading.Thread(target=typed)]
+    [t.start() for t in threads]
+    gate.wait()
+    [t.join() for t in threads]
+    assert executed == [1]
+
+
+def test_expired_conversation_confirm_is_404(tmp_path):
+    from thesis_agent.api import create_app as make
+    now = [0.0]
+    settings = Settings(db_path=tmp_path / "t.db", cache_dir=tmp_path / "c")
+    app = make(settings, conversation_clock=lambda: now[0])
+    client = TestClient(app, base_url="http://127.0.0.1")
+    app.state.answer_fn = _fake([], [_pending_answer()])
+    cid = client.post("/api/v1/ask", json={"text": "cancel the job"}).json()["conversation_id"]
+    now[0] = 1801
+    r = client.post("/api/v1/ask/confirm", json={"conversation_id": cid, "confirm": True})
+    assert r.status_code == 404
 
 
 def test_model_value_sources_are_marked(env):
