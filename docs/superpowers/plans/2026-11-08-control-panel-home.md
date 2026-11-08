@@ -13,6 +13,7 @@
 ## Global Constraints
 
 - **Two colours only:** the black/graphite family (white and grey are its tints) plus ONE accent (`--panel-accent`: ice blue in dark theme, deeper blue in light theme). No amber, green, orange or red anywhere on the panel; errors and warnings by shape and motion (cross symbol, dashed outline, slow blink), never colour alone.
+- **No aluminium; no words on the panel:** button/knob faces are a shade of white on a black base (no metallic gradients; inverted in the light theme); NO visible words on the panel except the owner's own task titles; the dial state, counts and everything else are symbols and numbers; screen readers get the words through visually hidden text and tooltips (spec section 7).
 - **Symbols instead of words, no emojis:** labels are inline SVG icons from one set (`static/js/components/panel/icons.js`), one stroke weight; every icon has `aria-label` and a tooltip with the word (hover and keyboard focus); a legend (English and German) lists all symbols. Data (titles, tasks, quotes, answers) stays words. `EN`/`DE` may stay as two-letter codes. No emoji characters in any panel file (a test scans for them).
 - Every switch is REAL (changes behaviour and is stored) or visibly dimmed "coming soon"; the locked "confirm before actions" is shown on and cannot be changed.
 - Panel settings live in SQLite (`panel_settings` key/value, numbered migration), read live per request; not in `config/*.yaml`.
