@@ -62,6 +62,7 @@
     <button class="rb" id="edit" type="button" aria-pressed="false" aria-label="Edit dashboard" title="Edit dashboard"><span data-i="edit"></span></button>
     <button class="rb" id="theme" type="button" aria-label="Light or dark" title="Light or dark"><span data-i="contrast"></span></button>
   </div>
+  <div id="data"></div>
   <div id="board"></div>
 </main>
 <div class="note">Mockup: click Research / Thesis to switch dashboards, the pencil to edit (move, hide, rename, change target, add widgets, add a manual KPI). Values are examples; start 06.10.26, deadline 05.04.27 and target 40 papers are invented. Words are allowed here, everything else on the panel stays symbols.</div>
@@ -119,7 +120,7 @@
     if (w.d==='g') { var t = document.createElement('label'); t.textContent='Target'; var ti = document.createElement('input'); ti.value = w.tg||''; ti.placeholder='none'; ti.inputMode='numeric'; t.appendChild(ti); c.appendChild(t);
       var s = document.createElement('label'); s.textContent='Show as'; var sel = document.createElement('select'); ['Gauge','Digital'].forEach(function(o){ var op=document.createElement('option'); op.textContent=o; sel.appendChild(op); }); sel.addEventListener('change', function(){ w.d = sel.value==='Digital'?'r':'g'; render(); }); s.appendChild(sel); c.appendChild(s); }
     if (w.manual) { var m = document.createElement('label'); m.textContent='Value (manual)'; var mi = document.createElement('input'); mi.value = w.n; mi.inputMode='numeric'; m.appendChild(mi); c.appendChild(m); c.appendChild(b('Delete', function(){ cur().splice(i,1); render(); }, 'Delete '+w.t)); }
-    if (w.k==='time'||w.k==='left'||w.k==='dl'||w.k==='st') { var dd = document.createElement('label'); dd.textContent='Start / deadline'; var di = document.createElement('input'); di.value='06.10.26 – 05.04.27'; di.style.width='170px'; dd.appendChild(di); c.appendChild(dd); }
+    if (w.k==='time'||w.k==='left'||w.k==='dl'||w.k==='st'||w.k==='spi') { var nt = document.createElement('label'); nt.textContent='Dates and targets come from Project data above'; c.appendChild(nt); }
     return c; }
   var kind='research', hidden=[], editing=false;
   function cur(){ return DASH[kind]; }
@@ -145,7 +146,56 @@
   document.querySelectorAll('#tabs button').forEach(function (b) { b.addEventListener('click', function () { kind=b.dataset.k; document.querySelectorAll('#tabs button').forEach(function(x){ x.classList.toggle('on', x===b); x.setAttribute('aria-selected', x===b); }); hidden=[]; render(); }); });
   var eb=document.getElementById('edit'); eb.addEventListener('click', function(){ editing=!editing; eb.classList.toggle('on', editing); eb.setAttribute('aria-pressed', editing); render(); });
   document.getElementById('theme').addEventListener('click', function(){ document.body.classList.toggle('light'); });
-  render();
+  /* ---- Project data: typed once, the thesis widgets read from it ---- */
+  var TODAY = new Date('2026-11-09'), DATA = { title: 'LP-based MPC energy management for a ceramic brick plant', start: '2026-10-06', end: '2027-04-05', target: 40, chapters: 6, words: 12000, supervisor: '', meetings: 8 };
+  var CUSTOM = [];
+  var FIELDS = [['title','Thesis title','text'],['start','Start date','date'],['end','End date (deadline)','date'],['target','Target papers','number'],['chapters','Chapters planned','number'],['words','Word target','number'],['supervisor','Supervisor','text'],['meetings','Supervisor meetings planned','number']];
+  function fmt(d) { return ('0'+d.getDate()).slice(-2)+'.'+('0'+(d.getMonth()+1)).slice(-2)+'.'+String(d.getFullYear()).slice(-2); }
+  function recompute() {
+    var T = DASH.thesis, by = function (k) { return T.filter(function (w) { return w.k === k; })[0]; };
+    var s = new Date(DATA.start), e = new Date(DATA.end), ok = DATA.start && DATA.end && e > s, total = Math.round((e - s) / 864e5), used = Math.max(0, Math.round((TODAY - s) / 864e5));
+    var tu = by('time'), left = by('left'), dl = by('dl'), st = by('st'), spi = by('spi'), ch = by('m1'), wd = by('m2'), mt = by('sup');
+    if (tu) { if (ok) { var pct = Math.min(100, Math.round(used / total * 100)); tu.v = pct; tu.n = String(pct); tu.sub = used + ' of ' + total + ' days'; tu.h = 'start ' + fmt(s) + ', deadline ' + fmt(e); tu.missing = false; } else { tu.v = 0; tu.n = '–'; tu.sub = ''; tu.h = 'set start and end date'; } }
+    if (left) { left.n = ok ? String(Math.max(0, Math.round((e - TODAY) / 864e5))) : '–'; left.h = ok ? 'until the deadline' : 'set the end date'; }
+    if (dl) { dl.n = DATA.end ? fmt(e) : '–'; } if (st) { st.n = DATA.start ? fmt(s) : '–'; }
+    if (spi) { var rp = DATA.target ? 10 / DATA.target * 100 : 0, tp = ok ? Math.max(1, used / total * 100) : 0, sp = tp ? Math.round(rp / tp * 100) : 0; spi.n = tp && DATA.target ? String(sp) : '–'; spi.v = Math.min(100, sp / 150 * 100); spi.h = tp && DATA.target ? 'progress / time used' : 'needs dates and target papers'; }
+    if (ch) { ch.u = '/' + DATA.chapters; ch.v = Math.min(100, Math.round(+ch.n / DATA.chapters * 100)); }
+    if (wd) { wd.u = '/' + DATA.words; wd.v = Math.min(100, Math.round(+wd.n / DATA.words * 100)); }
+    if (mt) { mt.h = 'of ' + DATA.meetings + ' planned'; }
+    var rt = DASH.research.filter(function (w) { return w.k === 'reading_target'; })[0]; if (rt) { rt.v = DATA.target ? Math.round(10 / DATA.target * 100) : 0; rt.n = String(rt.v); rt.sub = '10 of ' + (DATA.target || '–') + ' papers'; }
+  }
+  function renderData() {
+    var host = document.getElementById('data'); host.textContent = ''; if (kind !== 'thesis') return;
+    var card = document.createElement('section'); card.className = 'w'; card.style.textAlign = 'left'; card.style.marginBottom = '4px';
+    var h = document.createElement('h3'); h.style.margin = '0 0 10px'; h.textContent = 'Project data'; card.appendChild(h);
+    var p = document.createElement('p'); p.style.cssText = 'margin:0 0 12px;color:var(--ink-2);font:12px/1.5 -apple-system,sans-serif'; p.textContent = 'Type your thesis data once. The gauges and readouts below use it. Dates are checked (the end must be after the start). Nothing leaves your computer.'; card.appendChild(p);
+    var grid = document.createElement('div'); grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px';
+    function field(key, label, type, custom) {
+      var l = document.createElement('label'); l.style.cssText = 'display:flex;flex-direction:column;gap:5px;font:12px -apple-system,sans-serif;color:var(--ink-2)'; l.textContent = label;
+      var i = document.createElement('input'); i.style.cssText = 'padding:9px 10px;background:var(--base);border:1px solid var(--hair-2);border-radius:9px;color:var(--ink);font:13px -apple-system,sans-serif;color-scheme:dark';
+      i.type = type === 'date' ? 'date' : type === 'number' ? 'number' : 'text'; if (type === 'number') i.min = '0'; i.value = (custom ? custom.v : DATA[key]) || '';
+      var msg = document.createElement('span'); msg.style.cssText = 'min-height:14px;font:11px -apple-system,sans-serif;color:var(--acc)';
+      i.addEventListener('change', function () {
+        var v = i.value;
+        if (key === 'end' && DATA.start && v && new Date(v) <= new Date(DATA.start)) { msg.textContent = 'The end date must be after the start date.'; i.value = DATA.end; return; }
+        if (key === 'start' && DATA.end && v && new Date(v) >= new Date(DATA.end)) { msg.textContent = 'The start date must be before the end date.'; i.value = DATA.start; return; }
+        msg.textContent = 'Saved.'; setTimeout(function () { msg.textContent = ''; }, 1200);
+        if (custom) custom.v = v; else DATA[key] = type === 'number' ? (v === '' ? 0 : +v) : v; recompute(); render();
+      });
+      l.appendChild(i); l.appendChild(msg); grid.appendChild(l);
+    }
+    FIELDS.forEach(function (f) { field(f[0], f[1], f[2]); });
+    CUSTOM.forEach(function (c) { field(c.k, c.label, c.type, c); });
+    card.appendChild(grid);
+    var add = document.createElement('div'); add.style.cssText = 'display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap';
+    var nm = document.createElement('input'); nm.placeholder = 'New field name, e.g. Defence date'; nm.style.cssText = 'padding:8px 10px;background:var(--base);border:1px solid var(--hair-2);border-radius:9px;color:var(--ink);width:240px;font:13px -apple-system,sans-serif';
+    var ty = document.createElement('select'); ['date','number','text'].forEach(function (t) { var o = document.createElement('option'); o.textContent = t; ty.appendChild(o); }); ty.style.cssText = 'padding:8px;background:var(--base);border:1px solid var(--hair-2);border-radius:9px;color:var(--ink)';
+    var ab = document.createElement('button'); ab.type = 'button'; ab.textContent = 'Add field'; ab.style.cssText = 'padding:8px 14px;border-radius:999px;border:1px solid var(--hair-2);background:var(--base);color:var(--ink);cursor:pointer;font:13px -apple-system,sans-serif';
+    ab.addEventListener('click', function () { if (!nm.value.trim()) return; CUSTOM.push({ k: 'c' + CUSTOM.length, label: nm.value.trim(), type: ty.value, v: '' }); renderData(); });
+    add.appendChild(nm); add.appendChild(ty); add.appendChild(ab); card.appendChild(add); host.appendChild(card);
+  }
+  var _tab = document.querySelectorAll('#tabs button'); _tab.forEach(function (b) { b.addEventListener('click', renderData); });
+  recompute(); renderData(); render();
 })();
 </script>
 </body>
