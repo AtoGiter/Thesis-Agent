@@ -51,6 +51,7 @@ function shell() {
   const th = el("th", "pick");
   const all = el("input"); all.type = "checkbox"; all.id = "selall"; all.setAttribute("aria-label", "Select all papers");
   th.append(all); head.append(th);
+  const num = el("th", "num", "No."); num.setAttribute("aria-label", "Paper number"); head.append(num);
   ["Paper", "Pages", "Language", "Status", "Mark as"].forEach((t) => head.append(el("th", null, t)));
   const thead = el("thead"); thead.append(head);
   const tbody = el("tbody"); tbody.id = "rows";
@@ -81,7 +82,7 @@ function renderRows(papers) {
   const body = $("rows");
   if (!papers.length) {
     const tr = el("tr"); const td = el("td", "empty", "No papers yet. Enter a folder above and press Scan folder.");
-    td.colSpan = 6; tr.append(td); body.replaceChildren(tr); return;
+    td.colSpan = 7; tr.append(td); body.replaceChildren(tr); return;
   }
   body.replaceChildren(...papers.map((p) => {
     const tr = el("tr", selected.has(p.id) ? "selected" : "");
@@ -90,6 +91,7 @@ function renderRows(papers) {
     box.setAttribute("aria-label", "Select " + p.filename);
     box.addEventListener("click", (ev) => pickRow(papers.indexOf(p), box.checked, ev.shiftKey));
     pick.append(box);
+    const no = el("td", "num", String(p.id));
     const name = el("td", "name", p.filename);
     if (!p.readable) name.append(el("div", "flag", "Unreadable (damaged or password-protected)"));
     else if (p.is_scanned) name.append(el("div", "flag", "Scanned: no text layer, needs OCR"));
@@ -118,7 +120,7 @@ function renderRows(papers) {
       wrap.append(v);
     }
     actions.append(wrap);
-    tr.append(pick, name, el("td", null, p.pages ?? "–"), el("td", null, p.language ? p.language.toUpperCase() : "–"), status, actions);
+    tr.append(pick, no, name, el("td", null, p.pages ?? "–"), el("td", null, p.language ? p.language.toUpperCase() : "–"), status, actions);
     return tr;
   }));
 }

@@ -16,7 +16,11 @@ export function runLabel(r) {
 
 function header(ex) {
   const head = el("div", "results-head");
-  head.append(el("h2", null, ex.paper.filename),
+  const plate = el("span", "paper-no", String(ex.paper.id));
+  plate.setAttribute("aria-label", "Paper " + ex.paper.id);
+  const title = el("div", "title-row");
+  title.append(plate, el("h2", null, ex.paper.filename));
+  head.append(title,
     el("p", "meta", "Read by " + ex.meta.model + " · prompt " + ex.prompt_hash + " · " + day(ex.meta.created_at)
       + " · " + ex.stats.verified + " answers verified, " + ex.stats.rejected + " rejected"
       + (ex.sector ? " · sector: " + ex.sector : "")));

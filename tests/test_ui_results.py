@@ -469,3 +469,35 @@ def test_page_load_has_no_console_errors_or_failed_requests(make_env, browser):
         pg.wait_for_selector(sel)
         pg.wait_for_load_state("networkidle")
     assert not problems, problems
+
+
+def test_papers_table_shows_the_paper_number_as_the_first_column(make_env, browser):
+    env = make_env(papers=2)
+    pg = page_of(browser, env)
+    pg.wait_for_selector("#rows tr")
+    heads = pg.locator("thead th")
+    assert heads.nth(0).locator("input[type=checkbox]").count() == 1  # the select-all box stays first, the number is the first visible text column
+    assert heads.nth(1).get_attribute("aria-label") == "Paper number"
+    assert heads.nth(2).text_content() == "Paper"
+    first = pg.locator("#rows tr").nth(0).locator("td")
+    assert first.nth(1).inner_text().strip().isdigit()
+    assert first.nth(2).inner_text() == "a.pdf"
+    assert pg.locator("#rows tr").nth(0).locator("input[type=checkbox]").get_attribute("aria-label") == "Select a.pdf"
+
+
+def test_papers_numbers_match_api_ids_in_order(make_env, browser):
+    env = make_env(papers=3)
+    api_ids = [str(p["id"]) for p in httpx.get(env.base + "/api/v1/papers").json()]
+    pg = page_of(browser, env)
+    pg.wait_for_selector("#rows tr")
+    shown = [t.strip() for t in pg.locator("#rows tr td.num").all_inner_texts()]
+    assert shown == api_ids and len(shown) == 3
+
+
+def test_results_heading_shows_the_paper_number(make_env, browser):
+    env = make_env(extracted=1)
+    pg = page_of(browser, env, "#/papers/1")
+    pg.wait_for_selector(".results-head h2")
+    plate = pg.locator(".results-head .paper-no")
+    assert plate.inner_text() == "1" and plate.get_attribute("aria-label") == "Paper 1"
+    assert pg.inner_text(".results-head h2") == "a.pdf"
