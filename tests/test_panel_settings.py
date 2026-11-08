@@ -17,13 +17,15 @@ def conn(tmp_path):
 
 def test_defaults_when_nothing_stored(conn):
     assert get_settings(conn) == PANEL_DEFAULTS == {
-        "language": "auto", "read_aloud": True, "read_quotes": False, "mode": "think", "show_sources": False}
+        "language": "auto", "read_aloud": True, "read_quotes": False, "mode": "think", "show_sources": False,
+        "model": None}
 
 
 def test_set_then_get_roundtrip_and_survives_reconnect(tmp_path):
     c = connect(tmp_path / "t.db")
     out = set_settings(c, {"language": "de", "read_aloud": False, "read_quotes": True, "mode": "rules", "show_sources": True})
-    assert out == {"language": "de", "read_aloud": False, "read_quotes": True, "mode": "rules", "show_sources": True}
+    assert out == {"language": "de", "read_aloud": False, "read_quotes": True, "mode": "rules", "show_sources": True,
+                   "model": None}
     first = c.execute("SELECT updated_at FROM panel_settings WHERE key = 'language'").fetchone()[0]
     assert first
     c.close()

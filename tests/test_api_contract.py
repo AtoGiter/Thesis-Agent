@@ -229,5 +229,7 @@ def test_thinking_result_keys_pinned():
 
 def test_panel_settings_contract(client):
     body = client.get("/api/v1/panel/settings").json()
-    assert set(body) == {"language", "read_aloud", "read_quotes", "mode", "show_sources", "locked", "coming_soon"}
+    assert set(body) == {"language", "read_aloud", "read_quotes", "mode", "show_sources", "model", "locked",
+                         "coming_soon"}
+    assert body["model"] is None  # nothing stored: the request's model, else settings.llm_model
     assert body["locked"] == {"confirm_actions": True}

@@ -258,5 +258,6 @@ class PanelSettingsOut(BaseModel):
     read_quotes: bool
     mode: Literal["rules", "think"]
     show_sources: bool
+    model: str | None  # the default model for ask/voice/confirm turns (None: settings.llm_model)
     locked: dict[str, bool]  # switches shown on that cannot be changed
     coming_soon: list[str]  # switches shown dimmed

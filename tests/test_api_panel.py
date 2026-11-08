@@ -48,4 +48,4 @@ def test_foreign_origin_refused(client):
 
 def test_settings_keys_pinned(client):
     assert set(client.get(URL).json()) == {"language", "read_aloud", "read_quotes", "mode", "show_sources",
-                                           "locked", "coming_soon"}
+                                           "model", "locked", "coming_soon"}

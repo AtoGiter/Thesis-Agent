@@ -6,7 +6,8 @@ voice service reaches it through `VoiceDialogues`, so a spoken and a typed quest
 per-conversation lock and the same confirmation rules (a typed yes and a spoken yes can never both execute).
 The assistant only reads stored results. A pending action is carried out by `app.state.execute_action` (the job
 runner, api/actions.py) only after an explicit yes/ja; an extraction uses the model the page chose (AskIn.model,
-remembered per conversation) or settings.llm_model, and without either the owner is asked to choose one.
+remembered per conversation), else the panel's stored `model` setting, else settings.llm_model, and without any
+the owner is asked to choose one (a thinking job: `thinking_model` first, then the same order).
 Tests inject `app.state.answer_fn` (a fake assistant), `app.state.execute_action` and `app.state.voice_service`.
 An answer with `needs_thinking` starts a thinking job (`app.state.thinking`, api/thinking.py) and returns at once
 with its id and "Let me think about that."; the page polls /api/v1/ask/thinking/{id}. The job runs without the
@@ -108,7 +109,7 @@ def routes(get_conn, state, clock=None) -> APIRouter:
             pending = ans.pending_action
             payload = dict(pending.payload) if pending else {}
             if payload.get("kind") == "extract":
-                model = d.model or state.settings.llm_model
+                model = effective_model(d)
                 if not model:  # never offer a job that cannot start: ask for a model instead
                     ans, pending = choose_model_answer(ans.language, ans.paper_ids), None
                 else:
@@ -130,11 +131,17 @@ def routes(get_conn, state, clock=None) -> APIRouter:
         holder.append(d)
         return d
 
+    def effective_model(d: Dialogue) -> str | None:
+        """The model sent with the request (remembered per conversation), else the panel's stored model, else
+        settings.llm_model; None when there is none at all (the owner is then asked to choose one)."""
+        return d.model or d.panel.get("model") or state.settings.llm_model
+
     def start_thinking(d: Dialogue, ans: Answer, text: str) -> Answer:
         """Hand the question to the thinking layer; the reply says so, or carries the plain note why not."""
         lang = ans.language
         try:
-            d.thinking_id = d.last_thinking_id = state.thinking.start(text, lang, d.last_paper_ids, d.model,
+            page_model = d.model or d.panel.get("model")  # thinking.py puts thinking_model first, llm_model last
+            d.thinking_id = d.last_thinking_id = state.thinking.start(text, lang, d.last_paper_ids, page_model,
                                                                       voice_originated=d.voice)
         except ThinkingBusy as e:
             d.thinking_busy = True

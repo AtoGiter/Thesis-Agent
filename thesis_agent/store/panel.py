@@ -5,13 +5,18 @@ Values are stored as JSON text. A key never written reads as its default. `set_s
 `PanelSettingsError` (plain English, safe to show) to a 422.
 """
 import json
+import re
 import sqlite3
 from datetime import datetime, timezone
 
-PANEL_DEFAULTS = {"language": "auto", "read_aloud": True, "read_quotes": False, "mode": "think", "show_sources": False}
+PANEL_DEFAULTS = {"language": "auto", "read_aloud": True, "read_quotes": False, "mode": "think", "show_sources": False,
+                  "model": None}
 LANGUAGES = ("en", "de", "auto")
 MODES = ("rules", "think")
 LOCKED = ("confirm_actions",)
+MODEL_MAX = 100
+# An Ollama-style model name: letters, digits and . _ : / @ + - (no spaces, no control characters).
+MODEL_NAME = re.compile(r"[\w.:/@+-]{1,%d}" % MODEL_MAX)
 
 
 class PanelSettingsError(ValueError):
@@ -30,6 +35,10 @@ def _check(key: str, value) -> None:
             raise PanelSettingsError('The "plan" mode is not available yet.')
         if value not in MODES:
             raise PanelSettingsError('The mode must be "rules" or "think".')
+    if key == "model" and value is not None:
+        if not isinstance(value, str) or not MODEL_NAME.fullmatch(value.strip() or "x"):
+            raise PanelSettingsError(f"The model must be a model name of at most {MODEL_MAX} characters "
+                                     "(letters, digits and . _ : / @ + -), or empty.")
     if isinstance(PANEL_DEFAULTS[key], bool) and not isinstance(value, bool):
         raise PanelSettingsError(f"{key} must be true or false.")
 
@@ -47,9 +56,17 @@ def get_settings(conn: sqlite3.Connection, defaults: dict | None = None) -> dict
     return out
 
 
+def _normalise(key: str, value):
+    """The model box may hold surrounding spaces; an emptied box means "none chosen" (stored as null)."""
+    if key == "model" and isinstance(value, str):
+        return value.strip() or None
+    return value
+
+
 def set_settings(conn: sqlite3.Connection, patch: dict) -> dict:
     for key, value in patch.items():
         _check(key, value)
+    patch = {key: _normalise(key, value) for key, value in patch.items()}
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     with conn:
         for key, value in patch.items():
