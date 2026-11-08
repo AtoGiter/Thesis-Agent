@@ -283,7 +283,10 @@ def test_hand_edited_file_with_every_field_off_is_shown_with_a_warning_and_can_b
     settings, base = env
     _disable_all_by_hand(settings)
     pg = open_fields(browser, base)
-    pg.wait_for_selector("#fe-error:has-text('At least one field must be enabled.')")
+    pg.wait_for_selector("#fe-error:has-text('so extraction will not start until you switch at least one on')")
+    assert pg.locator("#fe-error").inner_text() == (
+        f"No field is switched on in {settings.fields_path}, so extraction will not start until you switch "
+        "at least one on (or fix the file by hand and press Revert).")
     assert pg.locator("#fe-error").get_attribute("role") == "alert"
     assert pg.locator("input[data-control=enabled]:checked").count() == 0
     pg.locator("input[data-control=enabled]").first.check()

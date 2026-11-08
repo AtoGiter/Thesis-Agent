@@ -88,7 +88,9 @@ def test_get_with_every_field_disabled_in_the_file_is_200_with_a_warning(env):
     assert r.status_code == 200
     body = r.json()
     assert len(body["fields"]) == 16 and not any(f["enabled"] for f in body["fields"])
-    assert "At least one field must be enabled." in body["warning"]
+    assert body["warning"] == (f"No field is switched on in {settings.fields_path}, so extraction will not start "
+                               "until you switch at least one on (or fix the file by hand and press Revert).")
+    assert "last fields" not in body["warning"] and body["warning"].count(body["path"]) == 1
     put = c.put("/api/v1/fields", json={"fields": body["fields"]})  # still refused
     assert put.status_code == 422 and "At least one field must be enabled." in put.json()["detail"]
     body["fields"][0]["enabled"] = True  # the page repairs the file

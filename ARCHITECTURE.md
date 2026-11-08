@@ -64,7 +64,7 @@ Each recipe lists the files to touch and the test that must pass afterwards. Run
 ### Add or reword a field
 
 1. Use the Fields page, or edit `config/fields.yaml` (read and written by `thesis_agent/fields.py`). A field needs a unique `name` (lower case, digits, underscores), a `label`, a `group` and a `question`.
-2. A hand-edited file in which every field is switched off still opens on the Fields page, with a warning, so you can switch one on and save; extraction and `check_config` refuse it until then. Nothing else changes: the prompt, the results page, the API and the Word export follow the file. The prompt version changes, so papers read with the older questions are marked "out of date" until extracted again.
+2. A hand-edited file in which every field is switched off still opens on the Fields page, with a warning, so you can switch one on and save; extraction jobs, the command-line run and `check_config` refuse it with "At least one field must be enabled." until then. Nothing else changes: the prompt, the results page, the API and the Word export follow the file. The prompt version changes, so papers read with the older questions are marked "out of date" until extracted again.
 3. Tests: `tests/test_fields.py`, `tests/test_api_fields.py`, and `tests/test_recipes.py` (`test_adding_a_field_in_yaml_appears_in_prompt_and_api`).
 
 ### Change the prompt

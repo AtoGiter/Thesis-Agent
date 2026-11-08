@@ -2,7 +2,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from thesis_agent.api.schemas import FieldsIn, FieldsOut
-from thesis_agent.fields import NO_ENABLED, ConfigError, check_fields, load_all_fields, load_fields, write_fields
+from thesis_agent.fields import ConfigError, check_fields, load_all_fields, load_fields, write_fields
 from thesis_agent.stages.prompts import prompt_hash
 from thesis_agent.store.runs import current_done_hashes
 
@@ -17,7 +17,7 @@ def routes(get_conn) -> APIRouter:
         except ConfigError:
             if any(f.enabled for f in load_all_fields(state.settings.fields_path)):
                 raise
-            # every field switched off by hand: keep the last good fields; state_out reports it as a warning
+            # every field switched off by hand: keep the last good fields for the pages that only read them; state_out reports the warning
         try:
             state.template = state.settings.template_path.read_text(encoding="utf-8")
         except OSError:
@@ -27,10 +27,12 @@ def routes(get_conn) -> APIRouter:
         now = prompt_hash(state.template, state.fields)
         stale = sum(1 for h in current_done_hashes(conn).values() if h != now)
         everything = load_all_fields(state.settings.fields_path)
+        path = str(state.settings.fields_path)
         warning = None if any(f.enabled for f in everything) else (
-            f"{NO_ENABLED} Switch one on and press Save; until then extractions use the last fields that worked.")
+            f"No field is switched on in {path}, so extraction will not start until you switch at least one on "
+            "(or fix the file by hand and press Revert).")
         return {"fields": [f.model_dump() for f in everything], "prompt_hash": now, "out_of_date_papers": stale,
-                "path": str(state.settings.fields_path), "warning": warning}
+                "path": path, "warning": warning}
 
     @router.get("/api/v1/fields", response_model=FieldsOut)
     def get_fields(request: Request, conn=Depends(get_conn)) -> dict:

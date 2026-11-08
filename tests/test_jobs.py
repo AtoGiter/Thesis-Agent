@@ -204,6 +204,23 @@ def test_job_fails_plainly_when_fields_file_is_broken(env):
     assert job["status"] == "failed" and "fields.yaml" in job["error"]
 
 
+def test_job_fails_plainly_when_every_field_is_disabled(env):
+    settings, make = env
+    settings.fields_path.write_text(
+        "fields:\n  - name: a\n    label: A\n    group: g\n    question: Q a?\n    enabled: false\n", encoding="utf-8")
+    provider = FakeProvider([REPLY])
+    r = make(provider)
+    r.start()
+    jid = r.enqueue("extract", {"paper_ids": [1], "model": "m", "force": False})
+    job = wait_for(r, jid)
+    assert job["status"] == "failed" and "At least one field must be enabled." in job["error"]
+    conn = connect(settings.db_path)
+    assert conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM chunk_results").fetchone()[0] == 0
+    conn.close()
+    assert provider.calls == []
+
+
 def test_job_with_unknown_provider_fails_with_plain_message(env):
     settings, make = env
     settings.llm_provider = "claude"
