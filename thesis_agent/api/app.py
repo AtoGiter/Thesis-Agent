@@ -106,7 +106,7 @@ def create_app(settings: Settings | None = None,
     app.include_router(job_routes(get_conn))
     app.include_router(review_routes(get_conn, app.state))
     app.include_router(model_routes())
-    app.include_router(panel_routes(get_conn))
+    app.include_router(panel_routes(get_conn, app.state))
     app.include_router(field_routes(get_conn))
     app.include_router(export_routes(get_conn))
     app.include_router(assistant_routes(get_conn, app.state, conversation_clock))

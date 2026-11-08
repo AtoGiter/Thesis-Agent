@@ -31,7 +31,7 @@ def test_range_edges_are_accepted(ok):
 def _spoken(tmp_path, limit):
     settings = Settings(db_path=tmp_path / "t.db", cache_dir=tmp_path / "c", voice_max_spoken_chars=limit)
     app = create_app(settings)
-    app.state.answer_fn = lambda conn, text, fields, language, last, clarification=None: Answer(
+    app.state.answer_fn = lambda conn, text, fields, language, last, clarification=None, **_: Answer(
         text="x", spoken=(SENT * 11).strip(), language="en")
     client = TestClient(app, base_url="http://127.0.0.1")
     return client.post("/api/v1/ask", json={"text": "hello"}).json()["spoken"]

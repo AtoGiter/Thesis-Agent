@@ -1,7 +1,10 @@
 """Answers from stored, code-verified results (the CURRENT done run of each paper). Rule-based only: no model
 calls, no network, never invented text. A field without a verified answer is "not stated". A question no rule
 answers, an analytical one (most/compare/why/gap...), or "think about…" comes back with `needs_thinking` and the
-rule-based fallback text; the API layer decides whether the thinking layer takes it."""
+rule-based fallback text; the API layer decides whether the thinking layer takes it.
+Two panel switches arrive as plain arguments (the API layer reads them): `thinking_allowed=False` (mode "rules")
+never flags `needs_thinking` and says "Thinking mode is off." instead; `read_quotes=True` appends each source's
+stored, code-verified quotes with their pages to the SPOKEN form only (never model text, never an own note)."""
 from __future__ import annotations
 
 import re
@@ -23,6 +26,9 @@ from thesis_agent.store.runs import current_run
 
 # The spoken-reply limit of the answer being built (set by `answer`; the caller passes it from the one setting).
 _LIMIT: ContextVar[int] = ContextVar("spoken_max", default=DEFAULT_VOICE_MAX_SPOKEN_CHARS)
+# The panel switches of the answer being built (set by `answer`).
+_THINKING_ALLOWED: ContextVar[bool] = ContextVar("thinking_allowed", default=True)
+_READ_QUOTES: ContextVar[bool] = ContextVar("read_quotes", default=False)
 _VALUE_OVERHEAD = 100  # room around one spoken value for "Paper N, Label: ", the review mark and "More on screen."
 MAX_OPTIONS = 3
 MAX_SPOKEN_NAMES = 3
@@ -61,16 +67,20 @@ class _Block:
 
 
 def answer(conn: sqlite3.Connection, text: str, fields: list[FieldSpec], language: str, last_paper_ids: list[int],
-           clarification: Clarification | None = None, spoken_max: int = DEFAULT_VOICE_MAX_SPOKEN_CHARS) -> Answer:
+           clarification: Clarification | None = None, spoken_max: int = DEFAULT_VOICE_MAX_SPOKEN_CHARS,
+           thinking_allowed: bool = True, read_quotes: bool = False) -> Answer:
     """Answer one question. `language` "en"/"de" is used as given; anything else is detected from the text.
     Pass the previous Answer's `clarification` so "the second one" picks from the papers offered; the caller
     stores the returned `paper_ids` as its new `last_paper_ids`. `spoken_max` is the longest spoken text in
-    characters: a longer answer is spoken as whole sentences and ends with "More on screen."."""
-    token = _LIMIT.set(spoken_max)
+    characters: a longer answer is spoken as whole sentences and ends with "More on screen.".
+    `thinking_allowed=False`: never `needs_thinking`; the fallback then ends with "Thinking mode is off.".
+    `read_quotes=True`: the spoken text also reads each source's stored quotes with their pages."""
+    tokens = (_LIMIT.set(spoken_max), _THINKING_ALLOWED.set(thinking_allowed), _READ_QUOTES.set(read_quotes))
     try:
         return _answer(conn, text, fields, language, last_paper_ids, clarification)
     finally:
-        _LIMIT.reset(token)
+        for var, token in zip((_LIMIT, _THINKING_ALLOWED, _READ_QUOTES), tokens):
+            var.reset(token)
 
 
 def _answer(conn: sqlite3.Connection, text: str, fields: list[FieldSpec], language: str, last_paper_ids: list[int],
@@ -155,9 +165,14 @@ def _paper_question(conn, text, fields, lang, last, forced=None) -> Answer:
 
 def _thinking(text: str, lang: str, last) -> Answer:
     """No rule answers this (or it is analytical): the fallback text, flagged for the thinking layer. Control
-    words and small talk ("cancel", "thanks", "hallo") keep the plain fallback: never worth a model call."""
-    plain = _plain(msg(lang, "unknown"), lang, last)
-    return plain if is_small_talk(text) else replace(plain, needs_thinking=True)
+    words and small talk ("cancel", "thanks", "hallo") keep the plain fallback: never worth a model call.
+    With thinking not allowed (mode "rules") the fallback says so instead of being flagged."""
+    if is_small_talk(text):
+        return _plain(msg(lang, "unknown"), lang, last)
+    if not _THINKING_ALLOWED.get():
+        unknown, off = msg(lang, "unknown"), msg(lang, "thinking_mode_off")
+        return _plain(f"{unknown}\n{off}", lang, last, spoken=f"{unknown} {off}")
+    return replace(_plain(msg(lang, "unknown"), lang, last), needs_thinking=True)
 
 
 def _which_one(text: str, shown: list[sqlite3.Row], lang: str, last) -> Answer:
@@ -334,8 +349,9 @@ def _uses(conn, term: str, fields: list[FieldSpec], lang: str, last) -> Answer:
         spoken_names = join_names(lang, names)
     spoken = msg(lang, "uses_spoken_one" if n == 1 else "uses_spoken", n=n, term=term, names=spoken_names)
     text = "\n".join([head] + [b.text for b in blocks])
-    return Answer(text=text, spoken=_fit([spoken], lang, split=True), language=lang, sources=tuple(s for b in blocks for s in b.sources),
-                  paper_ids=tuple(r["id"] for r in papers))
+    sources = tuple(s for b in blocks for s in b.sources)
+    return Answer(text=text, spoken=_fit([spoken] + _spoken_quotes(sources, lang), lang, split=True), language=lang,
+                  sources=sources, paper_ids=tuple(r["id"] for r in papers))
 
 
 def _read_list(conn, lang: str, last) -> Answer:
@@ -441,8 +457,20 @@ def _shorten(text: str, limit: int) -> str:
 
 
 def _combine(blocks: list[_Block], lang: str, paper_ids: tuple[int, ...]) -> Answer:
-    return Answer(text="\n\n".join(b.text for b in blocks), spoken=_fit([s for b in blocks for s in b.spoken], lang),
-                  language=lang, sources=tuple(s for b in blocks for s in b.sources), paper_ids=paper_ids)
+    sources = tuple(s for b in blocks for s in b.sources)
+    spoken = [s for b in blocks for s in b.spoken] + _spoken_quotes(sources, lang)
+    return Answer(text="\n\n".join(b.text for b in blocks), spoken=_fit(spoken, lang), language=lang,
+                  sources=sources, paper_ids=paper_ids)
+
+
+def _spoken_quotes(sources, lang: str) -> list[str]:
+    """"Read quotes aloud": one spoken sentence per stored, code-verified quote (Source.evidence only, read as it
+    is in the paper) with its page. An edit's quotes back the MODEL's value and are said to be its source. Own
+    notes have no Source, so they are never read as quotes. Empty when the switch is off."""
+    if not _READ_QUOTES.get():
+        return []
+    return [msg(lang, "quote_spoken_model" if s.backs == "model_value" else "quote_spoken", page=e.page,
+                quote=" ".join(e.quote.split())) for s in sources for e in s.evidence]
 
 
 def _plain(text: str, lang: str, paper_ids, spoken: str | None = None, limit: int | None = None) -> Answer:

@@ -78,6 +78,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "thinking_remote": ("Thinking with a paid or remote model is not available yet: its cost is not metered. "
                             "Use the local model."),
         "thinking_not_in_material": "not in the material",
+        # panel switches: mode "rules" (no thinking layer) and "read quotes aloud" (spoken form only)
+        "thinking_mode_off": "Thinking mode is off.",
+        "quote_spoken": "Quote, page {page}: {quote}",
+        "quote_spoken_model": "The model's source, page {page}: {quote}",
     },
     "de": {
         "paper": "Paper {id} ({name})",
@@ -162,6 +166,9 @@ MESSAGES: dict[str, dict[str, str]] = {
         "thinking_remote": ("Nachdenken mit einem bezahlten oder entfernten Modell ist noch nicht möglich: seine "
                             "Kosten werden nicht gemessen. Nutzen Sie das lokale Modell."),
         "thinking_not_in_material": "nicht im Material",
+        "thinking_mode_off": "Der Denkmodus ist aus.",
+        "quote_spoken": "Zitat, Seite {page}: {quote}",
+        "quote_spoken_model": "Quelle des Modells, Seite {page}: {quote}",
     },
 }
 

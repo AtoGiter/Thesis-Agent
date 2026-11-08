@@ -48,6 +48,12 @@ def detect_language(text: str) -> Literal["en", "de"]:
     return "de" if de > en else "en"
 
 
+def forced_language(setting: str | None) -> Literal["en", "de"] | None:
+    """The panel's language knob: "en" or "de" force the language of every turn (typed and spoken), "auto" or
+    anything else returns None, so the caller keeps detecting it. Confirmation words stay bilingual either way."""
+    return setting if setting in ("en", "de") else None
+
+
 # ---- numbers -------------------------------------------------------------------------------------
 
 _EN_UNITS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]

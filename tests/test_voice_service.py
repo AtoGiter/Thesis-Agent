@@ -64,6 +64,9 @@ class Dialogues:
     def speak_replies(self):
         return self.speak
 
+    def language_hint(self):
+        return None
+
     def open(self, conversation_id):
         cid = conversation_id if conversation_id in self.sessions else f"c{len(self.sessions) + 1}"
 

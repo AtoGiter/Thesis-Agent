@@ -15,7 +15,10 @@ this class is called while it is held (the dialogue engine is asked before it is
 
 speak_async() reads a finished thinking reply aloud through the same speaking path (and the same interrupt) as a
 turn's answer, but only when the service is idle: it never talks over listening, thinking or speaking. Whether
-replies are spoken at all is the dialogue engine's `speak_replies()` (the owner's read-aloud setting).
+replies are spoken at all is the dialogue engine's `speak_replies()` (the owner's read-aloud setting), and which
+language Whisper is told to hear is its `language_hint()` (the panel's language knob: "en"/"de", None = detect);
+both are asked on every use, so a changed switch applies at the next turn. The voice that speaks follows the
+answer's language (Stephanie for "en", Markus for "de"), which the dialogue engine already forces.
 """
 from __future__ import annotations
 
@@ -128,6 +131,10 @@ class Dialogues(Protocol):
 
     def speak_replies(self) -> bool:
         """False when the owner switched reading aloud off: answers are still given, never spoken."""
+        ...
+
+    def language_hint(self) -> str | None:
+        """"en"/"de" when the owner forced the language (Whisper then hears only that language), else None."""
         ...
 
 
@@ -246,7 +253,8 @@ class VoiceService:
                 return self._not_heard(rec.conversation_id)
             if pcm16_rms(audio) < SILENT_RMS:
                 raise VoiceDeviceError(MIC_ERROR)
-            transcript = self._load_model().transcribe(audio, SAMPLE_RATE)
+            hint = self._dialogues.language_hint()  # asked before transcribing, never under `_lock`
+            transcript = self._load_model().transcribe(audio, SAMPLE_RATE, hint if hint in ("en", "de") else None)
             del audio
             text = strip_non_speech(transcript.text)
             if not text:

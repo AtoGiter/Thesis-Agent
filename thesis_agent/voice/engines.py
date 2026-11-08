@@ -21,7 +21,9 @@ def strip_non_speech(text: str) -> str:
 
 
 class SpeechToText(Protocol):
-    def transcribe(self, audio: bytes, sample_rate: int) -> Transcript: ...
+    def transcribe(self, audio: bytes, sample_rate: int, language: str | None = None) -> Transcript:
+        """`language` "en"/"de" is a hint: the recogniser uses it instead of guessing. None: detect."""
+        ...
 
 
 class TextToSpeech(Protocol):
@@ -33,9 +35,11 @@ class FakeSpeechToText:
         self._transcripts = list(transcripts)
         self._next = 0
         self.calls: list[tuple[bytes, int]] = []
+        self.hints: list[str | None] = []  # the language hint of each call
 
-    def transcribe(self, audio: bytes, sample_rate: int) -> Transcript:
+    def transcribe(self, audio: bytes, sample_rate: int, language: str | None = None) -> Transcript:
         self.calls.append((audio, sample_rate))
+        self.hints.append(language)
         i = min(self._next, len(self._transcripts) - 1)
         self._next += 1
         return self._transcripts[i]

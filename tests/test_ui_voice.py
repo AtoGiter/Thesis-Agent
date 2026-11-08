@@ -275,7 +275,7 @@ def test_nothing_heard_says_so_and_asks_nothing(browser, env):
 def test_voice_and_typed_panel_share_one_conversation(browser, env):
     base, voice, app = env
     from thesis_agent.assistant.types import Answer
-    app.state.answer_fn = lambda conn, text, fields, language, last, clarification=None: Answer(
+    app.state.answer_fn = lambda conn, text, fields, language, last, clarification=None, **_: Answer(
         text="typed answer", spoken="x", language="en")
     pg = page(browser, base)
     pg.fill("#ask-input", "hello")

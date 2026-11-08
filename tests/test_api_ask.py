@@ -41,7 +41,7 @@ def env(tmp_path):
 def _fake(calls, answers):
     it = iter(answers)
 
-    def fn(conn, text, fields, language, last_paper_ids, clarification=None):
+    def fn(conn, text, fields, language, last_paper_ids, clarification=None, **_):
         calls.append({"text": text, "language": language, "last": list(last_paper_ids), "clarification": clarification})
         return next(it)
     return fn
@@ -236,7 +236,7 @@ def test_ask_connection_is_read_only(env):
     _, app, client = env
     seen = []
 
-    def fn(conn, text, fields, language, last, clarification=None):
+    def fn(conn, text, fields, language, last, clarification=None, **_):
         seen.append(conn.execute("PRAGMA query_only").fetchone()[0])
         return Answer(text="x", spoken="x", language="en")
     app.state.answer_fn = fn

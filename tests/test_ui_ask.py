@@ -28,7 +28,7 @@ def env(tmp_path):
     app.state.script = []  # answers handed out in order
     app.state.seen = []
 
-    def fake(conn, text, fields, language, last_paper_ids, clarification=None):
+    def fake(conn, text, fields, language, last_paper_ids, clarification=None, **_):
         app.state.seen.append(text)
         return app.state.script.pop(0)
     app.state.answer_fn = fake

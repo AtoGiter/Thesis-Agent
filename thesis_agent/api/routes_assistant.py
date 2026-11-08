@@ -14,7 +14,11 @@ conversation lock, so the same conversation can be used while it runs; one job a
 a 409, a spoken one hears the same sentence).
 A job started by a spoken turn is marked `voice_originated`; when it ends, `speak_thinking_reply` (the jobs'
 `on_done`, wired in app.py) reads the reply (or a failure's one-sentence error) aloud through the voice service,
-only when the service is idle and `voice_speak_replies` is on. Typed jobs are never spoken.
+only when the service is idle and reading aloud is on. Typed jobs are never spoken.
+The panel switches (api/routes_panel.py `live_settings`) are read from SQLite on every turn and every speech, never
+cached: the language knob ("en"/"de" force the turn's language, so the answer phrasing, the voice and Whisper's
+hint; "auto" detects), the mode ("rules": `thinking_allowed=False`, no thinking job), read aloud (replaces the
+env-only `voice_speak_replies`, which stays its default) and read quotes (the spoken form only).
 """
 import re
 import threading
@@ -25,11 +29,12 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Response
 
 from thesis_agent.api.schemas import (AskIn, AskOut, ConfirmIn, ThinkingOut, VoiceResultOut, VoiceStartIn, VoiceStartOut,
                                       VoiceStatusOut)
+from thesis_agent.api.routes_panel import live_settings
 from thesis_agent.api.thinking import ThinkingBusy, ThinkingDone, ThinkingUnavailable
 from thesis_agent.assistant.messages import msg
 from thesis_agent.assistant.actions import choose_model_answer
 from thesis_agent.assistant.conversation import ConversationRegistry
-from thesis_agent.assistant.resolve import detect_language
+from thesis_agent.assistant.resolve import detect_language, forced_language
 from thesis_agent.assistant.thinking import is_stop_thinking
 from thesis_agent.assistant.types import Answer, Clarification
 from thesis_agent.store.db import connect
@@ -64,6 +69,7 @@ class Dialogue:
     thinking_busy: bool = False  # the turn in progress asked to think while another job was running
     last_thinking_id: str | None = None  # this conversation's latest thinking job (a typed "cancel" stops it)
     voice: bool = False  # the turn in progress was spoken (its thinking job may be read aloud when done)
+    panel: dict = field(default_factory=dict)  # the panel switches, read for the turn in progress
 
 
 def _language(dialogue: Dialogue, text: str, heard_as: str | None = None) -> str:
@@ -94,7 +100,9 @@ def routes(get_conn, state, clock=None) -> APIRouter:
             if stop and state.thinking.running(d.last_thinking_id):
                 state.thinking.cancel(d.last_thinking_id)
                 return said_only(d, msg(language, "thinking_stopped"), language)
-            ans = state.answer_fn(d.conn, text, state.fields, language, d.last_paper_ids, d.clarification)
+            thinking_allowed = d.panel.get("mode") != "rules"
+            ans = state.answer_fn(d.conn, text, state.fields, language, d.last_paper_ids, d.clarification,
+                                  thinking_allowed=thinking_allowed, read_quotes=bool(d.panel.get("read_quotes")))
             if stop and ans.pending_action is None:  # unless the assistant offers an action (cancel a job)
                 return said_only(d, msg(language, "thinking_nothing"), language)
             pending = ans.pending_action
@@ -106,7 +114,8 @@ def routes(get_conn, state, clock=None) -> APIRouter:
                 else:
                     payload["model"] = model  # fixed now: the yes runs exactly what was asked
             if getattr(ans, "needs_thinking", False):
-                ans = start_thinking(d, ans, text)
+                # mode "rules": never a thinking job, whatever the assistant asked for
+                ans = start_thinking(d, ans, text) if thinking_allowed else replace(ans, needs_thinking=False)
             d.answer = ans
             d.last_paper_ids = list(ans.paper_ids)
             d.clarification = ans.clarification
@@ -138,6 +147,8 @@ def routes(get_conn, state, clock=None) -> APIRouter:
 
     def turn(cid: str, d: Dialogue, text: str, language: str, conn, typed: bool = False, voice: bool = False) -> dict:
         conn.execute("PRAGMA query_only=ON")  # asking never writes
+        d.panel = live_settings(conn, state.settings)  # read live: a switch applies at the next turn
+        language = forced_language(d.panel["language"]) or language
         d.conn, d.answer, d.thinking_id, d.thinking_busy, d.voice = conn, None, None, False, voice
         try:
             result = d.session.handle_text(text, language)
@@ -167,7 +178,7 @@ def routes(get_conn, state, clock=None) -> APIRouter:
 
     state.voice_dialogues = VoiceDialogues(registry, new_dialogue, answer_text,
                                            lambda: connect(state.settings.db_path, check_same_thread=False),
-                                           lambda: state.settings.voice_speak_replies)
+                                           lambda: read_panel(state))
 
     @router.post("/ask", response_model=AskOut)
     def ask(body: AskIn, conn=Depends(get_conn)) -> dict:
@@ -210,12 +221,21 @@ def speak_thinking_reply(state, done: ThinkingDone) -> bool | None:
     """`on_done` of the thinking jobs: read a voice-originated job's reply (done) or one-sentence error (failed)
     aloud. Called from the job thread with no lock held (api/thinking.py). None: not attempted (typed job, reading
     aloud off, no voice service, nothing to say); False: the voice was busy, so nothing was said over it."""
-    if not done.voice_originated or done.state not in ("done", "failed") or not state.settings.voice_speak_replies:
+    if not done.voice_originated or done.state not in ("done", "failed") or not read_panel(state)["read_aloud"]:
         return None
     service = state.voice_service
     if service is None or not done.spoken.strip():
         return None
     return service.speak_async(done.spoken, done.language)
+
+
+def read_panel(state) -> dict:
+    """The panel switches, read live on a connection of its own (for paths without a request connection)."""
+    conn = connect(state.settings.db_path, check_same_thread=False)
+    try:
+        return live_settings(conn, state.settings)
+    finally:
+        conn.close()
 
 
 def _thinking_out(view: dict) -> dict:
@@ -230,26 +250,32 @@ def _source_out(s) -> dict:
 class VoiceDialogues:
     """The voice service's door into the typed dialogue engine (the voice layer cannot import this layer)."""
 
-    def __init__(self, registry, new_dialogue, answer_text, open_conn, speak_replies=lambda: True):
+    def __init__(self, registry, new_dialogue, answer_text, open_conn, panel):
         self._registry = registry
         self._new_dialogue = new_dialogue
         self._answer_text = answer_text
         self._open_conn = open_conn
-        self._speak_replies = speak_replies
+        self._panel = panel  # () -> the panel switches, read live
 
     def speak_replies(self) -> bool:
-        """The owner's read-aloud setting, read live (voice_speak_replies)."""
-        return bool(self._speak_replies())
+        """The owner's read-aloud switch, read live (its default is THESIS_VOICE_SPEAK_REPLIES)."""
+        return bool(self._panel()["read_aloud"])
+
+    def language_hint(self) -> str | None:
+        """The language knob for Whisper: "en"/"de" when forced, None for "auto" (Whisper detects)."""
+        return forced_language(self._panel()["language"])
 
     def open(self, conversation_id: str | None) -> str:
         return self._registry.get_or_create(conversation_id, self._new_dialogue)[0]
 
     def describe(self, conversation_id: str) -> dict:
         """Language and open action of a conversation, for the "nothing heard" reply (no turn is taken)."""
+        forced = forced_language(self._panel()["language"])  # read before taking the conversation's lock
         cid, d = self._registry.get_or_create(conversation_id, self._new_dialogue)
         with self._registry.lock_for(cid):
             pending = d.session.pending
-            return {"conversation_id": cid, "language": d.language or "en",
+            language = forced or d.language or "en"
+            return {"conversation_id": cid, "language": language,
                     "pending_action": {"description": pending.description} if pending else None}
 
     def answer(self, conversation_id: str, text: str, language: str) -> dict:

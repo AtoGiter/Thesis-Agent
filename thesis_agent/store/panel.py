@@ -34,8 +34,10 @@ def _check(key: str, value) -> None:
         raise PanelSettingsError(f"{key} must be true or false.")
 
 
-def get_settings(conn: sqlite3.Connection) -> dict:
-    out = dict(PANEL_DEFAULTS)
+def get_settings(conn: sqlite3.Connection, defaults: dict | None = None) -> dict:
+    """Every setting: the stored value, else `defaults` (the caller's config defaults, e.g. read_aloud from
+    THESIS_VOICE_SPEAK_REPLIES), else PANEL_DEFAULTS."""
+    out = {**PANEL_DEFAULTS, **{k: v for k, v in (defaults or {}).items() if k in PANEL_DEFAULTS}}
     for key, value in conn.execute("SELECT key, value FROM panel_settings"):
         if key in out:
             try:
