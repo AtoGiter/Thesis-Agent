@@ -13,6 +13,9 @@ The code is split into layers. A layer may import only from layers below it.
 ```
 api        thesis_agent/api        web routes (FastAPI) and the page
  |
+voice      thesis_agent/voice      microphone, Whisper speech-to-text, `say` text-to-speech, dialogue session
+assistant  thesis_agent/assistant  (planned) answers questions from stored results; imports core, store, fields
+ |
 jobs       thesis_agent/jobs       background work, one job at a time
  |
 stages     thesis_agent/stages     ingest, parse, chunking, prompts, extract, views, export_docx
@@ -22,9 +25,9 @@ providers  thesis_agent/providers  model backends     store  thesis_agent/store 
 core       thesis_agent/core       schema, quotes, guard, budget, policy, errors
 ```
 
-`api -> jobs -> stages -> providers/store -> core`
+`api -> jobs -> stages -> providers/store -> core`; `voice` and `assistant` sit beside `jobs`: they never import `api` or `jobs` (the page's routes connect them to the job runner), `voice` imports only `core`, the standard library and itself, and `assistant` may import `core`, `store` and `fields`.
 
-Only two rules are enforced by a test (`tests/test_layout.py`): `core` imports nothing from the layers above it, and `providers` import only `core`. The other arrows (for example, `stages` do not import `api`) are held by convention and by review. Next to the layers, `thesis_agent/config.py` (settings), `thesis_agent/pipeline.py` (reads `config/pipeline.yaml`), `thesis_agent/fields.py` (reads and writes `config/fields.yaml`), `thesis_agent/check_config.py`, `thesis_agent/folder_picker.py` and `thesis_agent/extract_cli.py` sit at the top of the package. The page itself is plain HTML, CSS and JavaScript in `thesis_agent/static/` (no build step).
+Three rules are enforced by a test (`tests/test_layout.py`): `core` imports nothing from the layers above it, `providers` import only `core`, and `voice` and `assistant` never import `api` or `jobs`. The other arrows (for example, `stages` do not import `api`) are held by convention and by review. Next to the layers, `thesis_agent/config.py` (settings), `thesis_agent/pipeline.py` (reads `config/pipeline.yaml`), `thesis_agent/fields.py` (reads and writes `config/fields.yaml`), `thesis_agent/check_config.py`, `thesis_agent/folder_picker.py` and `thesis_agent/extract_cli.py` sit at the top of the package. The page itself is plain HTML, CSS and JavaScript in `thesis_agent/static/` (no build step).
 
 ## Where the data lives
 

@@ -94,8 +94,19 @@ On the papers page tick the papers and press **Export to Word** (or **Export all
 
 ## Notes
 
-Voice is on a separate branch and is not part of this version.
+The voice module (experimental, command line only for now) is described in the Voice section below.
 
 Corpus status (first scan of Zotero storage, 2026-11-07): 14 PDFs, all readable with a text layer, all English, 0 duplicates, 0 scanned. Papers are classified Confidential / OK to send on the papers page; nothing is sent to any API in this version.
 
 Extraction status (dated notes): model `qwen3:14b` (9.3 GB, local via Ollama). Run 1 (paper 5, thinking on) failed, the model took longer than the then 300-second limit; nothing stored. Run 2 (paper 5, `think: false`) was done in 12.6 minutes, 43 claims verified, 12 rejected, 0 chunk errors; draft quality notes (owner verdict pending): solver field only says MILP (no solver named); economics and forecasting are thin; one junk limitation came from the references page; the same quote backs several fields. Papers that have not been extracted yet: run extraction from the Papers page; see the Jobs page for progress.
+
+## Voice (experimental)
+
+- Install the voice packages with `pip install -e ".[voice]"`.
+- Download the speech model once (about 547 MiB, saved to `~/.thesis-agent/models/`) with `python scripts/download_whisper_model.py`.
+- Start the push-to-talk demo with `python -m thesis_agent.voice.cli`, then press Enter, speak, and press Enter again.
+- The first run asks macOS for microphone permission for the Terminal app (System Settings > Privacy & Security > Microphone); click Allow.
+- Start the demo in the Terminal app (an interactive window with a keyboard), not through a tool that has no keyboard; without one it stops with a short message.
+- The default voices are Stephanie (English) and Markus (German), both the Enhanced versions installed on the Mac.
+- To use other voices, set `THESIS_VOICE_EN` / `THESIS_VOICE_DE` or pass `--voice-en NAME` / `--voice-de NAME` (flags win); `say -v '?'` lists the installed voices.
+- The demo only repeats what you said and pretends to delete a note; it changes no data.

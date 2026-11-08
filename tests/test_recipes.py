@@ -177,7 +177,7 @@ def test_bare_module_names_and_test_function_names_in_recipes_exist():
 
 
 def test_docs_state_the_rules_the_code_follows():
-    assert "Only two rules are enforced by a test" in ARCH
+    assert "Three rules are enforced by a test" in ARCH
     assert "never commit, roll back or call `executescript`" in ARCH and "`store/migrations/*.py`" in ARCH
     assert "every 2 s" in ARCH and "pauses while the browser tab is hidden" in ARCH and "newest job" in ARCH
     assert "`params.id`" in ARCH and "`remote=False`" in ARCH and "X-Exported-Papers" in ARCH
@@ -207,7 +207,7 @@ def test_readme_keeps_every_command_line():
     for line in OLD_COMMANDS:
         assert line in readme, f"README lost: {line}"
     assert "python -m thesis_agent.check_config" in readme
-    assert "separate branch" in readme
+    assert "## Voice (experimental)" in readme
 
 
 def test_decision_records_exist_and_are_linked_from_architecture_md():

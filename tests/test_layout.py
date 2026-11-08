@@ -68,3 +68,34 @@ def test_providers_import_only_core_stdlib_and_themselves():
             if parts[0] != "thesis_agent" or parts == ["thesis_agent"]:
                 continue  # standard library, third party, or the bare package of "from thesis_agent import x"
             assert parts[1] in {"core", "providers"}, f"{path.name} imports {t}"
+
+
+def _layer_imports_ok(layer: str, allowed: set[str]):
+    pkg = Path(__file__).parent.parent / "thesis_agent" / layer
+    files = list(pkg.glob("*.py"))
+    for path in files:
+        for t in _import_targets(path, f"thesis_agent.{layer}"):
+            parts = t.split(".")
+            if parts[0] != "thesis_agent" or parts == ["thesis_agent"]:
+                continue
+            assert parts[1] not in {"api", "jobs"}, f"{path.name} imports {t}"
+            assert parts[1] in allowed, f"{path.name} imports {t}"
+    return files
+
+
+def test_voice_and_assistant_layers_do_not_import_api_or_jobs():
+    assert _layer_imports_ok("voice", {"core", "voice"})
+    # the assistant package arrives in a later task; check it once it exists
+    if (Path(__file__).parent.parent / "thesis_agent" / "assistant").is_dir():
+        _layer_imports_ok("assistant", {"core", "store", "fields", "assistant"})
+
+
+def test_voice_package_is_covered_by_packaging():
+    import tomllib
+    root = Path(__file__).parent.parent
+    cfg = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    assert "thesis_agent*" in cfg["tool"]["setuptools"]["packages"]["find"]["include"]
+    assert (root / "thesis_agent" / "voice" / "__init__.py").is_file()
+    voice = " ".join(cfg["project"]["optional-dependencies"]["voice"])
+    for pkg in ("pywhispercpp==1.5.1", "sounddevice", "numpy", "certifi"):
+        assert pkg in voice
