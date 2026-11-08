@@ -72,7 +72,11 @@ MESSAGES: dict[str, dict[str, str]] = {
         "thinking_no_model": "Choose a model in the Model box on the Papers page, then ask again, so I can think about it.",
         "thinking_refused": "Sending these papers to the thinking model is not allowed: {reason}",
         "thinking_none_read": "No paper has been read yet, so there is nothing to think about.",
-        "thinking_truncated": "(Only part of the material fit: {n} values were left out.)",
+        "thinking_truncated": "(Only part of the material fit: {n} values were left out, from {papers}.)",
+        "thinking_finishing": "Still finishing the cancelled question; try again in a moment.",
+        "thinking_nothing": "Nothing is being thought about right now.",
+        "thinking_remote": ("Thinking with a paid or remote model is not available yet: its cost is not metered. "
+                            "Use the local model."),
         "thinking_not_in_material": "not in the material",
     },
     "de": {
@@ -152,7 +156,11 @@ MESSAGES: dict[str, dict[str, str]] = {
                               "erneut, damit ich darüber nachdenken kann."),
         "thinking_refused": "Diese Paper dürfen nicht an das Denkmodell gesendet werden: {reason}",
         "thinking_none_read": "Es wurde noch kein Paper gelesen, also gibt es nichts zum Nachdenken.",
-        "thinking_truncated": "(Nur ein Teil des Materials passte: {n} Werte wurden weggelassen.)",
+        "thinking_truncated": "(Nur ein Teil des Materials passte: {n} Werte wurden weggelassen, aus {papers}.)",
+        "thinking_finishing": "Die abgebrochene Frage läuft noch zu Ende; bitte gleich noch einmal versuchen.",
+        "thinking_nothing": "Gerade denke ich über nichts nach.",
+        "thinking_remote": ("Nachdenken mit einem bezahlten oder entfernten Modell ist noch nicht möglich: seine "
+                            "Kosten werden nicht gemessen. Nutzen Sie das lokale Modell."),
         "thinking_not_in_material": "nicht im Material",
     },
 }

@@ -15,9 +15,10 @@ from collections import Counter
 from dataclasses import dataclass, replace
 
 from thesis_agent.assistant.messages import msg
-from thesis_agent.assistant.resolve import normalise, resolve_fields, resolve_papers_how
+from thesis_agent.assistant.resolve import normalise, paper_numbers, resolve_fields, resolve_papers_how
 from thesis_agent.assistant.types import Source
 from thesis_agent.assistant.values import run_values
+from thesis_agent.core.limits import DEFAULT_VOICE_MAX_SPOKEN_CHARS
 from thesis_agent.core.schema import Evidence
 from thesis_agent.fields import FieldSpec
 from thesis_agent.store.runs import current_run
@@ -25,10 +26,10 @@ from thesis_agent.store.runs import current_run
 DEFAULT_FIELDS = ("contribution", "methodology", "main_results", "solver", "objective")
 MATERIAL_START = "<<<MATERIAL"
 MATERIAL_END = "MATERIAL>>>"
-TALLY_HEAD = "Tally (computed by the program, not by the model):"
+TALLY_HEAD = ("Tally (computed by the program, not by the model). It counts the wording; near-identical names are "
+              "not merged:")
 QUOTE_CHARS = 200  # one short quote per value in the prompt (the full stored quote is kept for the sources)
 TALLY_ITEM_CHARS = 60  # longer pieces are sentences, not names: they are not counted
-SPOKEN_CHARS = 280
 LANGUAGE_NAMES = {"en": "English", "de": "German"}
 
 # ---- routing ---------------------------------------------------------------------------------------
@@ -45,7 +46,16 @@ _ANALYTICAL = re.compile(
     r"\bueblich\w*\b|\bueber (?:alle|die) paper\w*\b|\buebergreifend\w*\b")
 # Words that mean "the papers in general", so "these papers" is every read paper and not the last one asked about.
 _PLURAL = re.compile(r"\b(?:papers|studies|articles|all|every|each|these|those|across|alle|allen|meisten|"
-                     r"die paper|den papern|papern|studien|artikeln)\b")
+                     r"die paper|den papern|papern|studien|artikeln|most|least|common\w*|how many|"
+                     r"haeufig\w*|wie viele|am wenigsten)\b")
+
+# Control words, yes/no, picking an option and courtesy: never worth a model call ("thanks", "ok", "nein").
+SMALL_TALK_WORDS = set(normalise(
+    "yes yeah yep ok okay no nope cancel stop abort halt ja jawohl klar nein abbrechen stopp stoppen the first "
+    "second third one number option please bitte der die das erste zweite dritte nummer eins zwei drei two three "
+    "thanks thank you thx cheers danke dankeschoen schoen vielen dank sehr much hello hallo hi hey there moin "
+    "servus bye tschuess ciao good gut great super fine sure alright cool nice prima toll morning morgen guten tag "
+    "abend evening night nacht").split())
 
 
 _STOP_THINKING = re.compile(
@@ -56,6 +66,12 @@ _STOP_THINKING = re.compile(
 def is_stop_thinking(text: str) -> bool:
     """A bare "cancel" / "stop thinking" / "abbrechen" / "hör auf nachzudenken" (not "cancel the job")."""
     return bool(_STOP_THINKING.match(normalise(text).strip(" .!?")))
+
+
+def is_small_talk(text: str) -> bool:
+    """Only control words, yes/no, option picks and courtesy ("cancel", "thanks", "hallo", "the second one")."""
+    words = re.findall(r"[a-z0-9]+", normalise(text))
+    return bool(words) and all(w in SMALL_TALK_WORDS for w in words)
 
 
 def wants_thinking(text: str) -> bool:
@@ -88,6 +104,8 @@ class ThinkingContext:
     tally: tuple[tuple[str, str, tuple[tuple[str, int], ...]], ...] = ()  # (field, label, ((value, papers), ...))
     left_out: int = 0  # how many values were left out
     unread: tuple[int, ...] = ()  # papers the question named that have not been read
+    missing: tuple[int, ...] = ()  # paper numbers the question named that do not exist
+    left_out_papers: tuple[int, ...] = ()  # papers with values left out for room
 
 
 def build_context(conn: sqlite3.Connection, text: str, fields: list[FieldSpec], last_paper_ids: list[int],
@@ -98,7 +116,7 @@ def build_context(conn: sqlite3.Connection, text: str, fields: list[FieldSpec], 
     named = resolve_fields(text, fields)
     by_name = {f.name: f for f in fields}
     specs = named or [by_name[n] for n in DEFAULT_FIELDS if n in by_name]
-    papers = _papers(conn, text, last_paper_ids)
+    papers, missing = _papers(conn, text, last_paper_ids)
     read, unread, rows = [], [], []
     for paper in papers:
         run = current_run(conn, paper["id"])
@@ -116,25 +134,50 @@ def build_context(conn: sqlite3.Connection, text: str, fields: list[FieldSpec], 
             rows.append(ContextRow(paper["id"], paper["filename"], f.name, f.label, v.text,
                                    ev.quote if ev else None, ev.page if ev else None, v.state, v.model_value))
     tally = _tally(rows, named)
-    full = ThinkingContext(tuple(read), tuple(rows), False, tally, 0, tuple(unread))
+    full = ThinkingContext(tuple(read), tuple(rows), False, tally, 0, tuple(unread), tuple(missing))
     return _trim(full, max_chars)
 
 
-def _papers(conn, text: str, last_paper_ids: list[int]) -> list[sqlite3.Row]:
+def _papers(conn, text: str, last_paper_ids: list[int]) -> tuple[list[sqlite3.Row], list[int]]:
+    """(papers, paper numbers named that do not exist). A number that does not exist is reported, never widened
+    to all papers; counting words ("most", "wie viele") mean every paper, not the last one."""
     rows, how = resolve_papers_how(conn, text, list(last_paper_ids))
-    if rows and (how == "number" or not _PLURAL.search(normalise(text))):
-        return rows
-    return conn.execute("SELECT * FROM papers ORDER BY id").fetchall()
+    if how == "number":
+        found = {r["id"] for r in rows}
+        missing = [n for n in paper_numbers(text, strong_only=True) if n not in found]
+        if rows or missing:
+            return rows, missing
+    if rows and not _PLURAL.search(normalise(text)):
+        return rows, []
+    return conn.execute("SELECT * FROM papers ORDER BY id").fetchall(), []
 
 
-def _split(value: str) -> list[str]:
-    parts = re.split(r",|;|&|\band\b|\bund\b", value, flags=re.I)
-    return [p for p in (" ".join(p.split()).strip(" .") for p in parts) if p and len(p) <= TALLY_ITEM_CHARS]
+_BRACKETS = re.compile(r"\([^)]*\)|\[[^\]]*\]")
+_VERSION = re.compile(r"\s+(?:v(?:ersion)?\s*)?\d+(?:\.\d+)*[a-z]?$", re.I)
+_JOINER = re.compile(r"\s+(?:and|und|&)\s+", re.I)
+
+
+def tally_pieces(value: str) -> list[str]:
+    """The names in one value, for the tally: bracketed text and trailing version numbers dropped ("Gurobi 9.5",
+    "Gurobi (v10)" -> "Gurobi"), split on "," ";" "/"; split on "and"/"und"/"&" only in a longer value, so a short
+    name such as "Branch and bound" or "AT&T solver" stays whole. Pieces over 60 characters are sentences: skipped."""
+    out: list[str] = []
+    for part in re.split(r"[,;/]", _BRACKETS.sub(" ", value)):
+        part = " ".join(part.split()).strip(" .")
+        if not part:
+            continue
+        for piece in (_JOINER.split(part) if len(part.split()) > 3 else [part]):
+            piece = " ".join(piece.split()).strip(" .")
+            while _VERSION.search(piece):
+                piece = _VERSION.sub("", piece).strip(" .")
+            if piece and len(piece) <= TALLY_ITEM_CHARS:
+                out.append(piece)
+    return out
 
 
 def _tally(rows: list[ContextRow], named: list[FieldSpec]) -> tuple:
-    """For each field the question names: how many papers give each value (case-insensitive, trimmed, split
-    on commas and "and"/"und"), most first."""
+    """For each field the question names: how many papers give each name (case-insensitive; see tally_pieces),
+    most first. It counts wording: near-identical names are not merged (the prompt lets the model merge them)."""
     out = []
     for f in named:
         counts: Counter[str] = Counter()
@@ -143,7 +186,7 @@ def _tally(rows: list[ContextRow], named: list[FieldSpec]) -> tuple:
             if r.field != f.name or not r.value:
                 continue
             keys = set()
-            for piece in _split(r.value):
+            for piece in tally_pieces(r.value):
                 key = piece.casefold()
                 shown.setdefault(key, piece)
                 keys.add(key)
@@ -159,13 +202,17 @@ def _trim(full: ThinkingContext, max_chars: int) -> ThinkingContext:
         return full
     bare = [replace(r, quote=None, page=None) for r in full.rows]
     kept: list[ContextRow] = []
-    probe = replace(full, truncated=True)
+    probe = replace(full, rows=(), truncated=True)
+    if len(render_material(probe)) > max_chars:  # the tally counts toward the limit too
+        probe = full = replace(full, tally=())
     for row in bare:  # values first, in paper order
         if len(render_material(replace(probe, rows=tuple(kept + [row])))) > max_chars:
             break
         kept.append(row)
     truncated = len(kept) < len(bare)
-    out = replace(full, rows=tuple(kept), truncated=truncated, left_out=len(bare) - len(kept))
+    dropped = tuple(dict.fromkeys(r.paper_id for r in bare[len(kept):]))
+    out = replace(full, rows=tuple(kept), truncated=truncated, left_out=len(bare) - len(kept),
+                  left_out_papers=dropped)
     originals = {i: r for i, r in enumerate(full.rows)}
     for i in range(len(kept)):  # then one quote per value while it fits
         if originals[i].quote is None:
@@ -227,13 +274,17 @@ def render_material(ctx: ThinkingContext) -> str:
     return "\n".join(lines)
 
 
+MATERIAL_POINTER = "The material is in the user message, in the MATERIAL block."
+
+
 def build_prompt(template: str, ctx: ThinkingContext, text: str, language: str) -> tuple[str, str]:
-    """(system, user): the template with {language} and then {material} filled (plain replace: the template
-    has literal JSON braces, and a value containing "{language}" is never filled), and the question."""
+    """(system, user). System: the rules, i.e. the template with {language} filled and {material} replaced by a
+    pointer (plain replace: the template has literal JSON braces). User: the material block, then the question.
+    Stored text never reaches the system message."""
     system = template.replace("{language}", LANGUAGE_NAMES.get(language, "English"))
-    system = system.replace("{material}", render_material(ctx))
-    user = ("The student's question (answer it under the rules above):\n<<<QUESTION\n" + _flat(text)
-            + "\nQUESTION>>>\nReturn the JSON object now.")
+    system = system.replace("{material}", MATERIAL_POINTER)
+    user = (render_material(ctx) + "\n\nThe student's question (answer it under the rules in the system message):"
+            "\n<<<QUESTION\n" + _flat(text) + "\nQUESTION>>>\nReturn the JSON object now.")
     return system, user
 
 
@@ -247,13 +298,27 @@ class ThinkingReply:
     language: str
 
 
-_CITE = re.compile(r"\[\s*paper\s+(\d+)\s*\]", re.I)
+# "[paper 2]", "[paper 2, paper 3]", "[papers 1 and 9]", "[paper 9: not in the material]"
+_CITE = re.compile(r"\[\s*(papers?\s+\d[^\[\]]*?)\s*\]", re.I)
 
 
-def parse_reply(raw: str, ctx: ThinkingContext, language: str) -> ThinkingReply:
-    """Read the model's JSON {"answer", "cited"} (plain text is kept as the answer). Cited papers not in the
-    material are dropped, and a "[paper N]" in the text that is not in the material is marked so. Raises
-    ValueError with a plain message when there is no answer at all."""
+def _paper_number(item) -> int | None:
+    if isinstance(item, bool):
+        return None
+    if isinstance(item, int):
+        return item
+    if isinstance(item, str) and item.strip().isdigit():
+        return int(item.strip())
+    return None
+
+
+def parse_reply(raw: str, ctx: ThinkingContext, language: str,
+                spoken_max: int = DEFAULT_VOICE_MAX_SPOKEN_CHARS) -> ThinkingReply:
+    """Read the model's JSON {"answer", "cited"} (plain text is kept as the answer). Only whole numbers (or digit
+    strings) count as cited papers, and papers not in the material are dropped; a "[paper N]" marker naming one
+    is marked "(not in the material)". `spoken` is the whole reply with the markers read as "paper N", cut at a
+    whole sentence only when `spoken_max` is a positive cap. Raises ValueError with a plain message when there is
+    no answer at all."""
     cited_raw: list = []
     try:
         data = json.loads(raw)
@@ -270,32 +335,45 @@ def parse_reply(raw: str, ctx: ThinkingContext, language: str) -> ThinkingReply:
     if not text:
         raise ValueError("The thinking model's reply could not be read.")
     allowed = set(ctx.papers)
+    markers = [int(n) for m in _CITE.finditer(text) for n in re.findall(r"\d+", m.group(1).split(":")[0])]
     found: list[int] = []
-    for item in [*cited_raw, *(_CITE.findall(text))]:
-        try:
-            n = int(item)
-        except (TypeError, ValueError):
-            continue
-        if n in allowed and n not in found:
+    for n in [_paper_number(i) for i in cited_raw] + markers:
+        if n is not None and n in allowed and n not in found:
             found.append(n)
     note = msg(language, "thinking_not_in_material")
-    text = _CITE.sub(lambda m: m.group(0) if int(m.group(1)) in allowed else f"[paper {m.group(1)}: {note}]", text)
-    spoken = _spoken(text, language)
+
+    def mark(m: re.Match) -> str:
+        head = m.group(1).split(":")[0].rstrip()
+        head = re.sub(r"\d+", lambda d: d.group(0) if int(d.group(0)) in allowed else f"{d.group(0)} ({note})", head)
+        return f"[{head}]"
+    spoken = fit_spoken(_CITE.sub(lambda m: m.group(1).split(":")[0].rstrip(), text), language, spoken_max)
+    text = _CITE.sub(mark, text)
     if ctx.truncated:
-        text += "\n\n" + msg(language, "thinking_truncated", n=ctx.left_out)
+        papers = ", ".join(msg(language, "paper_short", id=i) for i in ctx.left_out_papers)
+        text += "\n\n" + msg(language, "thinking_truncated", n=ctx.left_out, papers=papers)
     return ThinkingReply(text, spoken, tuple(found), language)
 
 
-def _spoken(text: str, language: str) -> str:
-    """The first two sentences, at most 280 characters, then "More on screen." when there is more."""
+def fit_spoken(text: str, language: str, limit: int) -> str:
+    """The whole text when there is no cap (0) or it fits; else as many WHOLE sentences as fit, then "More on
+    screen." (the rule answers' behaviour, assistant/answers.py `_fit`); a first sentence too long is cut at a word."""
     sentences = [s for s in re.split(r"(?<=[.!?])\s+", " ".join(text.split())) if s]
-    said = " ".join(sentences[:2])
-    more = len(sentences) > 2
-    if len(said) > SPOKEN_CHARS:
-        cut = said[: SPOKEN_CHARS - 1]
-        said = (cut[: cut.rindex(" ")] if " " in cut else cut).rstrip(" ,;:") + "…"
-        more = True
-    return said + (" " + msg(language, "more_on_screen") if more else "")
+    full = " ".join(sentences)
+    if not limit or len(full) <= limit:
+        return full
+    more = msg(language, "more_on_screen")
+    said: list[str] = []
+    for sentence in sentences:
+        if len(" ".join(said + [sentence, more])) > limit:
+            break
+        said.append(sentence)
+    if not said:
+        room = max(limit - len(more) - 1, 1)
+        cut = sentences[0][:room]
+        if " " in cut and len(sentences[0]) > room and not sentences[0][room].isspace():
+            cut = cut[: cut.rindex(" ")]
+        return cut.rstrip(" ,;:") + " " + more
+    return " ".join(said + [more])
 
 
 def reply_sources(ctx: ThinkingContext, cited: tuple[int, ...]) -> tuple[Source, ...]:

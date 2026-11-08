@@ -5,9 +5,12 @@ The job runs in its own thread with its own read-only connection: it builds the 
 builds the provider with `providers.registry.make_provider` from Settings (`thinking_provider`, else the pipeline
 provider; `thinking_model`, else the model the page chose, else `llm_model`), asks `core.policy.ensure_allowed`
 for every paper in the material (a remote provider is refused for unreviewed or confidential papers and while
-`monthly_cap_eur` is 0), then calls the model. The assistant never picks a provider. Cancelling frees the slot at
-once; a model call already running may finish, but its result is discarded. Nothing is written to the database,
-and replies live in memory only (the last few jobs are kept for polling).
+`monthly_cap_eur` is 0). Until thinking's spend is metered, a remote provider is then refused outright (see the
+ARCHITECTURE.md recipe "Plug in a paid model for thinking"). Then the model is called. The assistant never picks a
+provider. Cancelling marks the job "cancelled" at once, but the slot stays taken until the worker thread has
+returned (an abandoned model call may still be using the GPU; its result is discarded): a new question meanwhile
+hears "Still finishing the cancelled question". Nothing is written to the database, and replies live in memory
+only (the last few jobs are kept for polling).
 """
 from __future__ import annotations
 
@@ -41,10 +44,12 @@ class ThinkingUnavailable(Exception):
     """Thinking cannot start (switched off, or no model chosen); the message is a plain note for the owner."""
 
 
-def think(provider: LLMProvider, ctx: ThinkingContext, text: str, language: str, template: str) -> ThinkingReply:
-    """One model call: the prompt from the template and the material, the reply read and its citations checked."""
+def think(provider: LLMProvider, ctx: ThinkingContext, text: str, language: str, template: str,
+          spoken_max: int = 0) -> ThinkingReply:
+    """One model call: the prompt from the template and the material, the reply read and its citations checked.
+    `spoken_max` is the optional spoken-reply cap (voice_max_spoken_chars; 0 = the whole reply is spoken)."""
     system, user = build_prompt(template, ctx, text, language)
-    return parse_reply(provider.complete_json(system, user), ctx, language)
+    return parse_reply(provider.complete_json(system, user), ctx, language, spoken_max)
 
 
 @dataclass
@@ -70,7 +75,9 @@ class ThinkingJobs:
         self._make_provider = make_provider or _registry_provider
         self._lock = threading.Lock()
         self._jobs: OrderedDict[str, ThinkingJob] = OrderedDict()
-        self._running: str | None = None
+        self._running: str | None = None  # the job whose worker thread has not returned yet (the model slot)
+        self._idle = threading.Event()
+        self._idle.set()
 
     # ---- called by request handlers
     def start(self, text: str, language: str, last_paper_ids: list[int], page_model: str | None) -> str:
@@ -83,18 +90,27 @@ class ThinkingJobs:
             raise ThinkingUnavailable(msg(language, "thinking_no_model"))
         with self._lock:
             if self._running is not None:
-                raise ThinkingBusy(msg(language, "thinking_busy"))
+                busy = self._jobs.get(self._running)
+                key = "thinking_busy" if busy is not None and busy.state == "running" else "thinking_finishing"
+                raise ThinkingBusy(msg(language, key))
             job = ThinkingJob(secrets.token_hex(8), text, language, list(last_paper_ids), model)
             self._jobs[job.id] = job
             while len(self._jobs) > KEEP_JOBS:
                 self._jobs.popitem(last=False)
             self._running = job.id
+            self._idle.clear()
         threading.Thread(target=self._run, args=(job,), name=f"thinking-{job.id}", daemon=True).start()
         return job.id
 
     def running(self, job_id: str | None) -> bool:
+        """True while the job is still being thought about (not cancelled, not finished)."""
         with self._lock:
-            return job_id is not None and self._running == job_id
+            job = self._jobs.get(job_id) if job_id else None
+            return job is not None and job.state == "running"
+
+    def wait_idle(self, timeout: float | None = None) -> bool:
+        """Wait until no worker thread holds the model slot (used by tests and at shutdown)."""
+        return self._idle.wait(timeout)
 
     def get(self, job_id: str) -> dict:
         """KeyError for an unknown (or long forgotten) id."""
@@ -102,14 +118,13 @@ class ThinkingJobs:
             return self._view(self._jobs[job_id])
 
     def cancel(self, job_id: str) -> dict:
-        """A running job becomes "cancelled" at once and frees the slot; a finished one is left as it is."""
+        """A running job becomes "cancelled" at once; the slot is freed when its worker returns. A finished job
+        is left as it is."""
         with self._lock:
             job = self._jobs[job_id]
             if job.state == "running":
                 job.cancel.set()
                 job.state = "cancelled"
-                if self._running == job.id:
-                    self._running = None
             return self._view(job)
 
     def cancel_all(self) -> None:
@@ -129,8 +144,6 @@ class ThinkingJobs:
             if job.state != "running":  # cancelled meanwhile: the late result is discarded
                 return
             job.state, job.reply_text, job.spoken, job.sources, job.error = state, text, spoken, tuple(sources), error
-            if self._running == job.id:
-                self._running = None
 
     def _fail(self, job: ThinkingJob, text: str, error: str) -> None:
         self._finish(job, "failed", text, text, (), " ".join(error.split()))
@@ -145,7 +158,12 @@ class ThinkingJobs:
                 ctx = build_context(conn, job.text, self._fields(), job.last_paper_ids,
                                     settings.thinking_max_context_chars)
                 if not ctx.papers:
-                    note = msg(lang, "not_read", id=ctx.unread[0]) if ctx.unread else msg(lang, "thinking_none_read")
+                    if ctx.missing:
+                        note = msg(lang, "no_such_paper", id=ctx.missing[0])
+                    elif ctx.unread:
+                        note = msg(lang, "not_read", id=ctx.unread[0])
+                    else:
+                        note = msg(lang, "thinking_none_read")
                     return self._fail(job, note, note)
                 if job.cancel.is_set():
                     return
@@ -159,13 +177,16 @@ class ThinkingJobs:
                         ensure_allowed(conn, provider, pid, budget)
                 except (ConfidentialPaperError, BudgetExceeded, ProviderPolicyError) as e:
                     return self._fail(job, msg(lang, "thinking_refused", reason=str(e)), str(e))
+                if provider.remote:  # spend is not metered for thinking yet: never send to a paid/remote model
+                    note = msg(lang, "thinking_remote")
+                    return self._fail(job, note, note)
                 template = self._template()
             finally:
                 conn.close()
             if job.cancel.is_set():
                 return
             try:
-                reply = think(provider, ctx, job.text, lang, template)
+                reply = think(provider, ctx, job.text, lang, template, settings.voice_max_spoken_chars)
             except ProviderUnavailable as e:
                 note = msg(lang, "thinking_down") if "not running" in str(e).lower() else \
                     msg(lang, "thinking_failed", reason=str(e))
@@ -183,6 +204,7 @@ class ThinkingJobs:
             with self._lock:
                 if self._running == job.id:
                     self._running = None
+                    self._idle.set()
 
 
 def _registry_provider(name: str, model: str, settings) -> LLMProvider:

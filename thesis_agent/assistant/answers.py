@@ -14,7 +14,7 @@ from thesis_agent.assistant.actions import ActionRequest, extract_request, parse
 from thesis_agent.assistant.messages import join_names, msg
 from thesis_agent.assistant.resolve import (detect_language, looks_like_pick, normalise, paper_numbers, pick_option,
                                             resolve_fields, resolve_papers_how)
-from thesis_agent.assistant.thinking import wants_thinking
+from thesis_agent.assistant.thinking import is_small_talk, wants_thinking
 from thesis_agent.assistant.types import Answer, Clarification, PendingAction, Source
 from thesis_agent.core.limits import DEFAULT_VOICE_MAX_SPOKEN_CHARS
 from thesis_agent.assistant.values import RunValues, Value, run_values
@@ -95,7 +95,7 @@ def _answer(conn: sqlite3.Connection, text: str, fields: list[FieldSpec], langua
     if _HELP.search(t):
         return _plain(msg(lang, "help"), lang, last, spoken=msg(lang, "help_spoken"))
     if thinking:
-        return _thinking(lang, last)
+        return _thinking(text, lang, last)
     if _READ.search(t):
         return _read_list(conn, lang, last)
     term = _uses_term(text)
@@ -140,7 +140,7 @@ def _paper_question(conn, text, fields, lang, last, forced=None) -> Answer:
         if missing:
             return _plain(msg(lang, "no_such_paper", id=missing[0]), lang, last)
         if intent is None:
-            return _thinking(lang, last)
+            return _thinking(text, lang, last)
         rows = _rows(conn, list(last))
         if not rows:
             return _ask(msg(lang, "which_paper"), lang, last)
@@ -153,9 +153,11 @@ def _paper_question(conn, text, fields, lang, last, forced=None) -> Answer:
     return _combine(blocks, lang, tuple(r["id"] for r in rows))
 
 
-def _thinking(lang: str, last) -> Answer:
-    """No rule answers this (or it is analytical): the fallback text, flagged for the thinking layer."""
-    return replace(_plain(msg(lang, "unknown"), lang, last), needs_thinking=True)
+def _thinking(text: str, lang: str, last) -> Answer:
+    """No rule answers this (or it is analytical): the fallback text, flagged for the thinking layer. Control
+    words and small talk ("cancel", "thanks", "hallo") keep the plain fallback: never worth a model call."""
+    plain = _plain(msg(lang, "unknown"), lang, last)
+    return plain if is_small_talk(text) else replace(plain, needs_thinking=True)
 
 
 def _which_one(text: str, shown: list[sqlite3.Row], lang: str, last) -> Answer:

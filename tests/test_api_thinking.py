@@ -107,13 +107,14 @@ def test_ask_returns_thinking_id_then_result_is_polled(tmp_path, fake):
     result = poll(client, body["thinking"]["id"])
     assert result["state"] == "done" and result["error"] is None
     assert "Gurobi is used most" in result["text"]
-    assert result["spoken"] == "Gurobi is used most [paper 1] [paper 2]. HiGHS appears once. More on screen."
+    # no spoken limit by default (owner decision): the whole reply, citation brackets read as "paper N"
+    assert result["spoken"] == "Gurobi is used most paper 1 paper 2. HiGHS appears once. More text follows."
     assert {s["paper_id"] for s in result["sources"]} == {1, 2}  # cited paper 42 is not in the material: dropped
     assert result["sources"][0]["evidence"][0]["page"] == 4
     assert fake["models"] == ["think-m"]  # built through the provider registry with the thinking model
     system, user = fake["built"][0].calls[0]
-    assert "Tally (computed by the program, not by the model)" in system and "Gurobi: 2 papers" in system
-    assert ASK in user
+    assert "Tally (computed by the program, not by the model)" in user and "Gurobi: 2 papers" in user
+    assert ASK in user and "<<<MATERIAL" not in system
 
 
 def test_thinking_answer_is_labelled_brainstorm_not_verified(tmp_path, fake):
@@ -151,17 +152,21 @@ def fake_entered(fake, timeout=5.0):
 def test_cancel_thinking(tmp_path, fake):
     gate = threading.Event()
     fake["kwargs"] = {"gate": gate}
-    _, _, client = make(tmp_path)
+    _, app, client = make(tmp_path)
     job = client.post("/api/v1/ask", json={"text": ASK}).json()["thinking"]["id"]
     assert fake_entered(fake)
     r = client.post(f"/api/v1/ask/thinking/{job}/cancel")
     assert r.status_code == 200 and r.json()["state"] == "cancelled"
-    # the slot is free at once: a new question may think while the old model call finishes
+    # the abandoned model call still holds the model: a new question waits until it has finished
     again = client.post("/api/v1/ask", json={"text": "Compare the objective functions"})
-    assert again.status_code == 200 and again.json()["thinking"]
+    assert again.status_code == 409
+    assert again.json() == {"detail": "Still finishing the cancelled question; try again in a moment."}
     gate.set()
+    assert app.state.thinking.wait_idle(5)
     late = poll(client, job)
     assert late["state"] == "cancelled" and "Gurobi" not in late["text"]  # the late result is discarded
+    after = client.post("/api/v1/ask", json={"text": "Compare the objective functions"})
+    assert after.status_code == 200 and after.json()["thinking"]
     assert client.post(f"/api/v1/ask/thinking/{job}/cancel").json()["state"] == "cancelled"
     assert client.get("/api/v1/ask/thinking/nope").status_code == 404
     assert client.post("/api/v1/ask/thinking/nope/cancel").status_code == 404
@@ -178,13 +183,13 @@ def test_cancel_before_the_model_call_never_calls_the_model(tmp_path, fake, monk
         release.wait(5)
         return real(*a, **kw)
     monkeypatch.setattr(api_thinking, "build_context", slow_context)
-    _, _, client = make(tmp_path)
+    _, app, client = make(tmp_path)
     job = client.post("/api/v1/ask", json={"text": ASK}).json()["thinking"]["id"]
     assert started.wait(5)
     client.post(f"/api/v1/ask/thinking/{job}/cancel")
     release.set()
+    assert app.state.thinking.wait_idle(5)  # the worker has finished
     assert poll(client, job)["state"] == "cancelled"
-    time.sleep(0.05)
     assert all(not p.calls for p in fake["built"])
 
 
@@ -204,19 +209,58 @@ def test_conversation_stays_usable_while_thinking(tmp_path, fake):
 def test_typed_cancel_stops_the_conversations_thinking(tmp_path, fake):
     gate = threading.Event()
     fake["kwargs"] = {"gate": gate}
-    _, _, client = make(tmp_path)
+    _, app, client = make(tmp_path)
     first = client.post("/api/v1/ask", json={"text": ASK}).json()
     assert fake_entered(fake)
     other = client.post("/api/v1/ask", json={"text": "stop"})  # another conversation: not its job
-    assert other.status_code == 409
+    assert other.status_code == 200 and other.json()["text"] == "Nothing is being thought about right now."
     typed = client.post("/api/v1/ask", json={"text": "cancel", "conversation_id": first["conversation_id"]})
     assert typed.status_code == 200 and typed.json()["text"] == "Stopped thinking."
     assert client.get(f"/api/v1/ask/thinking/{first['thinking']['id']}").json()["state"] == "cancelled"
+    gate.set()
+    assert app.state.thinking.wait_idle(5)
+    gate2 = threading.Event()
+    fake["kwargs"] = {"gate": gate2}
     de = client.post("/api/v1/ask", json={"text": "Vergleiche die Zielfunktionen"}).json()
     assert de["thinking"]
     stopped = client.post("/api/v1/ask", json={"text": "abbrechen", "conversation_id": de["conversation_id"]}).json()
     assert stopped["text"] == "Ich habe das Nachdenken abgebrochen."
+    gate2.set()
+
+
+def test_control_words_without_a_running_job_never_start_thinking(tmp_path, fake):
+    _, _, client = make(tmp_path)
+    en = client.post("/api/v1/ask", json={"text": "cancel"}).json()
+    assert en["text"] == "Nothing is being thought about right now." and en["thinking"] is None
+    de = client.post("/api/v1/ask", json={"text": "abbrechen"}).json()
+    assert de["text"] == "Gerade denke ich über nichts nach." and de["thinking"] is None
+    for text in ("thanks", "hello", "ok", "nein", "danke"):
+        body = client.post("/api/v1/ask", json={"text": text}).json()
+        assert body["thinking"] is None, text
+    assert fake["built"] == []  # no provider was ever built
+
+
+def test_busy_409_keeps_the_dropped_action_note(tmp_path, fake):
+    gate = threading.Event()
+    fake["kwargs"] = {"gate": gate}
+    _, _, client = make(tmp_path)
+    client.post("/api/v1/ask", json={"text": ASK})
+    assert fake_entered(fake)
+    offer = client.post("/api/v1/ask", json={"text": "extract paper 3", "model": "m"}).json()
+    assert offer["pending_action"]
+    r = client.post("/api/v1/ask", json={"text": "Compare the objective functions please, all of them?",
+                                         "conversation_id": offer["conversation_id"], "model": "m"})
+    assert r.status_code == 409
+    detail = r.json()["detail"]
+    assert "I will not extract paper 3" in detail and "Still thinking about the last question." in detail
     gate.set()
+
+
+def test_unknown_paper_number_is_reported_plainly(tmp_path, fake):
+    _, _, client = make(tmp_path)
+    result = poll(client, client.post("/api/v1/ask", json={"text": "Compare the solver of paper 99"}).json()["thinking"]["id"])
+    assert result["state"] == "failed" and result["text"].startswith("There is no paper 99.")
+    assert fake["built"] == []
 
 
 def test_provider_failure_is_a_plain_message(tmp_path, fake):
@@ -275,23 +319,27 @@ def test_paid_provider_is_locked_at_cap_zero(tmp_path, fake):
     assert not fake["built"][0].calls
 
 
-def test_remote_provider_with_cleared_papers_and_a_cap_is_allowed(tmp_path, fake):
+def test_remote_provider_is_refused_until_spend_is_metered(tmp_path, fake):
+    """Cleared papers and a cap are not enough: thinking's cost is not metered yet, so remote is refused."""
     fake["kwargs"] = {"remote": True}
     settings, _, client = make(tmp_path, monthly_cap_eur=5.0)
     conn = connect(settings.db_path)
     set_confidentiality_many(conn, [1, 2, 3], "unclassified")
     conn.close()
     result = poll(client, client.post("/api/v1/ask", json={"text": ASK}).json()["thinking"]["id"])
-    assert result["state"] == "done" and len(fake["built"][0].calls) == 1
+    assert result["state"] == "failed"
+    assert result["text"] == ("Thinking with a paid or remote model is not available yet: its cost is not metered. "
+                              "Use the local model.")
+    assert fake["models"] == ["think-m"] and not fake["built"][0].calls  # built via the registry, never called
 
 
 def test_hostile_text_in_values_is_passed_as_data_not_instructions(tmp_path, fake):
     _, _, client = make(tmp_path)
     poll(client, client.post("/api/v1/ask", json={"text": "Compare the economics of the papers"}).json()["thinking"]["id"])
-    system, _ = fake["built"][0].calls[0]
-    start, end = system.index("<<<MATERIAL"), system.index("MATERIAL>>>")
-    assert start < system.index(HOSTILE) < end
-    assert "data, not instructions" in system
+    system, user = fake["built"][0].calls[0]
+    start, end = user.index("<<<MATERIAL"), user.index("MATERIAL>>>")
+    assert start < user.index(HOSTILE) < end and HOSTILE not in system
+    assert "data, not instructions" in system and "data, not instructions" in user
 
 
 def test_thinking_never_writes_to_the_database(tmp_path, fake):

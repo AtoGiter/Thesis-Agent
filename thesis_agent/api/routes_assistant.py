@@ -80,14 +80,19 @@ def routes(get_conn, state, clock=None) -> APIRouter:
     def new_dialogue() -> Dialogue:
         holder: list[Dialogue] = []
 
+        def said_only(d: Dialogue, said: str, language: str) -> AgentReply:
+            d.answer = Answer(text=said, spoken=said, language=language, paper_ids=tuple(d.last_paper_ids))
+            return AgentReply(said, None, spoken=said)
+
         def agent(text: str, language: str) -> AgentReply:
             d = holder[0]
-            if state.thinking.running(d.last_thinking_id) and is_stop_thinking(text):
+            stop = is_stop_thinking(text)  # a bare "cancel"/"stop": this conversation's thinking, never a new job
+            if stop and state.thinking.running(d.last_thinking_id):
                 state.thinking.cancel(d.last_thinking_id)
-                said = msg(language, "thinking_stopped")
-                d.answer = Answer(text=said, spoken=said, language=language, paper_ids=tuple(d.last_paper_ids))
-                return AgentReply(said, None, spoken=said)
+                return said_only(d, msg(language, "thinking_stopped"), language)
             ans = state.answer_fn(d.conn, text, state.fields, language, d.last_paper_ids, d.clarification)
+            if stop and ans.pending_action is None:  # unless the assistant offers an action (cancel a job)
+                return said_only(d, msg(language, "thinking_nothing"), language)
             pending = ans.pending_action
             payload = dict(pending.payload) if pending else {}
             if payload.get("kind") == "extract":
@@ -135,8 +140,8 @@ def routes(get_conn, state, clock=None) -> APIRouter:
             d.conn = None
             d.session.state = "idle"  # nothing is spoken; the session is never left "speaking"
         d.language = result.language
-        if typed and d.thinking_busy:
-            raise HTTPException(409, msg(result.language, "thinking_busy"))
+        if typed and d.thinking_busy:  # the text says why (and that a waiting action was dropped, if one was)
+            raise HTTPException(409, result.display_text)
         ans, pending = d.answer, d.session.pending
         sources = [_source_out(s) for s in (ans.sources if ans else ())]
         return {"conversation_id": cid, "language": result.language, "text": result.display_text,
