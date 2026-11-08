@@ -199,3 +199,50 @@ def test_tts_failure_while_asking_clears_pending():
 def test_empty_description_falls_back_to_generic_question(lang, question):
     s, *_ = make([T("go", lang)], AgentReply("Ok.", PendingAction("", {})))
     assert say(s).spoken_text.endswith(question)
+
+
+# ---- V2: handle_text (shared by voice and typing) ----
+
+def typed(s, text, lang="en"):
+    turn = s.handle_text(text, lang)
+    s.finish_speaking()
+    return turn
+
+
+def test_handle_text_runs_the_same_confirmation_rules_as_release():
+    s, _, execute, _ = make([], AgentReply("I can.", ACTION))
+    turn = typed(s, "delete it")
+    assert turn.spoken_text == "I can. Shall I delete note 3?"
+    assert execute.call_count == 0
+    assert typed(s, "yes").spoken_text == "Done."
+    execute.assert_called_once_with(ACTION)
+    # no / don't cancel
+    for no in ("no", "don't"):
+        s, _, execute, _ = make([], AgentReply("I can.", ACTION))
+        typed(s, "delete it")
+        assert typed(s, no).spoken_text == "Okay, cancelled."
+        assert s.pending is None and execute.call_count == 0
+    # unclear twice cancels
+    s, _, execute, _ = make([], AgentReply("I can.", ACTION))
+    typed(s, "delete it")
+    assert typed(s, "banana").spoken_text == "Please say yes or no."
+    assert typed(s, "banana").spoken_text == "Okay, cancelled."
+    assert s.pending is None and execute.call_count == 0
+    # empty text
+    assert typed(s, "   ").spoken_text == "I did not catch that."
+
+
+def test_release_is_stt_plus_handle_text():
+    s, agent, _, tts = make([T("Hallo", "de")])
+    s.press()
+    turn = s.release(b"a")
+    agent.assert_called_once_with("Hallo", "de")
+    assert turn.user_text == "Hallo" and turn.language == "de"
+    assert turn.audio == b"de:Hello there." and turn.state_after == "speaking"
+
+
+def test_handle_text_without_tts_returns_no_audio():
+    agent = Mock(return_value=AgentReply("Hello there."))
+    s = VoiceSession(None, None, agent, Mock())
+    turn = s.handle_text("hi", "en")
+    assert turn.audio == b"" and turn.display_text == "Hello there."

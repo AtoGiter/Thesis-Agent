@@ -60,7 +60,7 @@ _MESSAGES = {
 
 
 class VoiceSession:
-    def __init__(self, stt: SpeechToText, tts: TextToSpeech, agent: AgentFn,
+    def __init__(self, stt: SpeechToText | None, tts: TextToSpeech | None, agent: AgentFn,
                  execute: ExecuteFn, *, max_spoken_chars: int = 280):
         self._stt = stt
         self._tts = tts
@@ -84,8 +84,19 @@ class VoiceSession:
         self.state = "thinking"
         try:
             transcript = self._stt.transcribe(audio, sample_rate)
-            language = transcript.language if transcript.language in _MESSAGES else "en"
-            user_text = transcript.text.strip()
+        except Exception:
+            self.state = "idle"
+            self.pending = None
+            raise
+        language = transcript.language if transcript.language in _MESSAGES else "en"
+        return self.handle_text(transcript.text, language)
+
+    def handle_text(self, text: str, language: str) -> VoiceTurn:
+        """Everything after speech-to-text; also the entry point for typed input."""
+        language = language if language in _MESSAGES else "en"
+        self.state = "thinking"
+        try:
+            user_text = text.strip()
             if not user_text:
                 display = spoken = _MESSAGES[language]["empty"]
             elif self.pending is not None:
@@ -110,7 +121,7 @@ class VoiceSession:
             self.last_interrupted = True
 
     def _speak(self, user_text: str, language: str, display: str, spoken: str) -> VoiceTurn:
-        audio = self._tts.speak(spoken, language)
+        audio = self._tts.speak(spoken, language) if self._tts is not None else b""
         self.state = "speaking"
         self.last_interrupted = False
         return VoiceTurn(user_text, language, display, spoken, audio, self.state)
