@@ -101,6 +101,14 @@
   .arc-fg { fill: none; stroke: var(--acc); stroke-width: 5; stroke-linecap: round; filter: drop-shadow(0 0 4px var(--acc)); transition: stroke-dashoffset 1s cubic-bezier(.3,1,.4,1); }
   .arc-tick { stroke: var(--ink-3); stroke-width: 1; }
   .needle { stroke: var(--ink); stroke-width: 1.4; stroke-linecap: round; transform-origin: 60px 60px; transition: transform 1s cubic-bezier(.3,1.3,.4,1); }
+  .reads { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 14px; }
+  .rd { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; background: var(--well); border: 1px solid var(--hair); border-radius: 14px; min-height: 52px; }
+  .rd .ic { width: 22px; height: 22px; color: var(--ink-2); }
+  .rd svg.seg { height: 26px; width: auto; justify-self: end; }
+  .rd .word { justify-self: end; font: 600 12px -apple-system, sans-serif; color: var(--ink); display: flex; align-items: baseline; gap: 8px; }
+  .rd .word b { font: 600 20px/1 -apple-system, sans-serif; color: var(--acc); }
+  .sg-on { fill: var(--acc); filter: drop-shadow(0 0 3px var(--acc)); } .sg-off { fill: var(--hair-2); }
+  @media (max-width: 860px) { .reads { grid-template-columns: repeat(2, 1fr); } }
   .num { fill: var(--ink); font-size: 17px; font-weight: 600; text-anchor: middle; }
   .num .unit { fill: var(--acc); font-size: 10px; font-weight: 600; }
   .sub { fill: var(--ink-2); font-size: 7.5px; text-anchor: middle; letter-spacing: .06em; }
@@ -164,9 +172,20 @@
 
   <section class="gauges" id="gauges">
     <div class="g" data-v="71" data-n="71" data-u="%" data-sub="10 / 14" data-i="papers" data-label="Papers read: 10 of 14, 71 percent"></div>
+    <div class="g" data-v="94" data-n="94" data-u="%" data-sub="270 / 288" data-i="agenda" data-label="Fields answered: 270 of 288, 94 percent"></div>
     <div class="g" data-v="100" data-n="100" data-u="%" data-sub="270 / 270" data-i="shield" data-label="Answers backed by a verified quote: 270 of 270, 100 percent"></div>
-    <div class="g" data-v="40" data-n="40" data-u="%" data-sub="4 / 10" data-i="solver" data-label="Most used solver: 4 of 10 papers, 40 percent"></div>
-    <div class="g" data-v="0" data-n="0" data-u="×" data-sub="0 / 0" data-i="layers" data-label="Jobs: none running"></div>
+    <div class="g" data-v="8" data-n="8" data-u="%" data-sub="22 / 270" data-i="doc" data-label="Answers you reviewed: 22 of 270, 8 percent"></div>
+  </section>
+
+  <section class="reads" id="reads">
+    <div class="rd" data-ic="papers" data-tip="Papers" data-d="14"></div>
+    <div class="rd" data-ic="book" data-tip="Not read yet" data-d="04"></div>
+    <div class="rd" data-ic="agenda" data-tip="Answers" data-d="270"></div>
+    <div class="rd" data-ic="quote" data-tip="Quotes" data-d="539"></div>
+    <div class="rd" data-ic="calendar" data-tip="Open tasks" data-d="03"></div>
+    <div class="rd" data-ic="layers" data-tip="Jobs running and queued" data-d="0.0"></div>
+    <div class="rd" data-ic="wave" data-tip="Last extraction, day and month" data-d="08.11"></div>
+    <div class="rd txt" data-ic="solver" data-tip="Most used solver" data-word="Gurobi" data-d="4"></div>
   </section>
 </main>
 
@@ -271,7 +290,22 @@
     else set('ready');
   });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { clearTimeout(timer); set('ready'); } });
-  /* hovering a symbol for 2 seconds shows its word; keyboard focus shows it at once */
+  /* digital readouts: seven-segment style digits drawn from SVG segments */
+  var SEG = { '0': 'abcdef', '1': 'bc', '2': 'abdeg', '3': 'abcdg', '4': 'bcfg', '5': 'acdfg', '6': 'acdefg', '7': 'abc', '8': 'abcdefg', '9': 'abcdfg' };
+  var SP = { a: 'M3 1h8l-1.5 2h-5z', b: 'M12 2l-1 8-1.6-1.6.7-4.4z', c: 'M11 12l-1 8-1.6-1.6.7-4.4z', d: 'M3 21h8l-1.5-2h-5z', e: 'M2 12l1 8 1.6-1.6-.7-4.4z', f: 'M2 2l1 8 1.6-1.6-.7-4.4z', g: 'M3.5 11l1.5-1.4h4l1.5 1.4-1.5 1.4h-4z' };
+  function digitSvg(ch) {
+    var s = document.createElementNS(NS, 'svg'); s.setAttribute('viewBox', '0 0 14 22'); s.setAttribute('class', 'seg'); s.setAttribute('aria-hidden', 'true');
+    if (ch === '.' || ch === ':') { s.setAttribute('viewBox', '0 0 6 22'); [18, 6].forEach(function (y, k) { if (ch === '.' && k) return; var c = document.createElementNS(NS, 'circle'); c.setAttribute('cx', 3); c.setAttribute('cy', ch === '.' ? 20 : y); c.setAttribute('r', 1.6); c.setAttribute('class', 'sg-on'); s.appendChild(c); }); return s; }
+    Object.keys(SP).forEach(function (k) { var p = document.createElementNS(NS, 'path'); p.setAttribute('d', SP[k]); p.setAttribute('class', (SEG[ch] || '').indexOf(k) >= 0 ? 'sg-on' : 'sg-off'); s.appendChild(p); });
+    return s;
+  }
+  $$('#reads .rd').forEach(function (rd) {
+    var ic = document.createElement('span'); ic.className = 'ic'; ic.appendChild(svg(rd.dataset.ic)); rd.appendChild(ic);
+    var box = document.createElement('span'); box.style.cssText = 'display:flex;gap:3px;justify-self:end;align-items:center';
+    if (rd.dataset.word) { var w = document.createElement('span'); w.className = 'word'; w.textContent = rd.dataset.word; box.appendChild(w); }
+    rd.dataset.d.split('').forEach(function (ch) { box.appendChild(digitSvg(ch)); }); rd.appendChild(box); rd.setAttribute('aria-label', rd.dataset.tip + ': ' + rd.dataset.d + (rd.dataset.word ? ' ' + rd.dataset.word : ''));
+  });
+  /* hovering a symbol for 0.5 seconds shows its word; keyboard focus shows it at once */
   var tip = document.createElement('div'); tip.className = 'tip'; tip.setAttribute('role', 'tooltip'); document.body.appendChild(tip);
   var tipTimer, TARGETS = '[data-tip], .sw, .rot, .talk, .count, #theme, .plate';
   function wordOf(el) { return el.dataset.tip || el.getAttribute('aria-label') || ''; }
