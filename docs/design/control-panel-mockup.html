@@ -108,7 +108,11 @@
   .rd .word { justify-self: end; font: 600 12px -apple-system, sans-serif; color: var(--ink); display: flex; align-items: baseline; gap: 8px; }
   .rd .word b { font: 600 20px/1 -apple-system, sans-serif; color: var(--acc); }
   .sg-on { fill: var(--acc); filter: drop-shadow(0 0 3px var(--acc)); } .sg-off { fill: var(--hair-2); }
-  @media (max-width: 860px) { .reads { grid-template-columns: repeat(2, 1fr); } }
+  .gauges.thesis { grid-template-columns: repeat(4, 1fr); } #gauges { grid-template-columns: repeat(5, 1fr); }
+  .gauges.thesis, #gauges { gap: 12px; } #gauges2 { margin-top: 12px; }
+  .g.off { opacity: .45; } .g.off .arc-fg, .g.off .needle { display: none; }
+  .gauge-plate { width: 52px; height: 28px; margin: 14px 0 6px; }
+  @media (max-width: 860px) { .reads { grid-template-columns: repeat(2, 1fr); } #gauges, .gauges.thesis { grid-template-columns: repeat(2, 1fr); } }
   .num { fill: var(--ink); font-size: 17px; font-weight: 600; text-anchor: middle; }
   .num .unit { fill: var(--acc); font-size: 10px; font-weight: 600; }
   .sub { fill: var(--ink-2); font-size: 7.5px; text-anchor: middle; letter-spacing: .06em; }
@@ -171,20 +175,31 @@
   </section>
 
   <section class="gauges" id="gauges">
-    <div class="g" data-v="71" data-n="71" data-u="%" data-sub="10 / 14" data-i="papers" data-label="Papers read: 10 of 14, 71 percent"></div>
+    <div class="g" data-v="25" data-n="25" data-u="%" data-sub="10 / 40" data-i="papers" data-label="Reading target: 10 of 40 papers, 25 percent"></div>
     <div class="g" data-v="94" data-n="94" data-u="%" data-sub="270 / 288" data-i="agenda" data-label="Fields answered: 270 of 288, 94 percent"></div>
     <div class="g" data-v="100" data-n="100" data-u="%" data-sub="270 / 270" data-i="shield" data-label="Answers backed by a verified quote: 270 of 270, 100 percent"></div>
     <div class="g" data-v="8" data-n="8" data-u="%" data-sub="22 / 270" data-i="doc" data-label="Answers you reviewed: 22 of 270, 8 percent"></div>
+    <div class="g" data-v="60" data-n="3.0" data-u="/wk" data-sub="avg 2.5" data-i="wave" data-label="Reading pace: 3 papers per week, 4-week average 2.5"></div>
+  </section>
+  <section class="gauges thesis" id="gauges2">
+    <div class="g" data-v="22" data-n="22" data-u="%" data-sub="33 / 150 d" data-i="calendar" data-label="Time used: 33 of 150 days, 22 percent"></div>
+    <div class="g" data-v="76" data-n="114" data-u="%" data-sub="25 / 22" data-i="layers" data-label="Schedule performance: 114 percent, ahead of plan"></div>
+    <div class="g" data-v="50" data-n="50" data-u="%" data-sub="2 / 4" data-i="agenda" data-label="Tasks done: 2 of 4, 50 percent"></div>
+    <div class="g off" data-v="0" data-n="–" data-u="" data-sub="soon" data-i="book" data-label="Writing progress: coming soon, needs the thesis planner"></div>
   </section>
 
   <section class="reads" id="reads">
-    <div class="rd" data-ic="papers" data-tip="Papers" data-d="14"></div>
+    <div class="rd" data-ic="papers" data-tip="Papers total" data-d="14"></div>
     <div class="rd" data-ic="book" data-tip="Not read yet" data-d="04"></div>
     <div class="rd" data-ic="agenda" data-tip="Answers" data-d="270"></div>
     <div class="rd" data-ic="quote" data-tip="Quotes" data-d="539"></div>
-    <div class="rd" data-ic="calendar" data-tip="Open tasks" data-d="03"></div>
-    <div class="rd" data-ic="layers" data-tip="Jobs running and queued" data-d="0.0"></div>
+    <div class="rd" data-ic="doc" data-tip="Open tasks" data-d="02"></div>
+    <div class="rd" data-ic="calendar" data-tip="Days left until the deadline" data-d="117"></div>
+    <div class="rd" data-ic="calendar" data-tip="Deadline, day month year" data-d="05.04.27"></div>
+    <div class="rd" data-ic="calendar" data-tip="Start, day month year" data-d="06.10.26"></div>
+    <div class="rd" data-ic="papers" data-tip="Target papers" data-d="40"></div>
     <div class="rd" data-ic="wave" data-tip="Last extraction, day and month" data-d="08.11"></div>
+    <div class="rd" data-ic="book" data-tip="Long books not read" data-d="04"></div>
     <div class="rd txt" data-ic="solver" data-tip="Most used solver" data-word="Gurobi" data-d="4"></div>
   </section>
 </main>
@@ -246,7 +261,7 @@
   $$('.tag').forEach(function (t) { t.addEventListener('click', function () { t.classList.toggle('on'); t.classList.toggle('done'); $('#openCount').textContent = $$('.tag.on').length; }); });
 
   /* gauges: icon plate instead of caption */
-  $$('#gauges .g').forEach(function (g) {
+  $$('#gauges .g, #gauges2 .g').forEach(function (g) {
     var v = +g.dataset.v, len = Math.PI * 46 * 1.5, ticks = '';
     for (var k = 0; k <= 10; k++) { var a = (-135 + k * 27) * Math.PI / 180, r1 = 53, r2 = k % 5 === 0 ? 48 : 50.5; ticks += '<line class="arc-tick" x1="' + (60 + r1 * Math.sin(a)).toFixed(1) + '" y1="' + (60 - r1 * Math.cos(a)).toFixed(1) + '" x2="' + (60 + r2 * Math.sin(a)).toFixed(1) + '" y2="' + (60 - r2 * Math.cos(a)).toFixed(1) + '"/>'; }
     var d = 'M ' + (60 + 46 * Math.sin(-135 * Math.PI / 180)).toFixed(2) + ' ' + (60 - 46 * Math.cos(-135 * Math.PI / 180)).toFixed(2) + ' A 46 46 0 1 1 ' + (60 + 46 * Math.sin(135 * Math.PI / 180)).toFixed(2) + ' ' + (60 - 46 * Math.cos(135 * Math.PI / 180)).toFixed(2);
