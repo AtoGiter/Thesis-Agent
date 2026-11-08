@@ -253,7 +253,8 @@ def _contrast(a, b):
 PAIRS = [("--panel-ink", "--panel-surface", 4.5), ("--panel-ink-2", "--panel-surface", 4.5),
          ("--panel-accent", "--panel-surface", 4.5), ("--panel-accent", "--panel-btn-base", 4.5),
          ("--panel-btn-ink", "--panel-btn-face", 4.5), ("--panel-ink", "--panel-btn-base", 4.5),
-         ("--panel-line", "--panel-surface", 1.2)]
+         ("--panel-line", "--panel-surface", 1.2), ("--panel-edge", "--panel-surface", 3.0),
+         ("--panel-edge", "--panel-btn-base", 3.0)]
 
 
 def test_panel_tokens_meet_wcag_aa_contrast_in_both_themes():
@@ -274,7 +275,7 @@ def test_panel_files_contain_no_emoji_and_no_literal_colours_outside_tokens():
         assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(", text), f.name
     css = re.sub(r"/\*.*?\*/", "", (STATIC / "css" / "panel.css").read_text(encoding="utf-8"), flags=re.S)
     body = re.sub(r"@media[^{]*\{", "{", css)
-    assert not re.findall(r"(?<![\w.-])(?:\d*\.\d+|\d+(?:px|em|rem|s|ms))(?:px|em|rem)?\b", re.sub(r"var\([^)]*\)", "", body)), \
+    assert not re.findall(r"(?<![\w.-])(?:\d*\.\d+|\d+(?:px|em|rem|vh|vw|fr|s|ms))(?:px|em|rem|vh|vw|fr)?\b|\d+%", re.sub(r"var\([^)]*\)", "", body)), \
         "move sizes into tokens.css"
     for f in PANEL_FILES:
         t = f.read_text(encoding="utf-8")
@@ -313,3 +314,73 @@ def test_tooltip_restarts_its_timer_per_symbol_without_flicker(page):
     assert not tip(page).is_visible()
     tip(page).wait_for(state="visible", timeout=2000)
     assert tip(page).inner_text() == "Second word"
+
+
+def _tab_to(page, selector_last):
+    for _ in range(80):
+        page.keyboard.press("Tab")
+        if page.evaluate("(sel) => document.activeElement === document.querySelector(sel)", selector_last):
+            return
+    raise AssertionError("never reached " + selector_last)
+
+
+def test_focus_tooltip_survives_the_scroll_that_tab_causes(browser, base_url):
+    ctx = browser.new_context(viewport={"width": 600, "height": 400})
+    pg = ctx.new_page()
+    pg.set_default_timeout(T)
+    pg.goto(base_url + "/#/icons")
+    pg.wait_for_selector("[data-icon]")
+    last = '[data-icon]:last-of-type [tabindex="0"]'
+    pg.evaluate("document.querySelectorAll('.panel-grid [data-icon]').forEach((c, i, all) => { if (i === all.length - 1) c.querySelector('[tabindex]').id = 'last-sym'; })")
+    assert pg.evaluate("document.querySelector('#last-sym').getBoundingClientRect().top") > 400
+    _tab_to(pg, "#last-sym")
+    pg.wait_for_timeout(600)
+    assert tip(pg).is_visible()
+    tb = tip(pg).bounding_box()
+    assert 0 <= tb["y"] and tb["y"] + tb["height"] <= 400 and 0 <= tb["x"] and tb["x"] + tb["width"] <= 600
+    ctx.close()
+
+
+def test_tooltip_inside_the_legend_dialog_is_visible(page):
+    page.locator('[data-testid="legend-button"]').click()
+    dlg = page.locator("dialog[open]")
+    dlg.wait_for()
+    # the close button is focused (keyboard-style focus via Tab round trip), so its word shows inside the dialog
+    page.keyboard.press("Shift+Tab")
+    page.keyboard.press("Tab")
+    tip(page).wait_for(state="visible", timeout=1000)
+    assert tip(page).inner_text() == "Close"
+    assert page.evaluate("document.querySelector('[role=tooltip]').closest('dialog') !== null")
+    page.keyboard.press("Escape")
+
+
+def test_touch_long_press_shows_the_tooltip_and_release_hides_it(page):
+    t = hover_target(page)
+    t.dispatch_event("pointerdown", {"pointerType": "touch", "bubbles": True})
+    page.wait_for_timeout(250)
+    assert not tip(page).is_visible()
+    tip(page).wait_for(state="visible", timeout=2000)
+    t.dispatch_event("pointerup", {"pointerType": "touch", "bubbles": True})
+    assert not tip(page).is_visible()
+
+
+def test_hover_tooltip_hides_on_scroll(page):
+    hover_target(page).hover()
+    tip(page).wait_for(state="visible", timeout=2500)
+    page.evaluate("document.dispatchEvent(new Event('scroll'))")
+    assert not tip(page).is_visible()
+
+
+def test_retitle_tips_updates_accessible_names_after_a_language_change(page):
+    t = hover_target(page)
+    assert t.get_attribute("aria-label") == "Microphone"
+    page.evaluate("document.documentElement.lang = 'de'")
+    page.evaluate(f"import('{MOD}tooltip.js').then(m => m.retitleTips())")
+    assert t.get_attribute("aria-label") == "Mikrofon"
+
+
+def test_tooltip_hides_when_its_symbol_is_removed_from_the_page(page):
+    hover_target(page).hover()
+    tip(page).wait_for(state="visible", timeout=2500)
+    page.evaluate("document.querySelector('[data-testid=tip-target]').remove()")
+    page.wait_for_selector('[role="tooltip"]', state="hidden", timeout=1000)

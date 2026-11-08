@@ -8,6 +8,8 @@ export const LONG_PRESS_MS = 500;
 let tipEl = null;
 let timer = null;
 let owner = null;
+let byFocus = false;
+let watcher = null;
 
 function shared() {
   if (!tipEl) {
@@ -41,22 +43,32 @@ function place(target, tip) {
   tip.style.top = top + "px";
 }
 
-function show(target) {
+function show(target, focused = false) {
   const word = wordOf(target);
   if (!word) return;
   const tip = shared();
+  // inside an open dialog the page's top layer hides everything else, so the tip must live in the dialog
+  const home = target.closest("dialog[open]") || document.body;
+  if (tip.parentNode !== home) home.append(tip);
+  byFocus = focused;
   tip.classList.remove("show");
   tip.textContent = word;
   owner = target;
   place(target, tip);
   void tip.offsetWidth;  // restart the fade
   tip.classList.add("show");
+  // the symbol may be removed from the page while its word shows: then the word goes too
+  if (watcher) watcher.disconnect();
+  watcher = new MutationObserver(() => { if (owner && !owner.isConnected) hideTip(); });
+  watcher.observe(document.documentElement, { childList: true, subtree: true });
 }
 
 export function hideTip() {
   clearTimeout(timer);
   timer = null;
   owner = null;
+  byFocus = false;
+  if (watcher) { watcher.disconnect(); watcher = null; }
   if (tipEl) tipEl.classList.remove("show");
 }
 
@@ -81,7 +93,7 @@ export function attachTip(target, words) {
   target.addEventListener("focus", () => {
     let visible = true;
     try { visible = target.matches(":focus-visible"); } catch { /* old browser: show anyway */ }
-    if (visible) { hideTip(); show(target); }
+    if (visible) { hideTip(); show(target, true); }
   });
   target.addEventListener("blur", hideTip);
   return target;
@@ -93,4 +105,8 @@ export function retitleTips(root = document) {
 }
 
 document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") hideTip(); });
-document.addEventListener("scroll", hideTip, true);
+// Scrolling hides a hover tip; a focus tip stays (Tab itself scrolls the symbol into view) and follows its symbol.
+document.addEventListener("scroll", () => {
+  if (owner && byFocus && owner === document.activeElement && tipEl) place(owner, tipEl);
+  else hideTip();
+}, true);
