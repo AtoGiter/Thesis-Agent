@@ -8,6 +8,7 @@ import sys
 from thesis_agent.core.budget import BudgetExceeded, BudgetGuard
 from thesis_agent.config import Settings
 from thesis_agent.fields import ConfigError, load_fields
+from thesis_agent.stages.prompts import load_template
 from thesis_agent.store.db import connect
 from thesis_agent.stages.extract import extract_paper
 from thesis_agent.core.guard import ConfidentialPaperError
@@ -30,12 +31,9 @@ def main(argv: list[str] | None = None, provider: LLMProvider | None = None) -> 
     try:
         settings = Settings()
         fields = load_fields(settings.fields_path)
-        template = settings.template_path.read_text(encoding="utf-8")
+        template = load_template(settings.template_path)
     except ConfigError as e:
         print(" ".join(str(e).split()), file=sys.stderr)
-        return 2
-    except OSError:
-        print(f"Prompt template not found: {settings.template_path}. It should be at config/prompts/system.md.", file=sys.stderr)
         return 2
     if provider is None:
         model = args.model or settings.llm_model

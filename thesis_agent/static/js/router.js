@@ -1,5 +1,3 @@
-import { el } from "./components/el.js";
-
 const routes = new Map();
 const DEFAULT = "papers";
 let unmount = null;
@@ -37,15 +35,6 @@ export function render() {
   unmount = typeof result === "function" ? result : null;
 }
 
-export function placeholder(title) {
-  return () => {
-    const app = document.getElementById("app");
-    const box = el("section", "coming-soon");
-    box.append(el("h2", null, title), el("p", "sub", "Coming soon"));
-    app.replaceChildren(box);
-  };
-}
-
 // Ask the owner once; a navigation that arrives while the dialog is open is ignored (the first dialog stays).
 let deciding = false;
 async function mayLeave() {
@@ -58,6 +47,7 @@ async function mayLeave() {
 function onNavigate(ev) {
   if (!ev.hashChange || !ev.cancelable || ev.navigationType === "traverse") return;
   const target = new URL(ev.destination.url).hash;
+  if (deciding && target === current) { ev.preventDefault(); return; }  // back to where we are: keep the dialog
   if (!guard || target === current) return;
   ev.preventDefault();
   if (deciding) return;
@@ -71,6 +61,7 @@ function onNavigate(ev) {
 // until the next navigation; only the Navigation API path above adds no entry at all.
 let restoring = false;  // the hashchange our own history.go causes: ignore it
 let lastIdx = 0;        // index of the last settled (accepted or restored) entry
+let restoreTimer = null;
 let pos = 0;            // index of the entry the browser is on while the dialog is open
 
 // The index of the current entry; a fresh push has none yet: it gets `base + 1` (the first entry gets 0).
@@ -82,17 +73,32 @@ function indexed(base) {
   return n;
 }
 
+function stopRestoring() { restoring = false; clearTimeout(restoreTimer); restoreTimer = null; }
+
+// Walk back to the entry we came from. If the hash will not change (same-hash entry) or the browser never
+// fires hashchange for go(), the flag must not outlive the walk and swallow the next real navigation.
+function restore(delta) {
+  stopRestoring();
+  const sameHash = location.hash === current;
+  if (!sameHash) {
+    restoring = true;
+    restoreTimer = setTimeout(stopRestoring, 500);
+  }
+  history.go(delta);
+}
+
 async function onHashChange() {
-  if (restoring) { restoring = false; current = location.hash; return; }
+  if (restoring) { stopRestoring(); current = location.hash; return; }
   const target = location.hash;
   const idx = indexed(deciding ? pos : lastIdx);
+  if (deciding && target === current) { pos = idx; return; }  // back/forward to the page under the dialog: keep it open, keep the edits
   let settled = idx;
   if (guard && target !== current) {
     pos = idx;
     if (deciding) return;  // a second navigation while the dialog is open: ignored, the position is tracked
     if (!(await mayLeave())) {
       const delta = pos - lastIdx;
-      if (delta !== 0) { restoring = true; history.go(-delta); }
+      if (delta !== 0) restore(-delta);
       return;
     }
     guard = null;

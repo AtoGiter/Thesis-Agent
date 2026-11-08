@@ -77,3 +77,45 @@ def test_hash_ignores_disabled_fields():
 def test_prompt_explains_table_blocks():
     assert "[[TABLE n]]" in PROMPT and "Markdown" in PROMPT
     assert "column headers" in PROMPT and "unit" in PROMPT
+
+
+# ---- load_template: one shared check, plain messages naming the real path ----
+import pytest as _pytest
+
+from thesis_agent.core.errors import ConfigError as _ConfigError
+from thesis_agent.stages.prompts import load_template
+
+
+def test_load_template_returns_the_text(tmp_path):
+    f = tmp_path / "system.md"
+    f.write_text("Fields:\n{fields}\nSectors: {sectors}\n", encoding="utf-8")
+    assert load_template(f) == "Fields:\n{fields}\nSectors: {sectors}\n"
+
+
+def test_load_template_missing_file_names_the_path(tmp_path):
+    with _pytest.raises(_ConfigError) as e:
+        load_template(tmp_path / "nope.md")
+    assert str(tmp_path / "nope.md") in str(e.value) and "not found" in str(e.value)
+
+
+def test_load_template_unreadable_path_names_the_path(tmp_path):
+    with _pytest.raises(_ConfigError) as e:
+        load_template(tmp_path)  # a directory
+    assert str(tmp_path) in str(e.value)
+
+
+def test_load_template_not_utf8_names_the_path(tmp_path):
+    f = tmp_path / "system.md"
+    f.write_bytes(b"\xff\xfe{fields}{sectors}\x80")
+    with _pytest.raises(_ConfigError) as e:
+        load_template(f)
+    assert str(f) in str(e.value) and "UTF-8" in str(e.value)
+
+
+@_pytest.mark.parametrize("keep,missing", [("{sectors}", "{fields}"), ("{fields}", "{sectors}")])
+def test_load_template_names_the_missing_placeholder(tmp_path, keep, missing):
+    f = tmp_path / "system.md"
+    f.write_text(f"Only {keep} here.", encoding="utf-8")
+    with _pytest.raises(_ConfigError) as e:
+        load_template(f)
+    assert str(f) in str(e.value) and missing in str(e.value)

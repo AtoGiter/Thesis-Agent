@@ -27,8 +27,9 @@ def cfg(tmp_path, monkeypatch):
 def test_shipped_config_is_ok_and_exit_0(cfg, capsys):
     assert main([]) == 0
     out = capsys.readouterr().out.strip()
-    assert out.startswith("Config OK: 16 fields (16 enabled), prompt hash ")
-    assert out.endswith(", provider ollama") and "\n" not in out
+    first = out.splitlines()[0]
+    assert first.startswith("Config OK: 16 fields (16 enabled), prompt hash ")
+    assert first.endswith(", provider ollama")
 
 
 def test_default_run_uses_the_shipped_files(monkeypatch, capsys):
@@ -108,3 +109,50 @@ def test_script_check_runs_check_config_before_pytest():
     assert "set -e" in text
     assert 0 <= text.index("thesis_agent.check_config") < text.index("pytest")
     assert (ROOT / "scripts" / "check").stat().st_mode & 0o111
+
+
+def test_effective_line_shows_the_values_that_bite(cfg, capsys, monkeypatch):
+    monkeypatch.setenv("THESIS_MAX_PAGES", "55")
+    assert main([]) == 0
+    lines = capsys.readouterr().out.strip().splitlines()
+    assert lines[1] == ("Effective: model (chosen on the page), ollama timeout 1200 s, num_ctx 16384, "
+                        "chunk_chars 12000, max_pages 55")
+
+
+def test_effective_line_names_the_model_when_set(cfg, capsys, monkeypatch):
+    monkeypatch.setenv("THESIS_LLM_MODEL", "qwen3:14b")
+    assert main([]) == 0
+    assert "Effective: model qwen3:14b," in capsys.readouterr().out
+
+
+def test_note_lists_environment_overrides_by_name_only(cfg, capsys, monkeypatch):
+    monkeypatch.setenv("THESIS_MAX_PAGES", "55")
+    monkeypatch.setenv("THESIS_SECRET_THING", "hunter2")
+    assert main([]) == 0
+    out = capsys.readouterr().out
+    note = [line for line in out.splitlines() if line.startswith("Note:")]
+    assert len(note) == 1 and "override config/pipeline.yaml" in note[0]
+    assert "THESIS_MAX_PAGES" in note[0] and "THESIS_SECRET_THING" in note[0] and "hunter2" not in out
+
+
+def test_note_mentions_a_dotenv_file_in_the_working_directory(cfg, capsys, monkeypatch, tmp_path):
+    for name in [n for n in os.environ if n.startswith("THESIS_")]:
+        if name not in ("THESIS_FIELDS_PATH", "THESIS_PIPELINE_PATH", "THESIS_TEMPLATE_PATH"):
+            monkeypatch.delenv(name)
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / ".env").write_text("THESIS_MAX_PAGES=40\n", encoding="utf-8")
+    monkeypatch.chdir(work)
+    assert main([]) == 0
+    out = capsys.readouterr().out
+    note = [line for line in out.splitlines() if line.startswith("Note:")]
+    assert len(note) == 1 and ".env" in note[0] and "40" not in note[0]
+
+
+def test_no_note_without_dotenv_or_environment(monkeypatch, capsys, tmp_path):
+    for name in [n for n in os.environ if n.startswith("THESIS_")]:
+        monkeypatch.delenv(name)
+    monkeypatch.setitem(Settings.model_config, "env_file", None)
+    monkeypatch.chdir(ROOT)  # shipped config files are found here; there is no .env tracked in the repository
+    assert main([]) == 0
+    assert "Note:" not in capsys.readouterr().out

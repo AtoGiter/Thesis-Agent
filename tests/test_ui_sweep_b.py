@@ -560,3 +560,48 @@ def test_fallback_reload_resumes_from_the_index_in_history_state(env, browser):
     pg.locator("dialog").get_by_role("button", name="Leave").click()
     pg.wait_for_selector("#job-rows")
     assert pg.evaluate("history.state.i") == 2
+
+
+# ---- 2d. final review: back to the original hash under an open dialog; a restore that fires no hashchange ----
+
+@pytest.mark.parametrize("with_navigation_api", [True, False], ids=["navigation-api", "fallback"])
+def test_back_then_forward_to_the_original_hash_keeps_the_edit_and_one_dialog(env, browser, with_navigation_api):
+    _, base = env
+    pg = open_fields(browser, base) if with_navigation_api else fallback_fields_page(browser, base)
+    if with_navigation_api:
+        pg.goto(base + "/#/papers")
+        pg.wait_for_selector("#rows")
+        pg.click(".app-header nav a[data-route=fields]")
+        pg.wait_for_selector("#fe-list .field-row")
+        pg.locator(".field-row").first.locator("input[data-control=label]").fill("Changed label")
+    pg.evaluate(COUNT_DIALOGS)
+    pg.click(".app-header nav a[data-route=jobs]")
+    dialog_open(pg)
+    if with_navigation_api:  # the click was cancelled: Back leaves the page, Forward returns to the original hash
+        pg.evaluate("history.back()")
+        pg.wait_for_function("location.hash === '#/papers'")
+        pg.evaluate("history.forward()")
+    else:  # the new entry exists already: Back is the original hash
+        pg.evaluate("history.back()")
+    pg.wait_for_function("location.hash === '#/fields'")
+    pg.evaluate("new Promise((r) => setTimeout(r, 100))")
+    assert pg.locator("dialog").count() == 1
+    assert pg.evaluate("window.__dialogs") == 1
+    assert pg.locator(".field-row").first.locator("input[data-control=label]").input_value() == "Changed label"
+    pg.locator("dialog").get_by_role("button", name="Stay").click()
+    pg.wait_for_selector("dialog", state="detached")
+    assert pg.locator(".field-row").first.locator("input[data-control=label]").input_value() == "Changed label"
+
+
+def test_fallback_restore_that_fires_no_hashchange_does_not_swallow_the_next_navigation(env, browser):
+    _, base = env
+    pg = fallback_fields_page(browser, base)
+    pg.evaluate("history.go = () => {}")  # the browser ignores go(): no hashchange will ever arrive
+    pg.click(".app-header nav a[data-route=papers]")
+    dialog_open(pg)
+    pg.locator("dialog").get_by_role("button", name="Stay").click()
+    pg.wait_for_selector("dialog", state="detached")
+    pg.wait_for_timeout(800)
+    pg.evaluate("location.hash = '#/jobs'")  # a real navigation, still dirty: must ask
+    dialog_open(pg)
+    assert pg.locator("dialog").count() == 1

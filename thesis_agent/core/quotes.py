@@ -66,9 +66,8 @@ def verify_quote(quote: str, pages: list[str], claimed_page: int | None = None) 
         order.remove(claimed_page)
         order.insert(0, claimed_page)
     for n in order:
-        if is_row:
-            if _table_row_on_page(quote, pages[n - 1]):
-                return n
-        elif needle in _squash(pages[n - 1]):
+        if needle in _squash(pages[n - 1]):  # the strict plain-text match decides for every quote
+            return n
+        if is_row and _table_row_on_page(quote, pages[n - 1]):  # a "|" quote may also be cells of one table row
             return n
     return None

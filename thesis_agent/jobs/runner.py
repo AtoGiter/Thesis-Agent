@@ -14,6 +14,7 @@ from typing import Callable
 from thesis_agent.config import Settings
 from thesis_agent.core.budget import BudgetGuard
 from thesis_agent.fields import ConfigError, load_fields
+from thesis_agent.stages.prompts import load_template
 from thesis_agent.providers.base import LLMProvider
 from thesis_agent.stages.extract import extract_paper
 from thesis_agent.store.db import connect
@@ -182,10 +183,7 @@ class JobRunner:
             return self._finish(conn, job_id, "failed", "No model was given. Choose a model first.")
         try:  # fields and template are read once and held for the whole job
             fields = load_fields(settings.fields_path)
-            try:
-                template = settings.template_path.read_text(encoding="utf-8")
-            except OSError:
-                raise ConfigError(f"Prompt template not found: {settings.template_path}.") from None
+            template = load_template(settings.template_path)
         except ConfigError as e:
             return self._finish(conn, job_id, "failed", " ".join(str(e).split()))
         try:

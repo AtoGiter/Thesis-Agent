@@ -125,3 +125,20 @@ def test_percent_and_minus_signs_in_cells_survive():
     assert verify_quote("| Saving | 7.77% | -36.35% |", [_TBL], 1) == 1
     assert verify_quote("| Saving | 7.77% | 36.35% |", [_TBL], 1) is None
     assert verify_quote("| Saving | 7.77 | -36.35% |", [_TBL], 1) is None
+
+
+def test_prose_quote_with_a_pipe_verifies_on_a_page_with_that_sentence():
+    pages = ["Lemma 2. Assume the norm |x_k| is bounded for every iteration of the scheme."]
+    assert verify_quote("the norm |x_k| is bounded for every iteration", pages) == 1
+    pages = ["Recall that P(A|B) is the conditional probability of A given B."]
+    assert verify_quote("P(A|B) is the conditional probability of A", pages) == 1
+
+
+def test_prose_quote_with_a_pipe_that_is_not_on_the_page_is_rejected():
+    pages = ["Lemma 2. Assume the norm |x_k| is bounded for every iteration of the scheme."]
+    assert verify_quote("the norm |x_k| is unbounded for every iteration", pages) is None
+
+
+def test_quote_with_a_pipe_matching_neither_way_is_rejected():
+    pages = ["Nothing about that here. The controller minimizes primary energy consumption."]
+    assert verify_quote("| Solver | HiGHS | 12 percent |", pages) is None

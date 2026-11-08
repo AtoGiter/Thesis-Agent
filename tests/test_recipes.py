@@ -221,3 +221,11 @@ def test_decision_records_exist_and_are_linked_from_architecture_md():
 
 def test_script_check_is_a_working_shell_script():
     assert subprocess.run(["bash", "-n", str(ROOT / "scripts" / "check")]).returncode == 0
+
+
+def test_readme_tells_how_to_update_and_how_old_and_new_code_share_a_database():
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "After updating the code" in readme
+    assert '.venv/bin/pip install -e ".[dev]"' in readme and "pyyaml" in readme and "python-docx" in readme
+    assert "Old and new code on one database" in readme and "do not alternate" in readme
+    assert "not run yet" not in readme

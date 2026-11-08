@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from thesis_agent.api.schemas import FieldsIn, FieldsOut
 from thesis_agent.fields import ConfigError, check_fields, load_all_fields, load_fields, write_fields
-from thesis_agent.stages.prompts import prompt_hash
+from thesis_agent.stages.prompts import load_template, prompt_hash
 from thesis_agent.store.runs import current_done_hashes
 
 
@@ -19,8 +19,8 @@ def routes(get_conn) -> APIRouter:
                 raise
             # every field switched off by hand: keep the last good fields for the pages that only read them; state_out reports the warning
         try:
-            state.template = state.settings.template_path.read_text(encoding="utf-8")
-        except OSError:
+            state.template = load_template(state.settings.template_path)
+        except ConfigError:
             pass  # keep the last good template
 
     def state_out(state, conn) -> dict:

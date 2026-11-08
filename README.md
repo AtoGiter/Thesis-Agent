@@ -11,6 +11,14 @@ You need Python 3.11 and, for extraction, the Ollama app with a model downloaded
 
 `python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"` : creates a private Python environment and installs the project into it.
 
+### After updating the code
+
+Run `.venv/bin/pip install -e ".[dev]"` again. The new version needs two more libraries (pyyaml and python-docx), and this command installs them.
+
+### Old and new code on one database
+
+The new version adds tables to `data/thesis.db` and imports the old results once. The old version keeps working on the same file, but results made by one version are not visible to the other, so do not alternate: keep one version. If you have two databases (for example one made by the overnight or another copy of the program, and the real one), choose the one you want to keep: first make a backup copy of `data/thesis.db`, then copy the file you want to keep over `data/thesis.db`.
+
 ## Start the server
 
 `.venv/bin/uvicorn thesis_agent.api.app:app --host 127.0.0.1 --port 8000` : starts the server on your Mac only (the path `thesis_agent.api.app:app` names the app). Open http://127.0.0.1:8000/health to see it is alive and http://127.0.0.1:8000/ for the papers page.
@@ -90,4 +98,4 @@ Voice is on a separate branch and is not part of this version.
 
 Corpus status (first scan of Zotero storage, 2026-11-07): 14 PDFs, all readable with a text layer, all English, 0 duplicates, 0 scanned. Papers are classified Confidential / OK to send on the papers page; nothing is sent to any API in this version.
 
-Extraction status (dated notes): model `qwen3:14b` (9.3 GB, local via Ollama). Run 1 (paper 5, thinking on) failed, the model took longer than the then 300-second limit; nothing stored. Run 2 (paper 5, `think: false`) was done in 12.6 minutes, 43 claims verified, 12 rejected, 0 chunk errors; draft quality notes (owner verdict pending): solver field only says MILP (no solver named); economics and forecasting are thin; one junk limitation came from the references page; the same quote backs several fields. Remaining papers (`--all`): not run yet.
+Extraction status (dated notes): model `qwen3:14b` (9.3 GB, local via Ollama). Run 1 (paper 5, thinking on) failed, the model took longer than the then 300-second limit; nothing stored. Run 2 (paper 5, `think: false`) was done in 12.6 minutes, 43 claims verified, 12 rejected, 0 chunk errors; draft quality notes (owner verdict pending): solver field only says MILP (no solver named); economics and forecasting are thin; one junk limitation came from the references page; the same quote backs several fields. Papers that have not been extracted yet: run extraction from the Papers page; see the Jobs page for progress.

@@ -62,3 +62,45 @@ def test_unreadable_paper_raises(tmp_path, conn):
     pid = conn.execute("SELECT id FROM papers").fetchone()[0]
     with pytest.raises(ValueError, match="unreadable"):
         parse_paper(conn, pid, tmp_path / "cache")
+
+
+@pytest.mark.parametrize("content", [
+    '{"parser_version": 2, "paper_id": 1, "sha256": "x", "pages": ["trunc',  # truncated
+    "[]",
+    '{"parser_version": "x"}',
+    '{"parser_version": 2.5, "paper_id": 1, "sha256": "x", "pages": []}',
+    '{"parser_version": 2}',  # missing keys
+    '{"parser_version": 2, "paper_id": 1, "sha256": "x", "pages": "not a list"}',
+    "\xff not json",
+])
+def test_bad_cache_is_treated_as_missing_and_reparsed(tmp_path, conn, content):
+    row = _one(tmp_path, conn, lambda p: make_pdf(p, EN))
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    (cache / f"{row['sha256']}.json").write_text(content, encoding="utf-8")
+    assert load_cached(cache, row["sha256"]) is None
+    parsed = parse_paper(conn, row["id"], cache)
+    assert "PAGE1" in parsed.pages[0]
+    assert load_cached(cache, row["sha256"]).pages == parsed.pages  # rewritten good
+
+
+def test_cache_write_is_atomic_and_leaves_no_temp_file(tmp_path, conn):
+    row = _one(tmp_path, conn, lambda p: make_pdf(p, EN))
+    parse_paper(conn, row["id"], tmp_path / "cache")
+    assert [f.name for f in (tmp_path / "cache").iterdir()] == [f"{row['sha256']}.json"]
+
+
+def test_failed_replace_keeps_the_original_and_cleans_up(tmp_path, conn, monkeypatch):
+    row = _one(tmp_path, conn, lambda p: make_pdf(p, EN))
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    target = cache / f"{row['sha256']}.json"
+    target.write_text("OLD", encoding="utf-8")  # not valid, so a re-parse happens and a write is attempted
+
+    def boom(src, dst):
+        raise OSError("disk full")
+    monkeypatch.setattr(parse.os, "replace", boom)
+    with pytest.raises(OSError):
+        parse_paper(conn, row["id"], cache)
+    assert target.read_text(encoding="utf-8") == "OLD"
+    assert [f.name for f in cache.iterdir()] == [target.name]

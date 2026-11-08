@@ -313,3 +313,20 @@ def test_worker_logs_the_unexpected_error(env, monkeypatch, caplog):
         jid = r.enqueue("extract", {"paper_ids": [1], "model": "m", "force": False})
         wait_for(r, jid)
     assert "database is locked" in caplog.text
+
+
+def test_job_with_a_template_without_fields_placeholder_fails_plainly_and_calls_no_model(env):
+    settings, make = env
+    bad = settings.db_path.parent / "bad.md"
+    bad.write_text("Extract things. Sectors: {sectors}", encoding="utf-8")
+    settings.template_path = bad
+    provider = FakeProvider([REPLY])
+    r = make(provider)
+    r.start()
+    jid = r.enqueue("extract", {"paper_ids": [1], "model": "m", "force": False})
+    job = wait_for(r, jid)
+    assert job["status"] == "failed" and str(bad) in job["error"] and "{fields}" in job["error"]
+    conn = connect(settings.db_path)
+    assert conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0] == 0
+    conn.close()
+    assert provider.calls == []

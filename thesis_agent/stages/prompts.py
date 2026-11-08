@@ -1,8 +1,30 @@
 """Prompt building. The wording lives in config/prompts/system.md; the version is a hash of it."""
 import hashlib
+from pathlib import Path
 
+from thesis_agent.core.errors import ConfigError
 from thesis_agent.fields import FieldSpec
 from thesis_agent.stages.chunking import Chunk
+
+
+PLACEHOLDERS = ("{fields}", "{sectors}")
+
+
+def load_template(path: Path) -> str:
+    """Read the prompt template; a missing, unreadable or non-UTF-8 file, or one without {fields} or
+    {sectors}, is a ConfigError with a plain message (without them every field would silently be "not stated")."""
+    try:
+        template = Path(path).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        raise ConfigError(f"Prompt template not found: {path}.") from None
+    except UnicodeDecodeError:
+        raise ConfigError(f"{path} is not valid UTF-8 text. Save it as UTF-8.") from None
+    except OSError as e:
+        raise ConfigError(f"Prompt template could not be read: {path} ({e.strerror or type(e).__name__}).") from None
+    for placeholder in PLACEHOLDERS:
+        if placeholder not in template:
+            raise ConfigError(f"{path} must contain the placeholder {placeholder}.")
+    return template
 
 
 def build_system_prompt(template: str, fields: list[FieldSpec], sectors: tuple[str, ...]) -> str:

@@ -13,6 +13,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from thesis_agent.config import Settings, get_settings
 from thesis_agent.store.db import connect
 from thesis_agent.fields import ConfigError, load_fields
+from thesis_agent.stages.prompts import load_template
 from thesis_agent.api.routes_jobs import routes as job_routes
 from thesis_agent.api.routes_models import routes as model_routes
 from thesis_agent.api.routes_review import routes as review_routes
@@ -26,6 +27,15 @@ STATIC = Path(__file__).parent.parent / "static"
 LOCAL_HOSTS = ["127.0.0.1", "localhost"]
 mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("text/css", ".css")
+
+
+class RevalidatedStatic(StaticFiles):
+    """StaticFiles that tells the browser to re-check with the ETag on every load, so edited JS/CSS shows at once."""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
 
 
 def create_app(settings: Settings | None = None,
@@ -43,10 +53,7 @@ def create_app(settings: Settings | None = None,
     app.state.jobs = JobRunner(app.state.settings.db_path, app.state.settings, provider_factory)
     app.state.http_transport = None  # tests set an httpx.MockTransport so no real Ollama is contacted
     app.state.fields = load_fields(app.state.settings.fields_path)  # ConfigError stops the server at start
-    try:
-        app.state.template = app.state.settings.template_path.read_text(encoding="utf-8")
-    except OSError:
-        raise ConfigError(f"Prompt template not found: {app.state.settings.template_path}.") from None
+    app.state.template = load_template(app.state.settings.template_path)  # ConfigError stops the server at start
 
     # Local single-user tool: refuse DNS-rebinding (foreign Host) and cross-site writes (foreign Origin).
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=LOCAL_HOSTS)
@@ -72,7 +79,7 @@ def create_app(settings: Settings | None = None,
     def index() -> str:
         return (STATIC / "index.html").read_text(encoding="utf-8")
 
-    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    app.mount("/static", RevalidatedStatic(directory=STATIC), name="static")
     app.include_router(paper_routes(get_conn))
     app.include_router(job_routes(get_conn))
     app.include_router(review_routes(get_conn, app.state))

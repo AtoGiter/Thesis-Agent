@@ -106,3 +106,21 @@ def test_cli_broken_pipeline_yaml_exits_2_with_one_line(env, capsys, monkeypatch
     rc = main(["--paper", "1", "--model", "m"])
     err = capsys.readouterr().err
     assert rc == 2 and "bogus" in err and len(err.strip().splitlines()) == 1
+
+
+def test_cli_template_without_a_placeholder_exits_2_with_one_line(env, tmp_path, monkeypatch, capsys):
+    bad = tmp_path / "system.md"
+    bad.write_text("Extract. {sectors}", encoding="utf-8")
+    monkeypatch.setenv("THESIS_TEMPLATE_PATH", str(bad))
+    provider = FakeProvider([GOOD])
+    rc = main(["--all"], provider=provider)
+    err = capsys.readouterr().err
+    assert rc == 2 and str(bad) in err and "{fields}" in err and len(err.strip().splitlines()) == 1
+    assert provider.calls == []
+
+
+def test_cli_missing_template_exits_2_with_one_line_naming_the_path(env, tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("THESIS_TEMPLATE_PATH", str(tmp_path / "gone.md"))
+    rc = main(["--all"], provider=FakeProvider([GOOD]))
+    err = capsys.readouterr().err
+    assert rc == 2 and str(tmp_path / "gone.md") in err and len(err.strip().splitlines()) == 1

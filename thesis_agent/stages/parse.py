@@ -1,6 +1,8 @@
 """Parse a paper's PDF into per-page text, cached once per file (keyed by SHA-256)."""
 import json
+import os
 import sqlite3
+import tempfile
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -61,10 +63,32 @@ def load_cached(cache_dir: Path, sha256: str) -> ParsedPaper | None:
     f = Path(cache_dir) / f"{sha256}.json"
     if not f.is_file():
         return None
-    data = json.loads(f.read_text(encoding="utf-8"))
-    if data.get("parser_version", 0) < PARSER_VERSION:
+    try:  # a corrupt, truncated or foreign cache file counts as missing: the paper is parsed again
+        data = json.loads(f.read_text(encoding="utf-8"))
+        version = data["parser_version"]
+        if isinstance(version, bool) or not isinstance(version, int) or version < PARSER_VERSION:
+            return None
+        pages, paper_id, sha = data["pages"], data["paper_id"], data["sha256"]
+        if not isinstance(pages, list) or not all(isinstance(p, str) for p in pages):
+            return None
+        return ParsedPaper(paper_id, sha, pages)
+    except (OSError, ValueError, KeyError, TypeError):
         return None
-    return ParsedPaper(data["paper_id"], data["sha256"], data["pages"])
+
+
+def _write_cache(path: Path, payload: dict) -> None:
+    """Write next to the target, then os.replace: a crash never leaves a half-written cache file."""
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, ensure_ascii=False)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def parse_paper(conn: sqlite3.Connection, paper_id: int, cache_dir: Path) -> ParsedPaper:
@@ -83,12 +107,9 @@ def parse_paper(conn: sqlite3.Connection, paper_id: int, cache_dir: Path) -> Par
     parsed = ParsedPaper(paper_id, row["sha256"], _extract_pages(Path(row["path"])))
     cache_dir = Path(cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
-    (cache_dir / f"{row['sha256']}.json").write_text(
-        json.dumps({"parser_version": PARSER_VERSION, "paper_id": parsed.paper_id, "sha256": parsed.sha256,
-                    "pages": parsed.pages},
-                   ensure_ascii=False),
-        encoding="utf-8",
-    )
+    _write_cache(cache_dir / f"{row['sha256']}.json",
+                 {"parser_version": PARSER_VERSION, "paper_id": parsed.paper_id, "sha256": parsed.sha256,
+                  "pages": parsed.pages})
     conn.execute("UPDATE papers SET parsed_at = ? WHERE id = ?", (datetime.now().isoformat(), paper_id))
     conn.commit()
     return parsed
