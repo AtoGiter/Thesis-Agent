@@ -175,7 +175,7 @@ def test_static_path_traversal_refused(base_url, path):
 
 def test_quote_with_html_renders_as_text(evil_url, browser_page):
     pg = browser_page.new_page()
-    pg.goto(evil_url)
+    pg.goto(evil_url + "/#/papers")
     pg.click("text=View results")
     pg.wait_for_selector(".field")
     assert pg.url.endswith("#/papers/1")
@@ -188,11 +188,11 @@ def test_quote_with_html_renders_as_text(evil_url, browser_page):
     assert pg.locator("img").count() == 0
 
 
-def test_router_unknown_route_falls_back_to_papers(base_url, browser_page):
+def test_router_unknown_route_falls_back_to_the_home_panel(base_url, browser_page):
     pg = browser_page.new_page()
     pg.goto(base_url + "/#/nonsense")
-    pg.wait_for_selector("#selall")
-    assert pg.locator("#rows").count() == 1
+    pg.wait_for_selector(".panel-home")
+    assert pg.locator("#rows").count() == 0
 
 
 def test_fields_route_shows_fields_editor_and_jobs_route_shows_jobs(base_url, browser_page):
@@ -213,7 +213,7 @@ def test_page_uses_only_api_v1_calls(evil_url, browser_page, tmp_path, monkeypat
     pg = browser_page.new_page()
     urls = []
     pg.on("request", lambda r: urls.append(r.url))
-    pg.goto(evil_url)
+    pg.goto(evil_url + "/#/papers")
     pg.wait_for_selector("#rows input[type=checkbox]")
     pg.click("#browse")
     pg.wait_for_function("document.getElementById('folder').value !== ''")
@@ -242,21 +242,21 @@ def _bg(pg):
 
 def test_dark_mode_applies(base_url, browser_page):
     light = browser_page.new_page(color_scheme="light")
-    light.goto(base_url)
+    light.goto(base_url + "/#/papers")
     dark = browser_page.new_page(color_scheme="dark")
-    dark.goto(base_url)
+    dark.goto(base_url + "/#/papers")
     assert _bg(light) != _bg(dark)
 
 
 def test_data_theme_attribute_forces_theme(base_url, browser_page):
     pg = browser_page.new_page(color_scheme="dark")
-    pg.goto(base_url)
+    pg.goto(base_url + "/#/papers")
     dark_bg = _bg(pg)
     pg.evaluate("document.documentElement.setAttribute('data-theme', 'light')")
     assert _bg(pg) != dark_bg
     light_bg = _bg(pg)
     pg2 = browser_page.new_page(color_scheme="light")
-    pg2.goto(base_url)
+    pg2.goto(base_url + "/#/papers")
     pg2.evaluate("document.documentElement.setAttribute('data-theme', 'dark')")
     assert _bg(pg2) == dark_bg and light_bg != dark_bg
 
@@ -264,7 +264,7 @@ def test_data_theme_attribute_forces_theme(base_url, browser_page):
 @pytest.mark.parametrize("button,expected", [("OK", True), ("Cancel", False)])
 def test_dialog_resolves_true_on_confirm_and_false_on_cancel(base_url, browser_page, button, expected):
     pg = browser_page.new_page()
-    pg.goto(base_url)
+    pg.goto(base_url + "/#/papers")
     pg.wait_for_selector("#selall")
     pg.evaluate("""async () => {
         const m = await import('/static/js/components/dialog.js');
@@ -312,7 +312,7 @@ def _open_dialog(pg, **opts):
 
 def test_dialog_escape_and_backdrop_click_resolve_false(base_url, browser_page):
     pg = browser_page.new_page()
-    pg.goto(base_url)
+    pg.goto(base_url + "/#/papers")
     pg.wait_for_selector("#selall")
     _open_dialog(pg)
     pg.keyboard.press("Escape")
@@ -326,7 +326,7 @@ def test_dialog_escape_and_backdrop_click_resolve_false(base_url, browser_page):
 
 def test_dialog_titles_are_unique_and_destructive_focuses_cancel(base_url, browser_page):
     pg = browser_page.new_page()
-    pg.goto(base_url)
+    pg.goto(base_url + "/#/papers")
     pg.wait_for_selector("#selall")
     _open_dialog(pg)
     assert pg.evaluate("document.activeElement.textContent") == "OK"

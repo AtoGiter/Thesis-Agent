@@ -141,7 +141,7 @@ def job_page(browser, env, job_handler):
 
     pg.route(re.compile(r".*/api/v1/jobs\?limit=1$"), lambda r: fulfil_json(r, [JOB]))
     pg.route(re.compile(r".*/api/v1/jobs/7$"), on_job)
-    pg.goto(env.base + "/")
+    pg.goto(env.base + "/#/papers")
     return pg, counts
 
 
@@ -244,7 +244,7 @@ def test_unmount_removes_the_job_bar_listeners(make_env, browser):
             t.addEventListener = (type, fn, o) => { const k = name + type; window.__ls[k] = (window.__ls[k] || 0) + 1; add(type, fn, o); };
             t.removeEventListener = (type, fn, o) => { const k = name + type; window.__ls[k] = (window.__ls[k] || 0) - 1; rem(type, fn, o); };
         } })()""")
-    pg.goto(env.base + "/")
+    pg.goto(env.base + "/#/papers")
     pg.wait_for_selector("#rows")
     keys = ["wpageshow", "wpagehide", "dvisibilitychange"]
     base = pg.evaluate("(k) => k.map((x) => window.__ls[x] || 0)", keys)

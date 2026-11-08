@@ -144,6 +144,8 @@ code { font-size: var(--fs-small); }
 .voice-host { display: flex; align-items: center; gap: var(--space-5); flex-wrap: wrap; margin-top: var(--space-4); }
 .mic-btn { display: inline-flex; align-items: center; gap: var(--space-4); }
 .mic-btn .mic-icon { font-size: var(--mic-icon-size); line-height: var(--line-height-tight); }
+.mic-btn .mic-icon { display: inline-grid; }
+.mic-btn .mic-icon svg { width: var(--mic-icon-size); height: var(--mic-icon-size); }
 .mic-btn[data-state="listening"] { background: var(--rec-bg); color: var(--rec-text); border-color: var(--rec-bg); }
 .mic-btn[aria-disabled="true"] { cursor: default; opacity: var(--opacity-disabled); }
 .voice-note { color: var(--muted); font-size: var(--fs-small); }

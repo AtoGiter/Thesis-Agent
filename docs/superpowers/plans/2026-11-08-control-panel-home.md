@@ -133,6 +133,37 @@ thesis_agent/static/css/tokens.css     + --panel-* tokens (light/dark)
 
 ---
 
+## Revision 2 (owner, 2026-11-08): supersedes P3.1/P3.2 text where they differ
+
+The job-queue gauge is removed; gauges are four research KPIs (spec section 9); other numbers become digital readouts; a numbered Library page joins the menu. Tasks below REPLACE P3.1 and P3.2 and ADD P3.3 and L1-L2 (P3.1/P3.2 text above is kept for history only).
+
+### Task P3.1 (revised): KPI stats API
+
+**Files:** extend `store/panel.py`, `api/routes_panel.py`; `tests/test_panel_stats.py`, `tests/test_api_panel_stats.py`.
+**Interfaces:** `GET /api/v1/panel/stats` -> `{kpis: {papers_read: {n, of}, fields_answered: {n, of}, quotes_verified: {n, of}, reviewed: {n, of}}, readouts: {papers_total, papers_unread, answers, quotes, tasks_open, jobs_running, jobs_queued, last_extraction: str | null, top_solver: {name: str | null, count: int}}}`. Definitions exactly as spec section 9 (current finished run per paper; own notes excluded from quotes/reviewed denominators; `fields_answered` denominator = enabled fields x read papers from the loaded fields; no division in the API; empty database gives zeros and `last_extraction: null`; `tasks_open` is 0 until P2.1 exists). Read-only, keys pinned.
+- [ ] **Step 1:** Tests: `test_empty_database_gives_zeros`; `test_papers_read_counts_current_done_runs_only`; `test_fields_answered_uses_enabled_fields_times_read_papers`; `test_quotes_verified_excludes_own_notes`; `test_reviewed_counts_approved_and_edited_claims_of_the_current_run`; `test_readouts_jobs_and_last_extraction_and_top_solver`; `test_stats_keys_pinned`; `test_stats_does_not_write`.
+- [ ] **Step 2-5:** fail, implement, full suite, commit `feat: dashboard kpi stats api`.
+
+### Task P3.2 (revised): KPI gauges and digital readouts on the panel
+
+**Files:** create `static/js/components/panel/{gauge,digits}.js`, `tests/test_ui_gauges.py`; modify `static/js/views/panel.js`, `static/css/panel.css`.
+**Interfaces:** four gauges as in the approved mockup (inline SVG arc + thin needle + large number with a blue unit mark `%`, the fraction in small print, `0` and `100` at the arc ends, an icon plate, `role=img` with an `aria-label` that spells the numbers in words, tooltip words); icons: papers, fields (list-check), shield-check, reviewed (check-eye or check); NO job-queue gauge. Below: a digital strip of seven-segment style readouts built from SVG segments (digits 0-9 only; colons/dots; the one accent colour; dim unlit segments), each with a symbol plate and tooltip words; the top solver as a small data label with its count. Zero-safe (0 of 0 shows an empty arc and `0`), count-up animation only when motion is allowed, refresh on load and after a job finishes.
+- [ ] **Step 1:** Tests: `test_four_gauges_with_units_and_fractions_and_no_job_gauge`; `test_aria_labels_spell_out_the_numbers`; `test_zero_papers_and_empty_database_do_not_break`; `test_gauge_needle_angle_matches_the_value` (0, 50, 100); `test_digital_readouts_show_the_numbers_as_segments_with_symbol_plates`; `test_digits_render_every_0_to_9_and_unlit_segments_are_dim`; `test_reduced_motion_skips_the_animation`; `test_refresh_after_a_job_finishes`; no console errors; no words outside data; two-colour scan.
+- [ ] **Step 2-5:** fail, implement, full suite, commit `feat: kpi gauges and digital readouts`.
+
+### Task L1: Library page API
+
+**Files:** extend `api/routes_panel.py` (or a `routes_library.py`), `store/panel.py`; `tests/test_api_library.py`.
+**Interfaces:** `GET /api/v1/library` -> list ordered by id of `{id, title (file name), pages, language, confidentiality, readable, is_scanned, long_book: bool (pages > 80), read: bool, claims: int, reviewed: int}` using the current finished run; read-only; pinned keys; plain errors.
+- [ ] **Steps:** tests `test_numbering_is_the_paper_id_in_order`; `test_read_and_review_counts_use_the_current_run`; `test_long_book_flag_above_80_pages`; `test_keys_pinned`; `test_library_does_not_write`; implement; full suite; commit `feat: library api`.
+
+### Task L2: Library page and menu
+
+**Files:** create `static/js/views/library.js`, `static/js/components/panel/{menu,plate,filter}.js`, `tests/test_ui_library.py`; modify `static/js/main.js` (route `#/library`, menu on every page), `static/css/panel.css`.
+**Interfaces:** as spec section 9: numbered rows (engraved number plate = paper id), title as data, pages, language code, status symbols with lamps, symbol filter row, keyboard row selection, an extract symbol button (uses the existing confirmed job path and the stored panel `model`), click opens the paper's Results (existing route); the icon-row menu on every page; light and dark; no words except data; 0.5 s tooltips.
+- [ ] **Step 1:** Playwright tests: `test_library_lists_papers_numbered_by_id`; `test_row_click_opens_the_results_view`; `test_filters_by_symbol_read_unread_books`; `test_extract_button_requires_a_selection_and_confirms_before_starting_a_job`; `test_menu_icon_row_navigates_between_home_library_fields_jobs`; `test_status_symbols_have_tooltip_words`; `test_keyboard_only_flow`; `test_hostile_title_text_is_escaped`; `test_no_words_outside_data_and_two_colour_scan`; screenshots light and dark; no console errors.
+- [ ] **Step 2-5:** fail, implement, full suite, commit `feat: library page and menu`.
+
 ## Self-review notes
 
 - **Spec coverage:** two colours + symbols -> P1.3, P1.4; real switches (language, read aloud, read quotes, mode, show sources, locked confirm, dimmed planner/wake word) -> P1.1, P1.2, P1.4; ring and talk button -> P1.4; display strip -> P1.4; agenda -> P2.1-P2.3; dashboard -> P3.1, P3.2; test bar (screenshots, contrast, keyboard, reduced motion) -> P1.3, P1.4; the other pages' restyle is P4 (not planned here).

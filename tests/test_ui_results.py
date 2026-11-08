@@ -70,7 +70,7 @@ def browser():
         b.close()
 
 
-def page_of(browser, env, path="", **kw):
+def page_of(browser, env, path="#/papers", **kw):
     pg = browser.new_page(**kw)
     pg.set_default_timeout(T)
     pg.goto(env.base + "/" + path)
@@ -166,7 +166,7 @@ def test_polling_stops_after_job_finishes(make_env, browser):
     pg.set_default_timeout(T)
     hits = []
     pg.on("request", lambda r: hits.append(r.url) if r.url.split("?")[0].endswith("/api/v1/jobs/1") else None)
-    pg.goto(env.base)
+    pg.goto(env.base + "/#/papers")
     pg.wait_for_selector("#rows input[type=checkbox]")
     pg.fill("#model", "fake-model")
     row(pg, "a.pdf").get_by_role("button", name="Extract", exact=False).first.click()
@@ -196,7 +196,7 @@ def test_job_bar_polls_one_request_at_a_time(make_env, browser):
     pg.on("request", start)
     pg.on("requestfinished", end)
     pg.on("requestfailed", end)
-    pg.goto(env.base)
+    pg.goto(env.base + "/#/papers")
     pg.wait_for_selector("#rows input[type=checkbox]")
     pg.fill("#model", "fake-model")
     row(pg, "a.pdf").get_by_role("button", name="Extract", exact=False).first.click()
@@ -346,9 +346,10 @@ def test_model_choice_is_remembered_and_works_with_storage_blocked(make_env, bro
     blocked.set_default_timeout(T)
     errors = []
     blocked.on("pageerror", lambda e: errors.append(str(e)))
-    blocked.goto(env.base)
+    blocked.goto(env.base + "/#/papers")
     blocked.wait_for_selector("#rows input[type=checkbox]")
-    assert blocked.input_value("#model") == ""
+    # no localStorage here: the box shows the model stored as the panel's `model` setting by the first page
+    blocked.wait_for_function("document.getElementById('model').value === 'my-model:1b'")
     blocked.fill("#model", "other-model")
     with blocked.expect_request(lambda r: r.method == "POST" and r.url.endswith("/api/v1/jobs")) as info:
         row(blocked, "a.pdf").get_by_role("button", name="Extract", exact=False).first.click()

@@ -40,6 +40,7 @@ const PATHS = {
   help: [circle(12, 12, 9), "M9.4 9.4a2.7 2.7 0 1 1 4 2.3c-1 .6-1.4 1.1-1.4 2.2", "M12 16.8h.01"],
   theme: [circle(12, 12, 8), "M12 4v16", "M12 4a8 8 0 0 1 0 16", "M15 9h2", "M15 12h2.5", "M15 15h2"],
   close: ["M6 6l12 12", "M18 6L6 18"],
+  fields: ["M4 4h16v5H4z", "M4 12h16v5H4z", "M4 20.5h9"],
 };
 
 export const ICON_NAMES = Object.keys(PATHS);

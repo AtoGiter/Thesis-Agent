@@ -40,7 +40,7 @@ def page(page_url):
     with sync_playwright() as p:
         browser = p.chromium.launch()
         pg = browser.new_page()
-        pg.goto(page_url)
+        pg.goto(page_url + "/#/papers")
         pg.wait_for_selector("#rows input[type=checkbox]")
         yield pg
         browser.close()

@@ -21,7 +21,7 @@ The new version adds tables to `data/thesis.db` and imports the old results once
 
 ## Start the server
 
-`.venv/bin/uvicorn thesis_agent.api.app:app --host 127.0.0.1 --port 8000` : starts the server on your Mac only (the path `thesis_agent.api.app:app` names the app). Open http://127.0.0.1:8000/health to see it is alive and http://127.0.0.1:8000/ for the papers page.
+`.venv/bin/uvicorn thesis_agent.api.app:app --host 127.0.0.1 --port 8000` : starts the server on your Mac only (the path `thesis_agent.api.app:app` names the app). Open http://127.0.0.1:8000/health to see it is alive, http://127.0.0.1:8000/ for the control panel and http://127.0.0.1:8000/#/papers for the papers page.
 
 `THESIS_PAPERS_DIR="/path/to/pdfs" .venv/bin/uvicorn ...` : starts the server with your papers folder preset (use the same options as above in place of `...`), so Scan folder needs no path typed.
 
@@ -40,7 +40,7 @@ The new version adds tables to `data/thesis.db` and imports the old results once
 | `ollama list` | shows the models downloaded on your Mac |
 | `ollama ps` | shows which model is loaded right now |
 
-Open http://127.0.0.1:8000/ while the server runs: the papers page (scan a folder, mark papers Confidential or OK to send). The page is plain ES modules and CSS under `thesis_agent/static/` (colours and sizes in `css/tokens.css`). While the server runs, http://127.0.0.1:8000/docs is FastAPI's built-in page that lists every API call and lets you try it.
+Open http://127.0.0.1:8000/#/papers while the server runs: the papers page (scan a folder, mark papers Confidential or OK to send). The page is plain ES modules and CSS under `thesis_agent/static/` (colours and sizes in `css/tokens.css`). While the server runs, http://127.0.0.1:8000/docs is FastAPI's built-in page that lists every API call and lets you try it.
 
 ## Config files
 
@@ -71,13 +71,15 @@ It answers with `{"id": 1}`. Look at progress with `curl http://127.0.0.1:8000/a
 
 **Stopping and resuming.** If the server stops during a job, the job is marked interrupted and a new job resumes the saved work. Start the server only when no command-line extraction is running; after a crash or restart the server marks leftover running jobs and runs as interrupted, and the next extraction resumes them.
 
+**The control panel (home page).** http://127.0.0.1:8000/ opens a black control panel drawn with symbols only; hover a symbol for half a second (or Tab to it) to see its word, and the "?" button lists every symbol in English and German. The big button in the middle talks to the assistant (the same microphone as the header button; the ring around it shows ready, listening, thinking, speaking, waiting for a yes, or an error, and stays still if your Mac is set to reduce motion). The keyboard symbol under it opens a box to type a question (Enter sends); answers appear below it. Left knob: answer language (A = English, Ä = German, arrows = automatic); levers: read answers aloud, read quotes aloud (wake word: coming soon). Right knob: rules only or thinking mode (planner: coming soon); levers: confirm before actions (always on), show sources open, planner (coming soon). Every change is saved at once and kept after a restart; if a save fails the switch moves back and the panel says why. The symbols at the top left open the Papers, Fields and Jobs pages. The model you type in the Model box on the Papers page is also stored as the default model for spoken and typed questions.
+
 **Ask about your papers.** The Ask box under the menu answers typed questions in English or German from the stored results only, with the quotes and pages under each answer ("Sources"; "The model's sources" when you edited the value). Nothing is changed or started without a Yes. Conversations live in memory and end after 30 minutes idle.
 
 **Ask by voice.** The microphone button (in the Ask panel, and a small one next to the menu) starts listening; press it again to send. Space or Enter toggles it, Escape stops the spoken answer. The page shows "I heard: ..." above the answer, which has the same quotes and Yes/No buttons as a typed one, and spoken and typed questions share one conversation. If voice is not available the button is disabled and the reason is shown next to it; typing keeps working. If the microphone is blocked, allow it in System Settings > Privacy & Security > Microphone.
 
 ## Reviewing and editing answers
 
-Start the server, open http://127.0.0.1:8000/ and press **View results** on an extracted paper. Under each field, click the arrow ("Based on N passages") to see the quotes and pages the answer comes from.
+Start the server, open http://127.0.0.1:8000/#/papers and press **View results** on an extracted paper. Under each field, click the arrow ("Based on N passages") to see the quotes and pages the answer comes from.
 
 On a paper's results page each answer has Approve, Edit and Add note buttons: your edit is shown instead of the model's answer (the model's original stays one click away under "model said"), and a field the model left empty can get your own note. A review never changes what the model said.
 

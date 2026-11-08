@@ -3,9 +3,14 @@
 import { el } from "./el.js";
 import { confirmCard } from "./confirm-card.js";
 
+// The panel's "Show sources" switch: whether a new answer's sources start open (the owner can still fold them).
+let sourcesOpen = false;
+export function setSourcesOpen(open) { sourcesOpen = !!open; }
+
 function sourceBlock(source) {
   const edited = source.backs === "model_value";
   const box = el("details", "source");
+  box.open = sourcesOpen;
   box.append(el("summary", null, (edited ? "The model's sources: " : "Sources: ") + source.paper + " — " + source.label));
   if (edited) box.append(el("p", "source-note", "You edited this value. These quotes do not back your edit; they back the model's answer."));
   for (const e of source.evidence) {

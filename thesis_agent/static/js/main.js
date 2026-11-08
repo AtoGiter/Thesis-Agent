@@ -4,11 +4,15 @@ import { resultsView } from "./views/results.js";
 import { jobsView } from "./views/jobs.js";
 import { fieldsView } from "./views/fields.js";
 import { iconSheetView } from "./views/icon-sheet.js";
+import { panelView } from "./views/panel.js";
+import { initTheme } from "./theme.js";
 import { mountJobBar } from "./components/job-bar.js";
 import { mountAskPanel } from "./components/ask-panel.js";
 import { mountVoiceButton } from "./components/voice-button.js";
 import { startVoice } from "./components/voice-controller.js";
 
+initTheme();
+register("panel", panelView);  // the home page: #/ (and any unknown route)
 register("papers", (params) => (params.id ? resultsView(params) : papersView(params)));
 register("fields", fieldsView);
 register("jobs", jobsView);

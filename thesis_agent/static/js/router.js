@@ -1,5 +1,5 @@
 const routes = new Map();
-const DEFAULT = "papers";
+const DEFAULT = "panel";  // #/ is the control panel; the Papers list is #/papers
 let unmount = null;
 let guard = null;  // a view with unsaved edits sets this: an async function resolving true when leaving is fine
 let current = location.hash;
