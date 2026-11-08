@@ -22,6 +22,9 @@ class Source:
     field: str
     label: str
     evidence: tuple[Evidence, ...]
+    # "value": the quotes back the value shown. "model_value": the owner edited the value, so these quotes back
+    # the MODEL's answer only and must be shown as the model's sources, never as backing the edit.
+    backs: str = "value"
 
 
 @dataclass(frozen=True)

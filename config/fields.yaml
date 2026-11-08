@@ -53,7 +53,7 @@ fields:
     label: Setting and sector
     group: model details
     question: "In which plant, building or industry is it applied or tested?"
-    aliases: [industry, case study, application, Branche, Sektor, Industrie, Anwendung, Fallstudie]
+    aliases: [industry, case study, application, setting, plant, Branche, Sektor, Industrie, Anwendung, Fallstudie, Standort, Anlage, Umgebung]
   - name: process_constraints
     label: Process constraints
     group: model details

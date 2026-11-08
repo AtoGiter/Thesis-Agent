@@ -28,11 +28,14 @@ _DE_WORDS = set(normalise(
     "einer mit von zu zum zur für über auf dem den des im wird werden wurde hat haben sind ich du sie gibt neu "
     "neues nutzt nutzen verwendet verwenden benutzt dieses diese diesem dieser fasse zusammen zusammenfassung "
     "hast gelesen bitte nummer auch oder aber kannst kann nenne zeige noch schon hilfe gelesen erste zweite "
-    "dritte morgen wetter ergebnisse löser welchen sagt steht").split())
+    "dritte morgen wetter ergebnisse löser welchen sagt steht eins zwei drei vier fünf sechs sieben acht neun "
+    "zehn").split()) - {"was"}  # "was" is English too
+# Words German shares with English ("solver", "results" in German speech, "Paper", "an") are not English
+# evidence, so they are left out here and "Solver Paper fünf" reads as German.
 _EN_WORDS = set(
-    "the and is not which what how who where why a an with of to for about on does do did use uses used this "
+    "the and is not which what how who where why a with of to for about on does do did use uses used this "
     "that it are have has you read new please summarise summarize summary number can or but show tell me "
-    "papers help first second third one two three tomorrow weather results solver say".split())
+    "help first second third one two three four five six seven eight nine ten tomorrow weather say".split())
 
 
 def detect_language(text: str) -> Literal["en", "de"]:
@@ -61,24 +64,37 @@ for _i, _w in enumerate(["ein"] + _DE_UNITS[1:]):
     _NUMBER_WORDS[f"{_w}undzwanzig"] = 21 + _i
 
 _NUM = r"(?:\d{1,4}|" + "|".join(sorted((re.escape(w) for w in _NUMBER_WORDS), key=len, reverse=True)) + r")"
-_KEYWORD = r"(?:papers?|nummer|number|nr|no|studie|study|artikel|article|dokument|document)"
+_KEYWORD = r"(?:papers?|nummer|number|studie|study|artikel|article|dokument|document)"
+# "no" and "nr" only with a dot or a digit after them, so "no one knows" is not paper 1.
 _NUMBER_REF = re.compile(
-    rf"(?:\b{_KEYWORD}\.?\s*#?\s*|#\s*)({_NUM})\b((?:\s*(?:,|and|und|or|oder|&)\s*{_NUM}\b)*)")
+    rf"(?:\b{_KEYWORD}\.?\s*#?\s*|\b(?:nr|no)(?:\.\s*|\s*#?\s*(?=\d))|#\s*)({_NUM})\b")
+_UNIT = (r"(?:hours?|h|min|minutes?|seconds?|s|days?|years?|stunden?|minuten?|sekunden?|tagen?|tage|jahren?|"
+         r"%|percent|prozent|kwh|mwh|gwh|kw|mw|eur|euro|euros|degrees?|grad|c)")
+_CONTINUATION = re.compile(rf"\s*(?:,|and|und|or|oder|&)\s*({_NUM})\b(?!\s*{_UNIT}\b)")
 
 
 def _to_int(token: str) -> int:
     return int(token) if token.isdigit() else _NUMBER_WORDS[token]
 
 
-def paper_numbers(text: str) -> list[int]:
-    """Paper numbers named in the text ("paper 5", "paper five", "Paper fünf", "Nummer 5", "papers 3 and 4")."""
-    found: list[int] = []
-    for m in _NUMBER_REF.finditer(normalise(text)):
-        for token in [m.group(1)] + re.findall(_NUM, m.group(2) or ""):
-            n = _to_int(token)
-            if n not in found:
-                found.append(n)
+def _number_refs(text: str) -> dict[int, bool]:
+    """{number: strong}. Strong: right after a paper keyword ("paper 5", "Nr. 5"). Weak: a continuation
+    ("papers 3 and 4"), which counts only when that paper exists and is never followed by a unit ("24 hours")."""
+    t = normalise(text)
+    found: dict[int, bool] = {}
+    for m in _NUMBER_REF.finditer(t):
+        found[_to_int(m.group(1))] = True
+        pos = m.end()
+        while (c := _CONTINUATION.match(t, pos)) is not None:
+            found.setdefault(_to_int(c.group(1)), False)
+            pos = c.end()
     return found
+
+
+def paper_numbers(text: str, strong_only: bool = False) -> list[int]:
+    """Paper numbers named in the text ("paper 5", "paper five", "Paper fünf", "Nummer 5", "papers 3 and 4").
+    `strong_only` leaves out continuation numbers (the caller reports only strong ones as missing papers)."""
+    return [n for n, strong in _number_refs(text).items() if strong or not strong_only]
 
 
 # ---- papers --------------------------------------------------------------------------------------
@@ -88,7 +104,13 @@ _STOP = set(normalise(
     "accepted manuscript which what does about have this that these those there their they your into used uses "
     "please tell show give summarise summarize summary limitations outlook read welche welcher welches welchen "
     "nutzt nutzen verwendet verwenden benutzt dieses diese diesem dieser fasse zusammen bitte gibt haben "
-    "werden wurde über nicht noch auch oder aber zeige nenne").split())
+    "werden wurde über nicht noch auch oder aber zeige nenne "
+    # domain words found in many titles: they name no particular paper
+    "energy energie control regelung optimal optimisation optimization optimierung model models modell predictive "
+    "heat waerme storage speicher system systems plant plants management building buildings power thermal "
+    "demand operation operations approach method methods analysis case review integrated smart data process "
+    "processes industrial industry efficiency efficient strategy strategies simulation").split())
+_PAPER_NOUN = re.compile(r"\b(?:paper|papers|study|studie|article|artikel|publication)\b")
 _THIS = re.compile(
     r"\b(?:it|its|this one|that one|this paper|that paper|this study|diese[smnr]? (?:paper|studie|artikel)|"
     r"das paper|dem paper|davon|darin)\b")
@@ -121,18 +143,32 @@ def resolve_papers(conn: sqlite3.Connection, text: str, last_paper_ids: list[int
     """Papers the text means, in this order of precedence: paper numbers (only ids that exist); "this paper"
     / "it" / "dieses Paper" (the last papers); distinctive title words of the file names (every paper with
     the highest overlap, so several rows mean the reference is ambiguous). Nothing named: []."""
-    numbers = paper_numbers(text)
-    if numbers:
-        return _rows(conn, numbers)
+    return resolve_papers_how(conn, text, last_paper_ids)[0]
+
+
+def resolve_papers_how(conn: sqlite3.Connection, text: str,
+                       last_paper_ids: list[int]) -> tuple[list[sqlite3.Row], str]:
+    """resolve_papers plus how they were found: "number", "last", "title" or "none". Only "title" with several
+    rows is ambiguous. A single weak title word (one overlapping token, no "paper"/"Studie" in the text) does
+    not beat the last papers: "the solver for the kiln" after talking about paper 2 stays with paper 2."""
+    refs = _number_refs(text)
+    if refs:
+        rows = [r for r in _rows(conn, list(refs))]
+        if rows or any(refs.values()):
+            return rows, "number"
     if last_paper_ids and refers_to_last(text):
-        return _rows(conn, list(last_paper_ids))
+        return _rows(conn, list(last_paper_ids)), "last"
     question = _question_tokens(text)
     if not question:
-        return []
+        return [], "none"
     scored = [(_overlap(question, _title_tokens(r["filename"])), r)
               for r in conn.execute("SELECT * FROM papers ORDER BY id")]
     best = max((s for s, _ in scored), default=0)
-    return [r for s, r in scored if best and s == best]
+    if not best:
+        return [], "none"
+    if best == 1 and last_paper_ids and not _PAPER_NOUN.search(normalise(text)):
+        return _rows(conn, list(last_paper_ids)), "last"
+    return [r for s, r in scored if s == best], "title"
 
 
 def _rows(conn: sqlite3.Connection, ids: list[int]) -> list[sqlite3.Row]:
@@ -146,9 +182,11 @@ def _rows(conn: sqlite3.Connection, ids: list[int]) -> list[sqlite3.Row]:
 
 # ---- "the second one" -----------------------------------------------------------------------------
 
-_ORDINALS = {"first": 1, "1st": 1, "second": 2, "2nd": 2, "third": 3, "3rd": 3,
-             "erste": 1, "zweite": 2, "dritte": 3, "last": -1, "letzte": -1}
-_ORDINAL = re.compile(r"\b(first|1st|second|2nd|third|3rd|last|(?:erst|zweit|dritt|letzt)e[nmrs]?)\b")
+_ORDINALS = {"first": 1, "1st": 1, "second": 2, "2nd": 2, "third": 3, "3rd": 3, "fourth": 4, "4th": 4,
+             "fifth": 5, "5th": 5, "erste": 1, "zweite": 2, "dritte": 3, "vierte": 4, "fuenfte": 5,
+             "last": -1, "letzte": -1}
+_ORDINAL = re.compile(r"\b(first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th|last|"
+                      r"(?:erst|zweit|dritt|viert|fuenft|letzt)e[nmrs]?)\b")
 _PICK_NUMBER = re.compile(rf"^(?:(?:the|die|das|der)\s+)?(?:(?:number|nummer|nr|no|option)\.?\s*#?\s*)?({_NUM})"
                           r"(?:\s+(?:one|bitte|please))?$")
 
@@ -172,6 +210,12 @@ def pick_option(text: str, options: list[str]) -> int | None:
     return None
 
 
+def looks_like_pick(text: str) -> bool:
+    """True for a short "the fourth one" / "number 7" / "das fünfte", even when no such option exists."""
+    t = normalise(text).strip(" .!?")
+    return bool((_ORDINAL.search(t) and len(t.split()) <= 4) or _PICK_NUMBER.match(t))
+
+
 # ---- fields --------------------------------------------------------------------------------------
 
 _GENERIC_LABEL_WORDS = {"and", "main", "system", "process", "setting", "future", "work", "details", "of", "the"}
@@ -189,11 +233,16 @@ def resolve_fields(text: str, fields: list[FieldSpec]) -> list[FieldSpec]:
     normalised; a plural or inflected ending is allowed). A match lying inside a longer match of another field
     is dropped ("prediction horizon" is the horizon, not forecasting). Returned in file order."""
     t = normalise(text)
-    spans: list[tuple[int, int, int]] = []  # (start, end, field index)
+    spans: list[tuple[int, int, int, bool]] = []  # (start, end, field index, matched without an ending)
     for i, f in enumerate(fields):
         for phrase in _phrases(f):
-            pattern = r"(?<![a-z0-9])" + r"[\s-]+".join(map(re.escape, phrase.split())) + _SUFFIX + r"(?![a-z0-9])"
-            spans += [(m.start(), m.end(), i) for m in re.finditer(pattern, t)]
-    kept = {i for s, e, i in spans
-            if not any(j != i and s2 <= s and e <= e2 and (e2 - s2) > (e - s) for s2, e2, j in spans)}
+            pattern = (r"(?<![a-z0-9])" + r"[\s-]+".join(map(re.escape, phrase.split())) + f"(?P<suffix>{_SUFFIX})"
+                       + r"(?![a-z0-9])")
+            spans += [(m.start(), m.end(), i, not m.group("suffix")) for m in re.finditer(pattern, t)]
+
+    def beaten(s, e, i, exact) -> bool:  # inside a longer match, or the same words matched exactly elsewhere
+        return any(j != i and s2 <= s and e <= e2 and ((e2 - s2) > (e - s) or (ex2 and not exact))
+                   for s2, e2, j, ex2 in spans)
+
+    kept = {i for s, e, i, exact in spans if not beaten(s, e, i, exact)}
     return [f for i, f in enumerate(fields) if i in kept]

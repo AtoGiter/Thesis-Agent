@@ -30,6 +30,17 @@ MESSAGES: dict[str, dict[str, str]] = {
         "and_more": "and {n} more",
         "or": "or",
         "and": "and",
+        "approved_mark": " (approved by you)",
+        "edited_mark": " (your edit; the model said {model})",
+        "edited_mark_spoken": " (your edit)",
+        "own_note_mark": " (your own note; not checked against the paper)",
+        "own_note_mark_spoken": " (your own note)",
+        "model_sources": "  The model's sources:",
+        "more_papers": "(and {n} more papers)",
+        "uses_what": "Which word should I look for? For example 'which papers use MILP?'",
+        "help_spoken": ("I answer questions about the extracted results: a field of a paper, a summary, the "
+                        "limitations, which papers use something, and what I have read. For example: which solver "
+                        "does paper 1 use?"),
         "help": ("I answer questions about the extracted results: a field of a paper (for example "
                  "'which solver does paper 1 use?'), a summary ('summarise paper 1'), its limitations or outlook, "
                  "which papers use something (for example 'which papers use MILP?') and which papers I have read."),
@@ -68,6 +79,17 @@ MESSAGES: dict[str, dict[str, str]] = {
         "and_more": "und {n} weitere",
         "or": "oder",
         "and": "und",
+        "approved_mark": " (von Ihnen bestätigt)",
+        "edited_mark": " (Ihre Änderung; das Modell sagte {model})",
+        "edited_mark_spoken": " (Ihre Änderung)",
+        "own_note_mark": " (Ihre eigene Notiz; nicht am Paper geprüft)",
+        "own_note_mark_spoken": " (Ihre eigene Notiz)",
+        "model_sources": "  Quellen des Modells:",
+        "more_papers": "(und {n} weitere Paper)",
+        "uses_what": "Nach welchem Wort soll ich suchen? Zum Beispiel „Welche Paper verwenden MILP?“",
+        "help_spoken": ("Ich beantworte Fragen zu den extrahierten Ergebnissen: ein Feld eines Papers, eine "
+                        "Zusammenfassung, die Einschränkungen, welche Paper etwas verwenden und was ich gelesen "
+                        "habe. Zum Beispiel: Welchen Solver nutzt Paper 1?"),
         "help": ("Ich beantworte Fragen zu den extrahierten Ergebnissen: ein Feld eines Papers (zum Beispiel "
                  "„Welchen Solver nutzt Paper 1?“ oder auf Englisch 'which solver does paper 1 use?'), eine "
                  "Zusammenfassung („Fasse Paper 1 zusammen“), Einschränkungen oder Ausblick, welche Paper etwas "

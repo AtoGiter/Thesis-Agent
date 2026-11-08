@@ -202,3 +202,132 @@ def test_message_tables_have_the_same_sentences_in_english_and_german():
     for key, en in MESSAGES["en"].items():
         de = MESSAGES["de"][key]
         assert sorted(re.findall(r"{(\w+)}", en)) == sorted(re.findall(r"{(\w+)}", de)), key
+
+
+# ---- review fix round ------------------------------------------------------------------------------
+
+def test_weak_title_word_keeps_the_last_paper(db):
+    a = ask(db, "what solver is used for the heat demand", last=[2])
+    assert a.text.startswith("Paper 2 does not state solver.") and a.paper_ids == (2,)
+
+
+def test_out_of_range_pick_asks_the_open_question_again(db):
+    q = ask(db, "which formulation does the MPC paper use")
+    again = ask(db, "the fourth one", clarification=q.clarification)
+    assert again.question == q.question and again.options == q.options
+    assert again.clarification == q.clarification and again.sources == ()
+    de = ask(db, "das fünfte", language="de", clarification=q.clarification)
+    assert de.question.startswith("Welches meinen Sie:") and de.clarification == q.clarification
+
+
+def test_field_question_about_all_papers_lists_each_read_paper(db):
+    a = ask(db, "which formulation do the papers use", last=[1])
+    assert "MILP with binary" in a.text and "Linear program" in a.text
+    assert {s.paper_id for s in a.sources} == {1, 2} and a.paper_ids == (1, 2)
+    de = ask(db, "Welchen Löser nutzen alle Paper?", language="de")
+    assert "Gurobi 9.5" in de.text and "Paper 2 macht keine Angabe zu Solver." in de.text
+
+
+def test_all_papers_list_is_capped_at_five(db):
+    names = [f.name for f in FIELDS]
+    for i in range(5, 12):
+        db.execute("INSERT INTO papers (id, sha256, path, filename) VALUES (?,?,?,?)", (i, f"s{i}", f"/p{i}", f"x{i}.pdf"))
+        rec = ExtractionRecord.empty(names)
+        rec.fields["solver"] = claim(f"Solver{i}", f"we use Solver{i}", 1)
+        done_run(db, i, rec)
+    a = ask(db, "which solver do all papers use")
+    assert len({s.paper_id for s in a.sources}) <= 5 and "and 4 more" in a.text  # 9 read papers, 5 shown
+    assert len(a.spoken) <= 280
+
+
+def test_spoken_help_is_its_own_short_text(db):
+    for lang, word in (("en", "help"), ("de", "Hilfe")):
+        h = ask(db, word, language=lang)
+        assert len(h.spoken) <= 280 and h.spoken[-1] in ".?!" and not h.spoken.endswith("…")
+        assert h.spoken != h.text and len(h.text) > len(h.spoken)
+
+
+def test_which_papers_use_it_asks_what_to_look_for(db):
+    for text, lang in (("which papers use it", "en"), ("which papers use x?", "en"), ("Welche Paper verwenden es?", "de"),
+                       ("which papers use that", "en"), ("Welche Paper nutzen das?", "de")):
+        a = ask(db, text, language=lang)
+        assert a.question and a.sources == (), text
+    assert ask(db, "which papers use it").question.startswith("Which word should I look for?")
+
+
+# ---- reviewed values (the owner's review wins, the model's sources stay labelled as the model's) -------
+
+from thesis_agent.store.reviews import add_own_note, add_review, claim_ids  # noqa: E402
+from thesis_agent.store.runs import current_run  # noqa: E402
+
+
+def _cid(conn, paper_id, field):
+    fields, lims = claim_ids(conn, current_run(conn, paper_id)["id"])
+    return lims[0] if field == "limitation" else fields[field]
+
+
+def test_edited_value_is_shown_as_your_edit_with_the_model_value_and_model_sources(db):
+    add_review(db, _cid(db, 1, "solver"), "edit", edited_value="HiGHS")
+    a = ask(db, "which solver does paper 1 use")
+    assert "Solver: HiGHS (your edit; the model said Gurobi 9.5)" in a.text
+    assert "The model's sources:" in a.text and "we use Gurobi 9.5" in a.text
+    assert a.text.index("The model's sources:") < a.text.index("we use Gurobi 9.5")
+    (src,) = a.sources
+    assert src.backs == "model_value" and src.evidence[0].quote == "we use Gurobi 9.5"
+    assert "HiGHS" in a.spoken and "your edit" in a.spoken and "we use" not in a.spoken
+    de = ask(db, "Welchen Löser nutzt Paper 1?", language="de")
+    assert "Solver: HiGHS (Ihre Änderung; das Modell sagte Gurobi 9.5)" in de.text
+    assert "Quellen des Modells:" in de.text and "Ihre Änderung" in de.spoken
+
+
+def test_approved_value_is_marked_and_keeps_its_sources(db):
+    add_review(db, _cid(db, 1, "solver"), "approve")
+    a = ask(db, "which solver does paper 1 use")
+    assert "Solver: Gurobi 9.5 (approved by you)" in a.text and a.sources[0].backs == "value"
+    assert "The model's sources:" not in a.text and "approved by you" in a.spoken
+    de = ask(db, "Welchen Löser nutzt Paper 1?", language="de")
+    assert "Solver: Gurobi 9.5 (von Ihnen bestätigt)" in de.text
+
+
+def test_edit_after_approve_and_approve_after_edit_both_show_the_edit(db):
+    cid = _cid(db, 1, "solver")
+    add_review(db, cid, "approve")
+    add_review(db, cid, "edit", edited_value="HiGHS")
+    add_review(db, cid, "approve")
+    a = ask(db, "which solver does paper 1 use")
+    assert "HiGHS (your edit; the model said Gurobi 9.5)" in a.text and a.sources[0].backs == "model_value"
+
+
+def test_a_note_alone_leaves_the_model_value_unmarked(db):
+    """There is no reject or clear action: a note is the only review that is neither edit nor approve."""
+    add_review(db, _cid(db, 1, "solver"), "note", note="check this")
+    a = ask(db, "which solver does paper 1 use")
+    assert "Solver: Gurobi 9.5\n" in a.text and "your edit" not in a.text and "approved" not in a.text
+    assert a.sources[0].backs == "value"
+
+
+def test_own_note_is_shown_as_not_quote_verified_and_without_sources(db):
+    add_own_note(db, current_run(db, 2)["id"], "solver", "CPLEX, says the appendix")
+    a = ask(db, "which solver does paper 2 use")
+    assert "Solver: CPLEX, says the appendix (your own note; not checked against the paper)" in a.text
+    assert a.sources == () and "your own note" in a.spoken
+    de = ask(db, "Welchen Löser nutzt Paper 2?", language="de")
+    assert "(Ihre eigene Notiz; nicht am Paper geprüft)" in de.text
+    add_review(db, _cid_own(db, 2, "solver"), "edit", edited_value="CPLEX 12")
+    assert "Solver: CPLEX 12 (your own note; not checked against the paper)" in ask(db, "which solver does paper 2 use").text
+
+
+def _cid_own(conn, paper_id, field):
+    from thesis_agent.store.reviews import own_notes
+    return own_notes(conn, current_run(conn, paper_id)["id"])[field][0]
+
+
+def test_edited_limitation_and_search_use_the_reviewed_value(db):
+    add_review(db, _cid(db, 1, "limitation"), "edit", edited_value="Tested on one kiln only")
+    lim = ask(db, "what are the limitations of paper 1")
+    assert "Tested on one kiln only (your edit; the model said Only one plant was tested)" in lim.text
+    assert lim.sources[0].backs == "model_value"
+    found = ask(db, "which papers mention one kiln")
+    assert found.sources and found.sources[0].backs == "model_value" and "your edit" in found.text
+    add_review(db, _cid(db, 1, "solver"), "edit", edited_value="HiGHS")
+    assert ask(db, "which papers use Gurobi").sources == ()  # the owner's edit replaced it

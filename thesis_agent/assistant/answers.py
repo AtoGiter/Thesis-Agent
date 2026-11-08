@@ -8,17 +8,22 @@ from dataclasses import dataclass, field
 from pathlib import PurePath
 
 from thesis_agent.assistant.messages import join_names, msg
-from thesis_agent.assistant.resolve import (detect_language, normalise, paper_numbers, pick_option,
-                                            refers_to_last, resolve_fields, resolve_papers)
+from thesis_agent.assistant.resolve import (detect_language, looks_like_pick, normalise, paper_numbers, pick_option,
+                                            resolve_fields, resolve_papers_how)
 from thesis_agent.assistant.types import Answer, Clarification, Source
-from thesis_agent.core.schema import Claim, ExtractionRecord
+from thesis_agent.assistant.values import RunValues, Value, run_values
 from thesis_agent.fields import FieldSpec
-from thesis_agent.store.runs import current_run, load_record
+from thesis_agent.store.runs import current_run
 
 SPOKEN_MAX = 280
 MAX_OPTIONS = 3
 MAX_SPOKEN_NAMES = 3
+MAX_ALL_PAPERS = 5
 SUMMARY_FIELDS = ("contribution", "main_results", "methodology")
+_PRONOUNS = {"it", "its", "this", "that", "them", "these", "those", "they", "one", "es", "das", "dies", "diese",
+             "dieses", "sie", "ihn", "ihm", "etwas", "something", "what", "was"}
+_ALL_PAPERS = re.compile(r"\b(?:the papers|all (?:the |of the )?papers|each paper|every paper|all of them|"
+                         r"alle (?:die )?paper\w*|allen paper\w*|die paper|jedes paper|den papern)\b")
 
 _HELP = re.compile(r"^(?:help|hilfe)\b|\bwhat can (?:you|i) (?:do|ask|answer)\b|\bwas kannst du\b|"
                    r"\bwas kann ich (?:fragen|tun)\b")
@@ -59,13 +64,17 @@ def answer(conn: sqlite3.Connection, text: str, fields: list[FieldSpec], languag
         picked = pick_option(text, [r["filename"] for r in rows])
         if picked is not None:
             return _paper_question(conn, clarification.text, fields, lang, last, forced=[rows[picked]])
+        if rows and looks_like_pick(text):  # "the fourth one" of three: ask the same question again
+            return _which_one(clarification.text, rows, lang, last)
     t = normalise(text)
     if _HELP.search(t):
-        return _plain(msg(lang, "help"), lang, last)
+        return _plain(msg(lang, "help"), lang, last, spoken=msg(lang, "help_spoken"))
     if _READ.search(t):
         return _read_list(conn, lang, last)
     term = _uses_term(text)
-    if term:
+    if term is not None:
+        if _vague(term):
+            return _ask(msg(lang, "uses_what"), lang, last)
         return _uses(conn, term, fields, lang, last)
     return _paper_question(conn, text, fields, lang, last)
 
@@ -78,9 +87,11 @@ def _paper_question(conn, text, fields, lang, last, forced=None) -> Answer:
     wanted = resolve_fields(text, fields) if intent is None else []
     if intent is None and wanted:
         intent = "fields"
-    numbers = [] if forced else paper_numbers(text)
-    rows = forced or resolve_papers(conn, text, list(last))
+    numbers = [] if forced else paper_numbers(text, strong_only=True)
+    rows, how = (forced, "forced") if forced else resolve_papers_how(conn, text, list(last))
     missing = [n for n in numbers if n not in {r["id"] for r in rows}]
+    if intent is not None and how in ("none", "last", "title") and _ALL_PAPERS.search(t):
+        return _all_papers(conn, intent, wanted, fields, lang, last)
     if not rows:
         if missing:
             return _plain(msg(lang, "no_such_paper", id=missing[0]), lang, last)
@@ -89,17 +100,35 @@ def _paper_question(conn, text, fields, lang, last, forced=None) -> Answer:
         rows = _rows(conn, list(last))
         if not rows:
             return _ask(msg(lang, "which_paper"), lang, last)
-    elif len(rows) > 1 and not forced and not numbers and not (last and refers_to_last(text)):
-        shown = rows[:MAX_OPTIONS]
-        names = [r["filename"] for r in shown]
-        return _ask(msg(lang, "which_one", options=join_names(lang, names, "or")), lang, last,
-                    options=tuple(names), clarification=Clarification(text, tuple(r["id"] for r in shown)),
-                    spoken=msg(lang, "which_one", options=join_names(lang, [_spoken_name(r) for r in shown], "or")))
+    elif len(rows) > 1 and how == "title":
+        return _which_one(text, rows[:MAX_OPTIONS], lang, last)
     if intent is None:
         return _ask(msg(lang, "what_about", id=rows[0]["id"]), lang, tuple(r["id"] for r in rows))
     blocks = [_about(conn, row, intent, wanted, fields, lang) for row in rows]
     blocks += [_Block(msg(lang, "no_such_paper", id=n), msg(lang, "no_such_paper", id=n)) for n in missing]
     return _combine(blocks, lang, tuple(r["id"] for r in rows))
+
+
+def _which_one(text: str, shown: list[sqlite3.Row], lang: str, last) -> Answer:
+    names = [r["filename"] for r in shown]
+    return _ask(msg(lang, "which_one", options=join_names(lang, names, "or")), lang, last,
+                options=tuple(names), clarification=Clarification(text, tuple(r["id"] for r in shown)),
+                spoken=msg(lang, "which_one", options=join_names(lang, [_spoken_name(r) for r in shown], "or")))
+
+
+def _all_papers(conn, intent: str, wanted: list[FieldSpec], fields: list[FieldSpec], lang: str, last) -> Answer:
+    """A question about every paper ("which solver do the papers use"): one short block per read paper, at
+    most five, then "and N more"."""
+    papers = conn.execute("SELECT * FROM papers ORDER BY id").fetchall()
+    read = [r for r in papers if current_run(conn, r["id"]) is not None]
+    if not read:
+        return _plain(msg(lang, "read_none", total=len(papers)) if papers else msg(lang, "no_papers"), lang, last)
+    shown = read[:MAX_ALL_PAPERS]
+    blocks = [_about(conn, row, intent, wanted, fields, lang) for row in shown]
+    if len(read) > len(shown):
+        more = msg(lang, "more_papers", n=len(read) - len(shown))
+        blocks.append(_Block(more, more))
+    return _combine(blocks, lang, tuple(r["id"] for r in shown))
 
 
 def _about(conn, row, intent: str, wanted: list[FieldSpec], fields: list[FieldSpec], lang: str) -> _Block:
@@ -108,7 +137,7 @@ def _about(conn, row, intent: str, wanted: list[FieldSpec], fields: list[FieldSp
     if run is None:
         line = msg(lang, "not_read", id=pid)
         return _Block(line, line)
-    record = load_record(conn, run["id"])
+    record = run_values(conn, run["id"])
     if intent == "limitations":
         return _limitations(row, record, lang)
     if intent == "summary":
@@ -125,33 +154,62 @@ def _about(conn, row, intent: str, wanted: list[FieldSpec], fields: list[FieldSp
                   [s for p in parts for s in p.sources])
 
 
-def _field_block(row, record: ExtractionRecord, f: FieldSpec, lang: str, short: bool = False) -> _Block:
-    claim = _verified(record.fields.get(f.name))
-    if claim is None:
+def _field_block(row, record: RunValues, f: FieldSpec, lang: str, short: bool = False) -> _Block:
+    v = record.fields.get(f.name)
+    if v is None:
         line = msg(lang, "not_stated", id=row["id"], label=_label(f.label, lang))
         return _Block(line, line)
-    src = Source(row["id"], row["filename"], f.name, f.label, tuple(claim.evidence))
+    src = _source(row, f.name, f.label, v)
+    shown, said = _shown(v, lang), _shown(v, lang, spoken=True)
     if short:
-        head = msg(lang, "value_short", label=f.label, value=claim.value)
-        spoken = head
+        head = msg(lang, "value_short", label=f.label, value=shown)
+        spoken = msg(lang, "value_short", label=f.label, value=said)
     else:
-        head = msg(lang, "value", paper=_paper(row, lang), label=f.label, value=claim.value)
-        spoken = msg(lang, "value", paper=_paper_short(row, lang), label=f.label, value=claim.value)
-    return _Block(head + "\n" + _quotes(src, lang), spoken, [src])
+        head = msg(lang, "value", paper=_paper(row, lang), label=f.label, value=shown)
+        spoken = msg(lang, "value", paper=_paper_short(row, lang), label=f.label, value=said)
+    return _Block(_with_quotes(head, src, lang), spoken, [src] if src else [])
 
 
-def _limitations(row, record: ExtractionRecord, lang: str) -> _Block:
-    claims = [c for c in map(_verified, record.limitations) if c is not None]
-    if not claims:
+def _limitations(row, record: RunValues, lang: str) -> _Block:
+    if not record.limitations:
         line = msg(lang, "not_stated", id=row["id"], label=msg(lang, "limitations_label"))
         return _Block(line, line)
     label = msg(lang, "limitation_field")
-    sources = [Source(row["id"], row["filename"], "limitation", label, tuple(c.evidence)) for c in claims]
     lines = [msg(lang, "limitations_head", paper=_paper(row, lang))]
-    for c, s in zip(claims, sources):
-        lines += [msg(lang, "item", value=c.value), _quotes(s, lang)]
-    spoken = _say([msg(lang, "limitations_head", paper=_paper_short(row, lang))] + [c.value for c in claims])
+    sources: list[Source] = []
+    for v in record.limitations:
+        src = _source(row, "limitation", label, v)
+        lines.append(_with_quotes(msg(lang, "item", value=_shown(v, lang)), src, lang))
+        sources += [src] if src else []
+    spoken = _say([msg(lang, "limitations_head", paper=_paper_short(row, lang))]
+                  + [_shown(v, lang, spoken=True) for v in record.limitations])
     return _Block("\n".join(lines), spoken, sources)
+
+
+def _shown(v: Value, lang: str, spoken: bool = False) -> str:
+    """The value with the owner's mark: approved, your edit (with the model's value on screen), own note."""
+    if v.state == "approved":
+        return v.text + msg(lang, "approved_mark")
+    if v.state == "edited":
+        return v.text + (msg(lang, "edited_mark_spoken") if spoken else msg(lang, "edited_mark", model=v.model_value))
+    if v.state == "own_note":
+        return v.text + msg(lang, "own_note_mark_spoken" if spoken else "own_note_mark")
+    return v.text
+
+
+def _source(row, name: str, label: str, v: Value) -> Source | None:
+    """Only verified quotes become sources; for an edit they are marked as backing the model's value."""
+    if not v.evidence:
+        return None
+    return Source(row["id"], row["filename"], name, label, v.evidence,
+                  backs="model_value" if v.state == "edited" else "value")
+
+
+def _with_quotes(line: str, src: Source | None, lang: str) -> str:
+    if src is None:
+        return line
+    head = [msg(lang, "model_sources")] if src.backs == "model_value" else []
+    return "\n".join([line] + head + [_quotes(src, lang)])
 
 
 # ---- across papers -----------------------------------------------------------------------------------
@@ -161,9 +219,16 @@ def _uses_term(text: str) -> str | None:
         m = pattern.search(text.strip())
         if m:
             term = _ARTICLE.sub("", m.group("term").strip().strip("?.!\"'“”„ ").strip())
-            term = " ".join(term.split())
-            return term or None
+            return " ".join(term.split())
     return None
+
+
+def _vague(term: str) -> bool:
+    """Too short or a pronoun ("which papers use it"): ask what to look for. Two-letter acronyms in capitals
+    (PV, AI) are allowed."""
+    if term.casefold() in _PRONOUNS:
+        return True
+    return len(term) < 2 or (len(term) == 2 and not term.isupper())
 
 
 def _uses(conn, term: str, fields: list[FieldSpec], lang: str, last) -> Answer:
@@ -175,15 +240,14 @@ def _uses(conn, term: str, fields: list[FieldSpec], lang: str, last) -> Answer:
         run = current_run(conn, row["id"])
         if run is None:
             continue
-        record = load_record(conn, run["id"])
-        found = [(name, labels.get(name, name), c) for name, c in record.fields.items()]
-        found += [("limitation", msg(lang, "limitation_field"), c) for c in record.limitations]
-        checked = [(n, lab, _verified(c)) for n, lab, c in found]
-        hits = [(n, lab, c) for n, lab, c in checked if c is not None and needle in c.value.casefold()]
-        for name, label, c in hits:
-            src = Source(row["id"], row["filename"], name, label, tuple(c.evidence))
-            line = msg(lang, "value", paper=_paper(row, lang), label=label, value=c.value)
-            blocks.append(_Block(line + "\n" + _quotes(src, lang), "", [src]))
+        record = run_values(conn, run["id"])
+        found = [(name, labels.get(name, name), v) for name, v in record.fields.items()]
+        found += [("limitation", msg(lang, "limitation_field"), v) for v in record.limitations]
+        hits = [(n, lab, v) for n, lab, v in found if needle in v.text.casefold()]
+        for name, label, v in hits:
+            src = _source(row, name, label, v)
+            line = msg(lang, "value", paper=_paper(row, lang), label=label, value=_shown(v, lang))
+            blocks.append(_Block(_with_quotes(line, src, lang), "", [src] if src else []))
         if hits:
             papers.append(row)
     if not papers:
@@ -219,13 +283,6 @@ def _read_list(conn, lang: str, last) -> Answer:
 
 
 # ---- helpers ---------------------------------------------------------------------------------------
-
-def _verified(claim: Claim | None) -> Claim | None:
-    """Only code-verified claims with a value and at least one quote are ever shown."""
-    if claim is None or not claim.verified or not claim.value.strip() or not claim.evidence:
-        return None
-    return claim
-
 
 def _rows(conn, ids: list[int]) -> list[sqlite3.Row]:
     return [r for i in ids if (r := conn.execute("SELECT * FROM papers WHERE id = ?", (i,)).fetchone()) is not None]
@@ -277,8 +334,8 @@ def _combine(blocks: list[_Block], lang: str, paper_ids: tuple[int, ...]) -> Ans
                   language=lang, sources=tuple(s for b in blocks for s in b.sources), paper_ids=paper_ids)
 
 
-def _plain(text: str, lang: str, paper_ids) -> Answer:
-    return Answer(text=text, spoken=_shorten(text), language=lang, paper_ids=tuple(paper_ids))
+def _plain(text: str, lang: str, paper_ids, spoken: str | None = None) -> Answer:
+    return Answer(text=text, spoken=_shorten(spoken or text), language=lang, paper_ids=tuple(paper_ids))
 
 
 def _ask(question: str, lang: str, paper_ids, options: tuple[str, ...] = (),
