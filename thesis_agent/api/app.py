@@ -14,7 +14,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from thesis_agent.config import Settings, get_settings
 from thesis_agent.store.db import connect
 from thesis_agent.fields import ConfigError, load_fields
-from thesis_agent.stages.prompts import load_template
+from thesis_agent.stages.prompts import THINKING_PLACEHOLDERS, load_template
 from thesis_agent.api.routes_jobs import routes as job_routes
 from thesis_agent.api.routes_models import routes as model_routes
 from thesis_agent.api.routes_review import routes as review_routes
@@ -23,6 +23,7 @@ from thesis_agent.api.routes_fields import routes as field_routes
 from thesis_agent.api.routes_export import routes as export_routes
 from thesis_agent.api.actions import execute_action
 from thesis_agent.api.routes_assistant import routes as assistant_routes, voice_routes
+from thesis_agent.api.thinking import ThinkingJobs
 from thesis_agent.assistant.answers import answer
 from thesis_agent.jobs.runner import JobRunner
 from thesis_agent.providers.base import LLMProvider
@@ -52,6 +53,7 @@ def create_app(settings: Settings | None = None,
         try:
             yield
         finally:
+            app.state.thinking.cancel_all()
             app.state.jobs.stop()
 
     app = FastAPI(title="Thesis Agent", lifespan=lifespan)
@@ -60,6 +62,11 @@ def create_app(settings: Settings | None = None,
     app.state.http_transport = None  # tests set an httpx.MockTransport so no real Ollama is contacted
     app.state.fields = load_fields(app.state.settings.fields_path)  # ConfigError stops the server at start
     app.state.template = load_template(app.state.settings.template_path)  # ConfigError stops the server at start
+    app.state.thinking_template = load_template(app.state.settings.thinking_template_path,
+                                                THINKING_PLACEHOLDERS)  # ConfigError stops the server at start
+    # The thinking layer: provider from the registry and Settings, policy per paper (api/thinking.py).
+    app.state.thinking = ThinkingJobs(lambda: app.state.settings, lambda: app.state.fields,
+                                      lambda: app.state.thinking_template)
 
     # the spoken-reply limit is the one setting; tests inject a fake assistant
     app.state.answer_fn = partial(answer, spoken_max=app.state.settings.voice_max_spoken_chars)

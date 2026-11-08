@@ -8,18 +8,26 @@ The assistant only reads stored results. A pending action is carried out by `app
 runner, api/actions.py) only after an explicit yes/ja; an extraction uses the model the page chose (AskIn.model,
 remembered per conversation) or settings.llm_model, and without either the owner is asked to choose one.
 Tests inject `app.state.answer_fn` (a fake assistant), `app.state.execute_action` and `app.state.voice_service`.
+An answer with `needs_thinking` starts a thinking job (`app.state.thinking`, api/thinking.py) and returns at once
+with its id and "Let me think about that."; the page polls /api/v1/ask/thinking/{id}. The job runs without the
+conversation lock, so the same conversation can be used while it runs; one job at a time (a typed second one is
+a 409, a spoken one hears the same sentence).
 """
 import re
 import threading
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Response
 
-from thesis_agent.api.schemas import AskIn, AskOut, ConfirmIn, VoiceResultOut, VoiceStartIn, VoiceStartOut, VoiceStatusOut
+from thesis_agent.api.schemas import (AskIn, AskOut, ConfirmIn, ThinkingOut, VoiceResultOut, VoiceStartIn, VoiceStartOut,
+                                      VoiceStatusOut)
+from thesis_agent.api.thinking import ThinkingBusy, ThinkingUnavailable
+from thesis_agent.assistant.messages import msg
 from thesis_agent.assistant.actions import choose_model_answer
 from thesis_agent.assistant.conversation import ConversationRegistry
 from thesis_agent.assistant.resolve import detect_language
+from thesis_agent.assistant.thinking import is_stop_thinking
 from thesis_agent.assistant.types import Answer, Clarification
 from thesis_agent.store.db import connect
 from thesis_agent.voice.service import (
@@ -29,6 +37,7 @@ from thesis_agent.voice.session import AgentReply, PendingAction, VoiceSession
 
 NOTHING_TO_CONFIRM = "There is nothing to confirm."
 EXPIRED = "This conversation has expired. Please ask again."
+NO_THINKING = "There is no such thinking job (it may have been forgotten). Please ask again."
 # Only these words (and digits) keep the previous language: yes/no and picking an option. Anything else is
 # detected from its own text, so a short real question in the other language is answered in that language.
 FOLLOW_UP_WORDS = {
@@ -48,6 +57,9 @@ class Dialogue:
     answer: Answer | None = None  # the assistant's answer of the turn in progress
     conn: object = None  # the current request's read connection
     model: str | None = None  # the model the page last sent (typed turns); voice turns reuse it
+    thinking_id: str | None = None  # the thinking job started by the turn in progress
+    thinking_busy: bool = False  # the turn in progress asked to think while another job was running
+    last_thinking_id: str | None = None  # this conversation's latest thinking job (a typed "cancel" stops it)
 
 
 def _language(dialogue: Dialogue, text: str, heard_as: str | None = None) -> str:
@@ -70,6 +82,11 @@ def routes(get_conn, state, clock=None) -> APIRouter:
 
         def agent(text: str, language: str) -> AgentReply:
             d = holder[0]
+            if state.thinking.running(d.last_thinking_id) and is_stop_thinking(text):
+                state.thinking.cancel(d.last_thinking_id)
+                said = msg(language, "thinking_stopped")
+                d.answer = Answer(text=said, spoken=said, language=language, paper_ids=tuple(d.last_paper_ids))
+                return AgentReply(said, None, spoken=said)
             ans = state.answer_fn(d.conn, text, state.fields, language, d.last_paper_ids, d.clarification)
             pending = ans.pending_action
             payload = dict(pending.payload) if pending else {}
@@ -79,6 +96,8 @@ def routes(get_conn, state, clock=None) -> APIRouter:
                     ans, pending = choose_model_answer(ans.language, ans.paper_ids), None
                 else:
                     payload["model"] = model  # fixed now: the yes runs exactly what was asked
+            if getattr(ans, "needs_thinking", False):
+                ans = start_thinking(d, ans, text)
             d.answer = ans
             d.last_paper_ids = list(ans.paper_ids)
             d.clarification = ans.clarification
@@ -93,23 +112,38 @@ def routes(get_conn, state, clock=None) -> APIRouter:
         holder.append(d)
         return d
 
-    def turn(cid: str, d: Dialogue, text: str, language: str, conn) -> dict:
+    def start_thinking(d: Dialogue, ans: Answer, text: str) -> Answer:
+        """Hand the question to the thinking layer; the reply says so, or carries the plain note why not."""
+        lang = ans.language
+        try:
+            d.thinking_id = d.last_thinking_id = state.thinking.start(text, lang, d.last_paper_ids, d.model)
+        except ThinkingBusy as e:
+            d.thinking_busy = True
+            return replace(ans, text=str(e), spoken=str(e), needs_thinking=False)
+        except ThinkingUnavailable as e:
+            full = f"{ans.text}\n{e}"
+            return replace(ans, text=full, spoken=f"{ans.spoken} {e}", needs_thinking=False)
+        said = msg(lang, "thinking_start")
+        return replace(ans, text=said, spoken=said)
+
+    def turn(cid: str, d: Dialogue, text: str, language: str, conn, typed: bool = False) -> dict:
         conn.execute("PRAGMA query_only=ON")  # asking never writes
-        d.conn, d.answer = conn, None
+        d.conn, d.answer, d.thinking_id, d.thinking_busy = conn, None, None, False
         try:
             result = d.session.handle_text(text, language)
         finally:
             d.conn = None
             d.session.state = "idle"  # nothing is spoken; the session is never left "speaking"
         d.language = result.language
+        if typed and d.thinking_busy:
+            raise HTTPException(409, msg(result.language, "thinking_busy"))
         ans, pending = d.answer, d.session.pending
-        sources = [{"paper_id": s.paper_id, "paper": s.paper, "field": s.field, "label": s.label, "backs": s.backs,
-                    "evidence": [{"quote": e.quote, "page": e.page} for e in s.evidence]}
-                   for s in (ans.sources if ans else ())]
+        sources = [_source_out(s) for s in (ans.sources if ans else ())]
         return {"conversation_id": cid, "language": result.language, "text": result.display_text,
                 "spoken": result.spoken_text, "sources": sources,
                 "question": ans.question if ans else None, "options": list(ans.options) if ans else [],
-                "pending_action": {"description": pending.description} if pending else None}
+                "pending_action": {"description": pending.description} if pending else None,
+                "thinking": {"id": d.thinking_id} if d.thinking_id else None}
 
     def answer_text(conversation_id: str | None, text: str, conn, heard_as: str | None = None,
                     model: str | None = None, typed: bool = False) -> dict:
@@ -119,7 +153,7 @@ def routes(get_conn, state, clock=None) -> APIRouter:
         with registry.lock_for(cid):
             if typed:
                 d.model = model or None
-            return turn(cid, d, text, _language(d, text, heard_as), conn)
+            return turn(cid, d, text, _language(d, text, heard_as), conn, typed=typed)
 
     state.voice_dialogues = VoiceDialogues(registry, new_dialogue, answer_text,
                                            lambda: connect(state.settings.db_path, check_same_thread=False))
@@ -144,7 +178,30 @@ def routes(get_conn, state, clock=None) -> APIRouter:
                 raise HTTPException(409, NOTHING_TO_CONFIRM)
             return turn(cid, d, "yes" if body.confirm else "no", d.language or "en", conn)
 
+    @router.get("/ask/thinking/{job_id}", response_model=ThinkingOut)
+    def thinking_result(job_id: str) -> dict:
+        try:
+            return _thinking_out(state.thinking.get(job_id))
+        except KeyError:
+            raise HTTPException(404, NO_THINKING) from None
+
+    @router.post("/ask/thinking/{job_id}/cancel", response_model=ThinkingOut)
+    def thinking_cancel(job_id: str) -> dict:
+        try:
+            return _thinking_out(state.thinking.cancel(job_id))
+        except KeyError:
+            raise HTTPException(404, NO_THINKING) from None
+
     return router
+
+
+def _thinking_out(view: dict) -> dict:
+    return {**view, "sources": [_source_out(s) for s in view["sources"]]}
+
+
+def _source_out(s) -> dict:
+    return {"paper_id": s.paper_id, "paper": s.paper, "field": s.field, "label": s.label, "backs": s.backs,
+            "evidence": [{"quote": e.quote, "page": e.page} for e in s.evidence]}
 
 
 class VoiceDialogues:

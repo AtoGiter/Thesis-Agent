@@ -124,7 +124,9 @@ def test_foreign_origin_refused_on_ask_and_confirm(env):
 def test_ask_keys_pinned(env):
     _, app, client = env
     body = client.post("/api/v1/ask", json={"text": "what solver does paper 1 use?"}).json()
-    assert set(body) == {"conversation_id", "language", "text", "spoken", "sources", "question", "options", "pending_action"}
+    assert set(body) == {"conversation_id", "language", "text", "spoken", "sources", "question", "options", "pending_action",
+                         "thinking"}
+    assert body["thinking"] is None
     assert set(body["sources"][0]) == {"paper_id", "paper", "field", "label", "backs", "evidence"}
     assert body["sources"][0]["backs"] == "value"
     app.state.answer_fn = _fake([], [_pending_answer()])

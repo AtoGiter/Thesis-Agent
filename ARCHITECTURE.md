@@ -52,6 +52,7 @@ Parsed PDF text is cached under `data/cache/`.
 
 - `config/fields.yaml`: the questions asked of every paper (name, label, group, question, optional hint, enabled). Edited on the Fields page or by hand.
 - `config/prompts/system.md`: the instructions sent to the model. It must contain the placeholders `{fields}` and `{sectors}`, which the code fills in.
+- `config/prompts/thinking.md`: the instructions for the thinking layer. It must contain `{material}` and `{language}`.
 - `config/pipeline.yaml`: which provider and model, timeout, context size, text per call, page limit.
 
 Order of precedence for a setting: a `THESIS_...` environment variable, then the `.env` file, then `config/pipeline.yaml`, then the built-in default in `thesis_agent/config.py`. A missing file means defaults; a broken file stops the command-line run, the server and each job with a plain message that names the file. Run `.venv/bin/python -m thesis_agent.check_config` to check all three files at once (`scripts/check` does this before the tests).
@@ -88,7 +89,7 @@ A provider is a model backend. Write a class with `name`, `model`, `remote` and 
 
 ### Change a setting
 
-1. Edit `config/pipeline.yaml` (provider, model, think, timeout_s, num_ctx, chunk_chars, max_pages, ollama_host) and restart the app. Unknown keys are refused.
+1. Edit `config/pipeline.yaml` (provider, model, think, timeout_s, num_ctx, chunk_chars, max_pages, ollama_host, and the thinking settings thinking_enabled, thinking_provider, thinking_model, thinking_max_context_chars) and restart the app. Unknown keys are refused.
 2. A `THESIS_...` environment variable (for example `THESIS_MAX_PAGES`) wins over the file; order: environment, `.env`, `config/pipeline.yaml`, built-in defaults.
 3. To add a new setting: add its key and check to `thesis_agent/pipeline.py`, and the matching field to `thesis_agent/config.py` (also in `PIPELINE_FIELDS`).
 4. Tests: `tests/test_pipeline.py`, and `.venv/bin/python -m thesis_agent.check_config` (`tests/test_check_config.py`).
@@ -144,6 +145,25 @@ Every colour, size, radius, font and spacing value is a CSS custom property in `
 1. Add it to `aliases:` in `config/fields.yaml`, on the field it should mean (for example `aliases: [software, optimizer, Löser]` on `solver`). English and German words both go in the same list; matching ignores case, umlauts (`Loeser` finds `Löser`) and plural endings, and whole words only. Aliases are not part of the prompt or its version hash (`thesis_agent/stages/prompts.py` uses only name and question), so editing them never marks papers out of date. The Fields page does not show aliases; saving from it keeps the aliases the file has for each field name (`thesis_agent/api/routes_fields.py`).
 2. The words are read by `resolve_fields` in `thesis_agent/assistant/resolve.py`; `thesis_agent/assistant/answers.py` builds the answer from the current run, and every sentence it says is in both languages in `thesis_agent/assistant/messages.py` (add a new sentence to both tables). Paper numbers ("paper five", "Paper fünf") and question words ("summarise", "Einschränkungen") live in `resolve.py` and `answers.py`.
 3. Tests: `tests/test_assistant_resolve.py` (`test_field_aliases_from_fields_yaml_are_used`), `tests/test_assistant_answers.py`, and `tests/test_fields.py` (`test_shipped_fields_have_english_and_german_aliases` pins at least two English and one German alias per shipped field; add the new word there if it must never be lost).
+
+### The thinking layer ("think with me")
+
+Questions no rule answers, analytical ones ("the most used solver", "compare", "why", "gap", "recommend", German "am häufigsten", "vergleiche", "warum", "Lücke", "empfiehl") and "think about… / überlege… / brainstorm…" come back from `answer()` with `needs_thinking`. Rule answers are never replaced. `POST /api/v1/ask` then returns at once with `thinking: {id}` and "Let me think about that."; the page polls `GET /api/v1/ask/thinking/{id}` (`state` running, done, failed or cancelled; `label` "Brainstorm, not verified") and may `POST /api/v1/ask/thinking/{id}/cancel` (a typed "cancel" in the same conversation does the same).
+
+- `thesis_agent/assistant/thinking.py` (pure): routing words, the material (current-run values with the owner's reviews, one stored quote per value while room allows, trimmed to `thinking_max_context_chars`), a tally of the named fields computed by the program, the prompt, and reading the reply (cited papers not in the material are dropped).
+- `thesis_agent/api/thinking.py`: one job at a time in its own thread with its own read-only connection; provider from `providers.registry.make_provider`, then `core.policy.ensure_allowed` for every paper in the material, then one call. Nothing is written to the database; the conversation lock is not held while the model runs.
+- The prompt is `config/prompts/thinking.md`; it must contain `{material}` and `{language}` (checked at start and by `check_config`).
+- Settings (`config/pipeline.yaml` or `THESIS_...`): `thinking_enabled` (true), `thinking_provider` (null: the pipeline provider), `thinking_model` (null: the pipeline model, else the one chosen on the page), `thinking_max_context_chars` (24000).
+- Tests: `tests/test_thinking_context.py`, `tests/test_api_thinking.py` (a fake provider registered in the registry; no model is ever called by the tests).
+
+### Plug in a paid model for thinking
+
+1. Add a provider file in `thesis_agent/providers/` (see "Add a provider"); its `remote` must be true.
+2. Register it in `thesis_agent/providers/registry.py` with `register("name", lambda settings, model: MyProvider(...))`.
+3. Set `thinking_provider: name` and `thinking_model: <its model>` in `config/pipeline.yaml` (extraction keeps using `provider:`), and restart.
+4. Raise the cap: `THESIS_MONTHLY_CAP_EUR=5` (or `monthly_cap_eur` in `.env`). While it is 0 every remote or paid call is refused.
+5. Clear the papers you are willing to send: only papers marked "OK to send" (`unclassified`) pass; unreviewed and confidential papers are always refused, and one such paper in the material refuses the whole question. The policy is in `thesis_agent/core/policy.py` and is not changed by this recipe.
+6. Run `.venv/bin/python -m thesis_agent.check_config`: the "Effective" line names the thinking provider and model. Tests: `tests/test_api_thinking.py` (`test_remote_provider_with_unreviewed_papers_is_refused_by_policy`, `test_paid_provider_is_locked_at_cap_zero`, `test_remote_provider_with_cleared_papers_and_a_cap_is_allowed`).
 
 ## Tables, reviews and out-of-date papers
 

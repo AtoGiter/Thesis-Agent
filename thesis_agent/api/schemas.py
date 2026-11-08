@@ -193,6 +193,10 @@ class PendingActionOut(BaseModel):
     description: str
 
 
+class ThinkingRefOut(BaseModel):
+    id: str  # poll GET /api/v1/ask/thinking/{id}
+
+
 class AskOut(BaseModel):
     conversation_id: str
     language: str
@@ -202,6 +206,17 @@ class AskOut(BaseModel):
     question: str | None
     options: list[str]
     pending_action: PendingActionOut | None
+    thinking: ThinkingRefOut | None = None  # set when the question went to the thinking layer
+
+
+class ThinkingOut(BaseModel):
+    state: Literal["running", "done", "failed", "cancelled"]
+    text: str  # the model's reply ("" while running); on failure the plain message
+    spoken: str
+    # the stored quotes of the cited papers: "Material the brainstorm used", not verified support for the reply
+    sources: list[SourceOut]
+    label: str  # "Brainstorm, not verified" (in the question's language)
+    error: str | None
 
 
 class VoicesOut(BaseModel):

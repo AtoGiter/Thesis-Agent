@@ -211,7 +211,7 @@ def test_voice_out_keys(tmp_path):
     result = client.post("/api/v1/voice/stop").json()
     assert set(result) == {"conversation_id", "heard", "language", "answer"}
     assert set(result["answer"]) == {"conversation_id", "language", "text", "spoken", "sources", "question", "options",
-                                     "pending_action"}
+                                     "pending_action", "thinking"}
 
 
 def test_ask_request_fields_pinned():

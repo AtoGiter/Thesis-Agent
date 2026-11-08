@@ -1,4 +1,4 @@
-"""Checks the three config files and prints one line. Run:  .venv/bin/python -m thesis_agent.check_config
+"""Checks the config files and prints one line. Run:  .venv/bin/python -m thesis_agent.check_config
 
 Exit 0 when all is well, 2 with one plain message naming the file when something is wrong."""
 import argparse
@@ -12,7 +12,7 @@ from thesis_agent.config import Settings
 from thesis_agent.core.errors import ConfigError
 from thesis_agent.fields import load_all_fields, load_fields
 from thesis_agent.pipeline import load_pipeline
-from thesis_agent.stages.prompts import load_template, prompt_hash
+from thesis_agent.stages.prompts import THINKING_PLACEHOLDERS, load_template, prompt_hash
 
 
 def _overrides() -> list[str]:
@@ -28,11 +28,15 @@ def _check(settings: Settings) -> str:
     fields = load_all_fields(settings.fields_path)
     load_pipeline(settings.pipeline_path)
     template = load_template(settings.template_path)
+    load_template(settings.thinking_template_path, THINKING_PLACEHOLDERS)
     return (f"Config OK: {len(fields)} fields ({len(enabled)} enabled), "
             f"prompt hash {prompt_hash(template, fields)}, provider {settings.llm_provider}\n"
             f"Effective: model {settings.llm_model or '(chosen on the page)'}, "
             f"ollama timeout {settings.ollama_timeout_s:g} s, num_ctx {settings.ollama_num_ctx}, "
-            f"chunk_chars {settings.chunk_chars}, max_pages {settings.max_pages}")
+            f"chunk_chars {settings.chunk_chars}, max_pages {settings.max_pages}; "
+            f"thinking {'on' if settings.thinking_enabled else 'off'}, provider {settings.effective_thinking_provider}, "
+            f"model {settings.thinking_model or '(the pipeline model)'}, "
+            f"max context {settings.thinking_max_context_chars} chars")
 
 
 def main(argv: list[str] | None = None) -> int:

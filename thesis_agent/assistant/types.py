@@ -45,3 +45,6 @@ class Answer:
     pending_action: PendingAction | None = None
     paper_ids: tuple[int, ...] = ()  # the caller's new last_paper_ids (unchanged when the answer is a question)
     clarification: Clarification | None = None  # pass back to answer() so "the second one" resolves
+    # No rule answers this, or it is analytical ("the most used solver", "compare", "why"): the API layer may
+    # hand it to the thinking layer. `text` then holds the rule-based fallback ("I can answer questions about…").
+    needs_thinking: bool = False

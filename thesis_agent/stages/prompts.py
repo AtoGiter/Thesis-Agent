@@ -8,11 +8,13 @@ from thesis_agent.stages.chunking import Chunk
 
 
 PLACEHOLDERS = ("{fields}", "{sectors}")
+THINKING_PLACEHOLDERS = ("{material}", "{language}")  # config/prompts/thinking.md (the thinking layer)
 
 
-def load_template(path: Path) -> str:
-    """Read the prompt template; a missing, unreadable or non-UTF-8 file, or one without {fields} or
-    {sectors}, is a ConfigError with a plain message (without them every field would silently be "not stated")."""
+def load_template(path: Path, placeholders: tuple[str, ...] = PLACEHOLDERS) -> str:
+    """Read a prompt template; a missing, unreadable or non-UTF-8 file, or one without its placeholders
+    ({fields} and {sectors} for extraction, {material} and {language} for thinking), is a ConfigError with a
+    plain message (without them every field would silently be "not stated", or the model would get no material)."""
     try:
         template = Path(path).read_text(encoding="utf-8")
     except FileNotFoundError:
@@ -21,7 +23,7 @@ def load_template(path: Path) -> str:
         raise ConfigError(f"{path} is not valid UTF-8 text. Save it as UTF-8.") from None
     except OSError as e:
         raise ConfigError(f"Prompt template could not be read: {path} ({e.strerror or type(e).__name__}).") from None
-    for placeholder in PLACEHOLDERS:
+    for placeholder in placeholders:
         if placeholder not in template:
             raise ConfigError(f"{path} must contain the placeholder {placeholder}.")
     return template

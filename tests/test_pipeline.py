@@ -106,7 +106,9 @@ def test_not_a_mapping_or_bad_yaml_raises(tmp_path):
 def test_shipped_pipeline_yaml_matches_current_defaults():
     shipped = load_pipeline(ROOT / "config" / "pipeline.yaml")
     assert shipped == {"provider": "ollama", "model": None, "think": False, "timeout_s": 1200,
-                       "num_ctx": 16384, "chunk_chars": 12000, "max_pages": 80}
+                       "num_ctx": 16384, "chunk_chars": 12000, "max_pages": 80,
+                       "thinking_enabled": True, "thinking_provider": None, "thinking_model": None,
+                       "thinking_max_context_chars": 24000}
     plain = Settings(pipeline_path=ROOT / "nonexistent.yaml")
     with_file = Settings(pipeline_path=ROOT / "config" / "pipeline.yaml")
     assert with_file.model_dump(exclude={"pipeline_path"}) == plain.model_dump(exclude={"pipeline_path"})
@@ -144,3 +146,14 @@ def test_shipped_pipeline_yaml_comments_tell_the_truth():
     assert "cut off" not in text
     assert "# Papers with more pages than this (books) are skipped and reported, not read.\nmax_pages: 80" in text
     assert ".env" in text.splitlines()[1]  # the header names every way to override a value
+
+
+@pytest.mark.parametrize("text,key", [
+    ("thinking_enabled: yes please\n", "thinking_enabled"), ("thinking_provider: 3\n", "thinking_provider"),
+    ("thinking_model: 5\n", "thinking_model"), ("thinking_max_context_chars: 10\n", "thinking_max_context_chars"),
+])
+def test_wrong_thinking_settings_raise_plain_errors(tmp_path, text, key):
+    p = _write(tmp_path, text)
+    with pytest.raises(ConfigError) as e:
+        load_pipeline(p)
+    assert f'"{key}"' in str(e.value)

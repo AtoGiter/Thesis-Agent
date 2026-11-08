@@ -14,13 +14,16 @@ ROOT = Path(__file__).resolve().parent.parent
 @pytest.fixture
 def cfg(tmp_path, monkeypatch):
     """Temp copies of the three config files, selected through the THESIS_ environment variables."""
-    paths = {"fields": tmp_path / "fields.yaml", "pipeline": tmp_path / "pipeline.yaml", "prompt": tmp_path / "system.md"}
+    paths = {"fields": tmp_path / "fields.yaml", "pipeline": tmp_path / "pipeline.yaml", "prompt": tmp_path / "system.md",
+             "thinking": tmp_path / "thinking.md"}
     shutil.copy(ROOT / "config" / "fields.yaml", paths["fields"])
     shutil.copy(ROOT / "config" / "pipeline.yaml", paths["pipeline"])
     shutil.copy(ROOT / "config" / "prompts" / "system.md", paths["prompt"])
+    shutil.copy(ROOT / "config" / "prompts" / "thinking.md", paths["thinking"])
     monkeypatch.setenv("THESIS_FIELDS_PATH", str(paths["fields"]))
     monkeypatch.setenv("THESIS_PIPELINE_PATH", str(paths["pipeline"]))
     monkeypatch.setenv("THESIS_TEMPLATE_PATH", str(paths["prompt"]))
+    monkeypatch.setenv("THESIS_THINKING_TEMPLATE_PATH", str(paths["thinking"]))
     return paths
 
 
@@ -116,7 +119,33 @@ def test_effective_line_shows_the_values_that_bite(cfg, capsys, monkeypatch):
     assert main([]) == 0
     lines = capsys.readouterr().out.strip().splitlines()
     assert lines[1] == ("Effective: model (chosen on the page), ollama timeout 1200 s, num_ctx 16384, "
-                        "chunk_chars 12000, max_pages 55")
+                        "chunk_chars 12000, max_pages 55; thinking on, provider ollama, model (the pipeline model), "
+                        "max context 24000 chars")
+
+
+def test_effective_line_shows_the_thinking_settings(cfg, capsys, monkeypatch):
+    monkeypatch.setenv("THESIS_THINKING_ENABLED", "false")
+    monkeypatch.setenv("THESIS_THINKING_MODEL", "qwen3:8b")
+    monkeypatch.setenv("THESIS_THINKING_MAX_CONTEXT_CHARS", "9000")
+    assert main([]) == 0
+    assert "; thinking off, provider ollama, model qwen3:8b, max context 9000 chars" in capsys.readouterr().out
+
+
+def test_thinking_settings_can_live_in_pipeline_yaml(cfg, capsys):
+    text = cfg["pipeline"].read_text(encoding="utf-8")
+    cfg["pipeline"].write_text(text + "\nthinking_model: qwen3:8b\nthinking_max_context_chars: 12000\n",
+                               encoding="utf-8")
+    assert main([]) == 0
+    assert "model qwen3:8b, max context 12000 chars" in capsys.readouterr().out
+
+
+def test_thinking_template_without_material_is_refused(cfg, capsys, monkeypatch, tmp_path):
+    bad = tmp_path / "thinking.md"
+    bad.write_text("Reply in {language}.", encoding="utf-8")
+    monkeypatch.setenv("THESIS_THINKING_TEMPLATE_PATH", str(bad))
+    assert main([]) == 2
+    err = capsys.readouterr().err
+    assert "must contain the placeholder {material}" in err and "Traceback" not in err
 
 
 def test_effective_line_names_the_model_when_set(cfg, capsys, monkeypatch):
@@ -137,7 +166,8 @@ def test_note_lists_environment_overrides_by_name_only(cfg, capsys, monkeypatch)
 
 def test_note_mentions_a_dotenv_file_in_the_working_directory(cfg, capsys, monkeypatch, tmp_path):
     for name in [n for n in os.environ if n.startswith("THESIS_")]:
-        if name not in ("THESIS_FIELDS_PATH", "THESIS_PIPELINE_PATH", "THESIS_TEMPLATE_PATH"):
+        if name not in ("THESIS_FIELDS_PATH", "THESIS_PIPELINE_PATH", "THESIS_TEMPLATE_PATH",
+                        "THESIS_THINKING_TEMPLATE_PATH"):
             monkeypatch.delenv(name)
     work = tmp_path / "work"
     work.mkdir()

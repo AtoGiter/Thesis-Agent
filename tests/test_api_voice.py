@@ -67,7 +67,7 @@ def test_start_stop_roundtrip_with_fake_service(tmp_path):
     body = r.json()
     assert set(body) == {"conversation_id", "heard", "language", "answer"}
     assert set(body["answer"]) == {"conversation_id", "language", "text", "spoken", "sources", "question", "options",
-                                   "pending_action"}
+                                   "pending_action", "thinking"}
     assert body["heard"] == "what solver?" and body["answer"]["text"] == "a.pdf uses HiGHS."
     assert client.post("/api/v1/voice/start").status_code == 202  # the body is optional
     assert client.post("/api/v1/voice/interrupt").status_code == 204

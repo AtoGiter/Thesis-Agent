@@ -10,7 +10,7 @@ MODULES = [
     "thesis_agent.providers.base", "thesis_agent.providers.ollama", "thesis_agent.providers.registry",
     "thesis_agent.stages.ingest", "thesis_agent.stages.parse", "thesis_agent.stages.chunking",
     "thesis_agent.stages.prompts", "thesis_agent.stages.extract",
-    "thesis_agent.store.db", "thesis_agent.api.app",
+    "thesis_agent.store.db", "thesis_agent.api.app", "thesis_agent.assistant.thinking", "thesis_agent.api.thinking",
 ]
 
 
@@ -99,3 +99,18 @@ def test_voice_package_is_covered_by_packaging():
     voice = " ".join(cfg["project"]["optional-dependencies"]["voice"])
     for pkg in ("pywhispercpp==1.5.1", "sounddevice", "numpy", "certifi"):
         assert pkg in voice
+
+
+def test_thinking_layer_split_pure_part_and_model_call():
+    """assistant/thinking.py is pure (no provider, model or network import); the call lives in api/thinking.py
+    and reaches a model only through the provider registry and the policy, never Ollama or httpx directly."""
+    root = Path(__file__).parent.parent / "thesis_agent"
+    pure = _import_targets(root / "assistant" / "thinking.py", "thesis_agent.assistant")
+    for t in pure:
+        parts = t.split(".")
+        assert parts[0] not in {"httpx", "requests", "urllib"}, t
+        if parts[0] == "thesis_agent" and len(parts) > 1:
+            assert parts[1] in {"core", "store", "fields", "assistant"}, t
+    call = _import_targets(root / "api" / "thinking.py", "thesis_agent.api")
+    assert "thesis_agent.providers.registry" in call and "thesis_agent.core.policy.ensure_allowed" in call
+    assert not any(t.split(".")[0] == "httpx" or "ollama" in t for t in call), call

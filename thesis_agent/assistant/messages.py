@@ -61,6 +61,19 @@ MESSAGES: dict[str, dict[str, str]] = {
         "job_cancelled": "Cancelled the job.",
         "job_cancelling": "Cancelling: the job stops after the current step.",
         "job_finished": "That job has already finished.",
+        # thinking layer ("think with me"): a model brainstorms over the stored results
+        "thinking_start": "Let me think about that.",
+        "thinking_busy": "Still thinking about the last question.",
+        "thinking_stopped": "Stopped thinking.",
+        "thinking_label": "Brainstorm, not verified",
+        "thinking_off": "Thinking is switched off: set thinking_enabled to true in config/pipeline.yaml.",
+        "thinking_down": "The thinking model is not running: start Ollama.",
+        "thinking_failed": "The thinking model could not answer: {reason}",
+        "thinking_no_model": "Choose a model in the Model box on the Papers page, then ask again, so I can think about it.",
+        "thinking_refused": "Sending these papers to the thinking model is not allowed: {reason}",
+        "thinking_none_read": "No paper has been read yet, so there is nothing to think about.",
+        "thinking_truncated": "(Only part of the material fit: {n} values were left out.)",
+        "thinking_not_in_material": "not in the material",
     },
     "de": {
         "paper": "Paper {id} ({name})",
@@ -127,6 +140,20 @@ MESSAGES: dict[str, dict[str, str]] = {
         "job_cancelled": "Der Auftrag ist abgebrochen.",
         "job_cancelling": "Wird abgebrochen: Der Auftrag stoppt nach dem aktuellen Schritt.",
         "job_finished": "Dieser Auftrag ist bereits beendet.",
+        "thinking_start": "Ich denke darüber nach.",
+        "thinking_busy": "Ich denke noch über die letzte Frage nach.",
+        "thinking_stopped": "Ich habe das Nachdenken abgebrochen.",
+        "thinking_label": "Brainstorm, nicht geprüft",
+        "thinking_off": ("Das Nachdenken ist ausgeschaltet: Setzen Sie thinking_enabled in config/pipeline.yaml "
+                         "auf true."),
+        "thinking_down": "Das Denkmodell läuft nicht: Starten Sie Ollama.",
+        "thinking_failed": "Das Denkmodell konnte nicht antworten: {reason}",
+        "thinking_no_model": ("Wählen Sie ein Modell im Feld „Model“ auf der Seite Papers und fragen Sie dann "
+                              "erneut, damit ich darüber nachdenken kann."),
+        "thinking_refused": "Diese Paper dürfen nicht an das Denkmodell gesendet werden: {reason}",
+        "thinking_none_read": "Es wurde noch kein Paper gelesen, also gibt es nichts zum Nachdenken.",
+        "thinking_truncated": "(Nur ein Teil des Materials passte: {n} Werte wurden weggelassen.)",
+        "thinking_not_in_material": "nicht im Material",
     },
 }
 

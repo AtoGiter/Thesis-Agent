@@ -17,6 +17,8 @@ DEFAULT_MODEL_PATH = Path.home() / ".thesis-agent" / "models" / "ggml-large-v3-t
 PIPELINE_FIELDS = {
     "provider": "llm_provider", "model": "llm_model", "think": "ollama_think", "timeout_s": "ollama_timeout_s",
     "num_ctx": "ollama_num_ctx", "chunk_chars": "chunk_chars", "max_pages": "max_pages", "ollama_host": "ollama_host",
+    "thinking_enabled": "thinking_enabled", "thinking_provider": "thinking_provider",
+    "thinking_model": "thinking_model", "thinking_max_context_chars": "thinking_max_context_chars",
 }
 
 
@@ -51,6 +53,25 @@ class Settings(BaseSettings):
                              f"{MAX_VOICE_MAX_SPOKEN_CHARS}, not {v}")
         return v
     whisper_model_path: Path = DEFAULT_MODEL_PATH
+    # The thinking layer ("think with me"): questions the rules cannot answer go to a model, with the stored
+    # results as the only material. None for provider or model means the pipeline's provider / model (for the
+    # model: else the one chosen on the page). The policy in core/policy.py still decides what may be sent.
+    thinking_enabled: bool = True
+    thinking_provider: str | None = None
+    thinking_model: str | None = None
+    thinking_max_context_chars: int = 24000
+    thinking_template_path: Path = Path("config/prompts/thinking.md")
+
+    @field_validator("thinking_max_context_chars")
+    @classmethod
+    def _thinking_chars(cls, v: int) -> int:
+        if v < 1000:
+            raise ValueError(f"must be at least 1000, not {v}")
+        return v
+
+    @property
+    def effective_thinking_provider(self) -> str:
+        return (self.thinking_provider or "").strip() or self.llm_provider
 
     @classmethod
     def settings_customise_sources(cls, settings_cls, init_settings, env_settings, dotenv_settings,
