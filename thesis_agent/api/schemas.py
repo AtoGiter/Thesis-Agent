@@ -1,7 +1,7 @@
 """Response models of the API. The contract is pinned by tests/test_api_contract.py."""
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, StringConstraints
 
 
 
@@ -166,3 +166,37 @@ class FieldsOut(BaseModel):
 
 class FieldsIn(BaseModel):
     fields: list  # raw entries: they are checked by the same rules as the file, so errors read in plain English
+
+
+class AskIn(BaseModel):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+    conversation_id: str | None = None
+
+
+class ConfirmIn(BaseModel):
+    conversation_id: str
+    confirm: bool
+
+
+class SourceOut(BaseModel):
+    paper_id: int
+    paper: str
+    field: str
+    label: str
+    backs: Literal["value", "model_value"]  # "model_value": the owner edited the value; the quotes back the model's answer only
+    evidence: list[EvidenceOut]
+
+
+class PendingActionOut(BaseModel):
+    description: str
+
+
+class AskOut(BaseModel):
+    conversation_id: str
+    language: str
+    text: str
+    spoken: str
+    sources: list[SourceOut]
+    question: str | None
+    options: list[str]
+    pending_action: PendingActionOut | None

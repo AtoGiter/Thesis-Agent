@@ -71,6 +71,8 @@ It answers with `{"id": 1}`. Look at progress with `curl http://127.0.0.1:8000/a
 
 **Stopping and resuming.** If the server stops during a job, the job is marked interrupted and a new job resumes the saved work. Start the server only when no command-line extraction is running; after a crash or restart the server marks leftover running jobs and runs as interrupted, and the next extraction resumes them.
 
+**Ask about your papers.** The Ask box under the menu answers typed questions in English or German from the stored results only, with the quotes and pages under each answer ("Sources"; "The model's sources" when you edited the value). Nothing is changed or started without a Yes. Conversations live in memory and end after 30 minutes idle.
+
 ## Reviewing and editing answers
 
 Start the server, open http://127.0.0.1:8000/ and press **View results** on an extracted paper. Under each field, click the arrow ("Based on N passages") to see the quotes and pages the answer comes from.
