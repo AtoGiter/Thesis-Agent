@@ -277,7 +277,7 @@
   var current = null;
   document.addEventListener('mouseover', function (e) {
     var el = e.target.closest(TARGETS); if (el === current) return; current = el; hideTip(); if (!el) return;
-    tipTimer = setTimeout(function () { showTip(el); }, 2000);
+    tipTimer = setTimeout(function () { showTip(el); }, 1000);
   });
   document.addEventListener('mousedown', function () { current = null; hideTip(); }); document.addEventListener('scroll', hideTip, true);
   document.addEventListener('focusin', function (e) { var el = e.target.closest(TARGETS); if (el && e.target.matches(':focus-visible')) showTip(el); });
