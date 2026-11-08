@@ -39,3 +39,32 @@ def test_core_imports_nothing_above_it():
                 parts = n.split(".")
                 layer = parts[1] if parts[0] == "thesis_agent" and len(parts) > 1 else parts[0]
                 assert layer not in forbidden, f"{path.name} imports {n}"
+
+
+def _import_targets(path: Path, package: str) -> list[str]:
+    """Absolute dotted names every import in the file points at (relative imports resolved)."""
+    targets = []
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Import):
+            targets += [a.name for a in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                base = package.split(".")[: len(package.split(".")) - (node.level - 1)]
+                mod = ".".join(base + ([node.module] if node.module else []))
+            else:
+                mod = node.module or ""
+            targets.append(mod)
+            targets += [f"{mod}.{a.name}" for a in node.names]  # from thesis_agent import config
+    return targets
+
+
+def test_providers_import_only_core_stdlib_and_themselves():
+    providers = Path(__file__).parent.parent / "thesis_agent" / "providers"
+    files = list(providers.glob("*.py"))
+    assert files
+    for path in files:
+        for t in _import_targets(path, "thesis_agent.providers"):
+            parts = t.split(".")
+            if parts[0] != "thesis_agent" or parts == ["thesis_agent"]:
+                continue  # standard library, third party, or the bare package of "from thesis_agent import x"
+            assert parts[1] in {"core", "providers"}, f"{path.name} imports {t}"
