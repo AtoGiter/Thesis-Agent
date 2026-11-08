@@ -3,6 +3,10 @@ import { el } from "./components/el.js";
 const routes = new Map();
 const DEFAULT = "papers";
 let unmount = null;
+let guard = null;  // a view with unsaved edits sets this: an async function resolving true when leaving is fine
+let current = location.hash;
+
+export function setGuard(fn) { guard = fn; }
 
 export function register(route, view) { routes.set(route, view); }
 
@@ -42,7 +46,19 @@ export function placeholder(title) {
   };
 }
 
+async function onHashChange() {
+  const target = location.hash;
+  if (guard && target !== current) {
+    history.replaceState(null, "", current || "#/");  // stay put while the owner decides (no hashchange event)
+    if (!(await guard())) return;
+    guard = null;
+    history.replaceState(null, "", target);
+  }
+  current = location.hash;
+  render();
+}
+
 export function start() {
-  window.addEventListener("hashchange", render);
+  window.addEventListener("hashchange", onHashChange);
   render();
 }

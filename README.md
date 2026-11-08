@@ -38,7 +38,7 @@ It answers with `{"id": 1}`. Look at progress with `curl http://127.0.0.1:8000/a
 
 ## The 16 extracted fields
 
-To change what is asked, edit `config/fields.yaml` or `config/prompts/system.md`; the prompt version (a short hash stored with each extraction) updates by itself.
+To change what is asked, use the Fields page (papers read with older questions are marked "out of date"), or edit `config/fields.yaml` or `config/prompts/system.md`; the prompt version (a short hash stored with each extraction) updates by itself.
 
 Each field has its own question (listed in `config/fields.yaml`, shown on the results page), and one passage of the paper can back only one field.
 

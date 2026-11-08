@@ -11,7 +11,7 @@ from thesis_agent.folder_picker import pick_folder
 from thesis_agent.stages.ingest import scan_folder
 from thesis_agent.stages.prompts import prompt_hash
 from thesis_agent.store.reviews import claim_ids, effective_value, latest_note, own_notes, review_state
-from thesis_agent.store.runs import current_run, list_runs, load_record
+from thesis_agent.store.runs import current_done_hashes, current_run, list_runs, load_record
 
 PAPER_FIELDS = "id, filename, pages, language, is_scanned, readable, confidentiality"
 NO_RESULTS = "That run has no results for this paper."
@@ -74,12 +74,14 @@ def routes(get_conn) -> APIRouter:
             raise HTTPException(404, str(e))
 
     @both("get", "/papers", response_model=list[PaperOut])
-    def papers(conn=Depends(get_conn)) -> list[dict]:
+    def papers(request: Request, conn=Depends(get_conn)) -> list[dict]:
         rows = conn.execute(
             f"SELECT {PAPER_FIELDS}, (SELECT 1 FROM runs r WHERE r.paper_id = papers.id AND r.status = 'done' LIMIT 1) "
             "AS extracted FROM papers ORDER BY filename"
         ).fetchall()
-        return [_paper(r) for r in rows]
+        now = prompt_hash(request.app.state.template, request.app.state.fields)
+        hashes = current_done_hashes(conn)
+        return [{**_paper(r), "out_of_date": hashes.get(r["id"], now) != now} for r in rows]
 
     @both("get", "/papers/{paper_id}/extraction", response_model=ExtractionOut)
     def extraction(paper_id: int, request: Request, run_id: int | None = None, conn=Depends(get_conn)) -> dict:

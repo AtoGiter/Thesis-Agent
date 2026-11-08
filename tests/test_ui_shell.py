@@ -195,10 +195,10 @@ def test_router_unknown_route_falls_back_to_papers(base_url, browser_page):
     assert pg.locator("#rows").count() == 1
 
 
-def test_fields_route_shows_placeholder_and_jobs_route_shows_jobs(base_url, browser_page):
+def test_fields_route_shows_fields_editor_and_jobs_route_shows_jobs(base_url, browser_page):
     pg = browser_page.new_page()
     pg.goto(base_url + "/#/fields")
-    pg.wait_for_selector("text=Coming soon")
+    pg.wait_for_selector("#fe-list .field-row")
     pg.goto(base_url + "/#/jobs")
     pg.wait_for_selector("#job-rows")
     assert "No jobs yet" in pg.locator("#job-rows").inner_text()

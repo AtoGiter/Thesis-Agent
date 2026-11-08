@@ -104,3 +104,21 @@ select:focus-visible { outline: var(--focus-width) solid var(--accent); outline-
 .review-form textarea { display: block; width: 100%; box-sizing: border-box; font: inherit; color: var(--text); background: var(--surface); border: var(--border-width) solid var(--line); border-radius: var(--radius-sm); padding: var(--space-4); margin-bottom: var(--space-4); }
 .review-form textarea:focus-visible { outline: var(--focus-width) solid var(--accent); outline-offset: var(--focus-offset); }
 .review-error { color: var(--lock-text); font-size: var(--fs-small); }
+
+/* out-of-date chip and the fields editor */
+.chip.warn { background: var(--warn-bg); color: var(--warn-text); margin-left: var(--space-4); }
+.fe-list { list-style: none; margin: 0 0 var(--space-6); padding: 0; }
+.field-row { background: var(--surface); border: var(--border-width) solid var(--line); border-radius: var(--radius); padding: var(--space-6) var(--space-7); margin-bottom: var(--space-4); }
+.fe-title { font-size: var(--fs-small); text-transform: uppercase; letter-spacing: var(--letter-spacing-caps); color: var(--muted); margin: 0 0 var(--space-4); }
+.fe-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(var(--input-min), 1fr)); gap: var(--space-4); }
+.fe-item label { display: block; font-size: var(--fs-small); color: var(--muted); margin-bottom: var(--space-2); }
+.fe-item.wide { grid-column: 1 / -1; }
+.fe-item input[type=text], .fe-item textarea { display: block; width: 100%; font: inherit; color: var(--text); background: var(--surface); border: var(--border-width) solid var(--line); border-radius: var(--radius-sm); padding: var(--pad-input-y) var(--space-6); }
+.fe-item input[readonly] { background: var(--bg); color: var(--muted); }
+.fe-item textarea:focus-visible, .fe-item input:focus-visible { outline: var(--focus-width) solid var(--accent); outline-offset: var(--focus-offset); }
+.fe-item.enabled { display: flex; align-items: center; gap: var(--space-4); margin-top: var(--space-4); }
+.fe-item.enabled label { margin: 0; color: var(--text); }
+.fe-actions { display: flex; gap: var(--space-4); margin-top: var(--space-4); }
+.fe-error { color: var(--lock-text); min-height: var(--msg-min-height); margin-bottom: var(--space-4); }
+#fe-status { min-height: var(--msg-min-height); color: var(--muted); margin-bottom: var(--space-2); }
+code { font-size: var(--fs-small); }

@@ -453,7 +453,7 @@ def test_page_load_has_no_console_errors_or_failed_requests(make_env, browser):
     pg.on("requestfailed", lambda r: problems.append("failed: " + r.url))
     pg.on("response", lambda r: problems.append(f"{r.status}: {r.url}") if r.status >= 400 else None)
     for hash_, sel in (("#/papers", "#rows input[type=checkbox]"), ("#/jobs", "#job-rows"),
-                       ("#/fields", ".coming-soon"), ("#/papers/1", "#results .field")):
+                       ("#/fields", "#fe-list .field-row"), ("#/papers/1", "#results .field")):
         pg.goto(env.base + "/" + hash_)
         pg.reload()
         pg.wait_for_selector(sel)

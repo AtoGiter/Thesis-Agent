@@ -1,0 +1,53 @@
+"""Fields routes: read and edit config/fields.yaml. The file stays the source of truth; the app state follows it."""
+from fastapi import APIRouter, Depends, HTTPException, Request
+
+from thesis_agent.api.schemas import FieldsIn, FieldsOut
+from thesis_agent.fields import ConfigError, check_fields, load_all_fields, load_fields, write_fields
+from thesis_agent.stages.prompts import prompt_hash
+from thesis_agent.store.runs import current_done_hashes
+
+
+def routes(get_conn) -> APIRouter:
+    router = APIRouter()
+
+    def refresh(state) -> None:
+        """Re-read the file and the template into the app state, so out_of_date uses what is on disk now."""
+        state.fields = load_fields(state.settings.fields_path)
+        try:
+            state.template = state.settings.template_path.read_text(encoding="utf-8")
+        except OSError:
+            pass  # keep the last good template
+
+    def state_out(state, conn) -> dict:
+        now = prompt_hash(state.template, state.fields)
+        stale = sum(1 for h in current_done_hashes(conn).values() if h != now)
+        return {"fields": [f.model_dump() for f in load_all_fields(state.settings.fields_path)],
+                "prompt_hash": now, "out_of_date_papers": stale, "path": str(state.settings.fields_path)}
+
+    @router.get("/api/v1/fields", response_model=FieldsOut)
+    def get_fields(request: Request, conn=Depends(get_conn)) -> dict:
+        state = request.app.state
+        try:
+            refresh(state)  # picks up a hand edit of the file
+            return state_out(state, conn)
+        except ConfigError as e:
+            raise HTTPException(422, str(e))
+
+    @router.put("/api/v1/fields", response_model=FieldsOut)
+    def put_fields(body: FieldsIn, request: Request, conn=Depends(get_conn)) -> dict:
+        state = request.app.state
+        path = state.settings.fields_path
+        try:
+            specs = check_fields(body.fields, str(path))
+            write_fields(path, specs)
+        except ConfigError as e:
+            raise HTTPException(422, str(e))
+        except OSError as e:
+            raise HTTPException(500, f"{path} could not be saved: {e.strerror or e}. Nothing was changed.")
+        try:
+            refresh(state)
+            return state_out(state, conn)
+        except ConfigError as e:  # the file was just validated, so this is a race with a hand edit
+            raise HTTPException(422, str(e))
+
+    return router

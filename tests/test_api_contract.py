@@ -48,9 +48,9 @@ def client(tmp_path):
 def test_paper_out_keys(client):
     body = client.get("/api/v1/papers").json()
     assert set(body[0]) == {"id", "filename", "pages", "language", "is_scanned", "readable",
-                            "confidentiality", "extracted"}
+                            "confidentiality", "extracted", "out_of_date"}
     r = client.post("/api/v1/papers/1/confidentiality", json={"label": "unclassified"}).json()
-    assert set(r) == {"id", "filename", "pages", "language", "is_scanned", "readable", "confidentiality", "extracted"}
+    assert set(r) == {"id", "filename", "pages", "language", "is_scanned", "readable", "confidentiality", "extracted", "out_of_date"}
     assert r["confidentiality"] == "unclassified" and r["extracted"] is False
 
 

@@ -87,6 +87,11 @@ function renderRows(papers) {
     if (!p.readable) name.append(el("div", "flag", "Unreadable (damaged or password-protected)"));
     else if (p.is_scanned) name.append(el("div", "flag", "Scanned: no text layer, needs OCR"));
     const status = el("td"); status.append(chip(p.confidentiality, LABEL[p.confidentiality]));
+    if (p.out_of_date) {
+      const old = chip("warn", "out of date");
+      old.title = "Read with an older prompt version"; old.setAttribute("aria-label", "Read with an older prompt version");
+      status.append(old);
+    }
     const actions = el("td"); const wrap = el("div", "actions");
     [["confidential", "Confidential"], ["unclassified", "OK to send"]].forEach(([label, text]) => {
       const b = el("button", null, text);

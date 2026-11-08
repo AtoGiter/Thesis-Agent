@@ -14,6 +14,7 @@ class PaperOut(BaseModel):
     readable: bool
     confidentiality: str
     extracted: bool = False
+    out_of_date: bool = False  # the paper's current done run used an older prompt version
 
 
 class ScanOut(BaseModel):
@@ -144,3 +145,23 @@ class ModelInfoOut(BaseModel):
 class ModelsOut(BaseModel):
     models: list[ModelInfoOut]
     error: str | None
+
+
+class FieldRowOut(BaseModel):
+    name: str
+    label: str
+    group: str
+    question: str
+    hint: str
+    enabled: bool
+
+
+class FieldsOut(BaseModel):
+    fields: list[FieldRowOut]
+    prompt_hash: str
+    out_of_date_papers: int
+    path: str
+
+
+class FieldsIn(BaseModel):
+    fields: list  # raw entries: they are checked by the same rules as the file, so errors read in plain English

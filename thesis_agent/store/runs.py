@@ -158,3 +158,12 @@ def find_resumable(conn: sqlite3.Connection, paper_id: int, model: str, prompt_h
 def reopen_run(conn: sqlite3.Connection, run_id: int) -> None:
     with conn:
         conn.execute("UPDATE runs SET status = 'running', error = NULL, finished_at = NULL WHERE id = ?", (run_id,))
+
+
+def current_done_hashes(conn: sqlite3.Connection) -> dict[int, str]:
+    """paper_id -> prompt_hash of its current (newest done) run, in one query. Papers without a done run are absent."""
+    rows = conn.execute(
+        "SELECT paper_id, prompt_hash FROM runs WHERE id IN "
+        "(SELECT MAX(id) FROM runs WHERE status = 'done' GROUP BY paper_id)"
+    ).fetchall()
+    return {r["paper_id"]: r["prompt_hash"] for r in rows}
