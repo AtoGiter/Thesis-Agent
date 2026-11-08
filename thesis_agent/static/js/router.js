@@ -64,35 +64,47 @@ function onNavigate(ev) {
   mayLeave().then((left) => { if (left) { guard = null; location.hash = target; } });
 }
 
-// Fallback (no Navigation API, and back/forward): the new entry already exists when hashchange fires, so
-// staying walks back to the entry we came from with history.go (never replaceState, which would leave a
-// duplicate). The entry is added briefly and a forward entry remains until the next navigation; only the
-// Navigation API path above adds no entry at all.
+// Fallback (no Navigation API; also Back/Forward in every browser): the new entry already exists when
+// hashchange fires. Every entry carries its position in history.state.i, so staying walks to the exact
+// entry we came from with history.go(lastIdx - newIdx): right after a link click, Back or Forward alike
+// (never replaceState, which would leave a duplicate). After a link-click cancel a forward entry remains
+// until the next navigation; only the Navigation API path above adds no entry at all.
 let restoring = false;  // the hashchange our own history.go causes: ignore it
-let extra = 0;          // entries added by further navigations while the dialog was open
+let lastIdx = 0;        // index of the last settled (accepted or restored) entry
+let pos = 0;            // index of the entry the browser is on while the dialog is open
+
+// The index of the current entry; a fresh push has none yet: it gets `base + 1` (the first entry gets 0).
+function indexed(base) {
+  const i = history.state && history.state.i;
+  if (Number.isInteger(i)) return i;
+  const n = base + 1;
+  history.replaceState({ ...(history.state || {}), i: n }, "", location.href);
+  return n;
+}
 
 async function onHashChange() {
   if (restoring) { restoring = false; current = location.hash; return; }
   const target = location.hash;
+  const idx = indexed(deciding ? pos : lastIdx);
+  let settled = idx;
   if (guard && target !== current) {
-    if (deciding) { extra += 1; return; }  // a second navigation while the dialog is open: ignored
-    extra = 0;
-    const left = await mayLeave();
-    if (!left) {
-      const steps = 1 + extra;
-      extra = 0;
-      restoring = true;
-      history.go(-steps);
+    pos = idx;
+    if (deciding) return;  // a second navigation while the dialog is open: ignored, the position is tracked
+    if (!(await mayLeave())) {
+      const delta = pos - lastIdx;
+      if (delta !== 0) { restoring = true; history.go(-delta); }
       return;
     }
-    extra = 0;
     guard = null;
+    settled = pos;
   }
+  lastIdx = settled;
   current = location.hash;
   render();
 }
 
 export function start() {
+  lastIdx = indexed(-1);  // a reload keeps the index stored in history.state
   if (window.navigation) window.navigation.addEventListener("navigate", onNavigate);
   window.addEventListener("hashchange", onHashChange);
   render();

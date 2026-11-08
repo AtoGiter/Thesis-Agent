@@ -445,3 +445,118 @@ def test_fallback_does_not_block_later_navigation(env, browser):
     pg.locator("dialog").get_by_role("button", name="Leave").click()
     pg.wait_for_selector("#job-rows")
     assert pg.evaluate("location.hash") == "#/jobs"
+
+
+# ---- 2c. fallback: Back / Forward traversals and the per-entry index ----
+
+COUNT_DIALOGS = """() => { window.__dialogs = 0;
+    new MutationObserver((l) => l.forEach((r) => r.addedNodes.forEach((n) => { if (n.nodeName === 'DIALOG') window.__dialogs++; })))
+        .observe(document.body, {childList: true}); }"""
+
+
+def question(pg):
+    return pg.locator(".field-row").first.locator("textarea")
+
+
+def fallback_dirty_question(browser, base):
+    """A (#/papers) -> B (#/fields) with an unsaved edit in the first question, no Navigation API."""
+    pg = browser.new_page()
+    pg.set_default_timeout(T)
+    pg.add_init_script("delete window.navigation")
+    pg.goto(base + "/#/papers")
+    pg.wait_for_selector("#rows")
+    assert pg.evaluate("window.navigation") is None
+    pg.click(".app-header nav a[data-route=fields]")
+    pg.wait_for_selector("#fe-list .field-row")
+    question(pg).fill("Typed, not saved?")
+    return pg
+
+
+def test_fallback_back_traversal_stay_keeps_fields_page_and_unsaved_edit(env, browser):
+    _, base = env
+    pg = fallback_dirty_question(browser, base)
+    pg.evaluate(COUNT_DIALOGS)
+    pg.evaluate("history.back()")
+    dialog_open(pg)
+    pg.locator("dialog").get_by_role("button", name="Stay").click()
+    pg.wait_for_selector("dialog", state="detached")
+    pg.wait_for_function("location.hash === '#/fields'")
+    assert question(pg).input_value() == "Typed, not saved?"
+    assert pg.evaluate("window.__dialogs") == 1
+    pg.evaluate("history.back()")  # a second Back asks again
+    dialog_open(pg)
+    assert pg.evaluate("window.__dialogs") == 2 and pg.locator("dialog").count() == 1
+    pg.locator("dialog").get_by_role("button", name="Stay").click()
+    pg.wait_for_function("location.hash === '#/fields'")
+    assert question(pg).input_value() == "Typed, not saved?"
+
+
+def test_fallback_back_traversal_leave_goes_to_previous_route(env, browser):
+    _, base = env
+    pg = fallback_dirty_question(browser, base)
+    pg.evaluate("history.back()")
+    dialog_open(pg)
+    pg.locator("dialog").get_by_role("button", name="Leave").click()
+    pg.wait_for_selector("#rows")
+    pg.wait_for_selector("dialog", state="detached")
+    assert pg.evaluate("location.hash") == "#/papers"
+
+
+def test_fallback_forward_traversal_stay(env, browser):
+    _, base = env
+    pg = fallback_dirty_question(browser, base)
+    pg.evaluate("history.back()")
+    dialog_open(pg)
+    pg.locator("dialog").get_by_role("button", name="Leave").click()
+    pg.wait_for_selector("#rows")
+    pg.evaluate("history.forward()")  # the edit was discarded: no prompt
+    pg.wait_for_selector("#fe-list .field-row")
+    assert pg.locator("dialog").count() == 0 and pg.evaluate("location.hash") == "#/fields"
+    question(pg).fill("Dirty again")
+    pg.evaluate("history.back()")
+    dialog_open(pg)
+    pg.locator("dialog").get_by_role("button", name="Stay").click()
+    pg.wait_for_function("location.hash === '#/fields'")
+    assert question(pg).input_value() == "Dirty again"
+    pg.evaluate("history.back()")  # bookkeeping is still consistent: asks again, Leave goes to A
+    dialog_open(pg)
+    pg.locator("dialog").get_by_role("button", name="Leave").click()
+    pg.wait_for_selector("#rows")
+    assert pg.evaluate("location.hash") == "#/papers"
+
+
+def test_fallback_history_index_assigned_on_first_load_and_on_push(env, browser):
+    _, base = env
+    pg = browser.new_page()
+    pg.set_default_timeout(T)
+    pg.add_init_script("delete window.navigation")
+    pg.goto(base + "/#/papers")
+    pg.wait_for_selector("#rows")
+    assert pg.evaluate("window.navigation") is None
+    assert pg.evaluate("history.state && history.state.i") == 0
+    pg.click(".app-header nav a[data-route=fields]")
+    pg.wait_for_selector("#fe-list .field-row")
+    assert pg.evaluate("history.state.i") == 1
+    pg.click(".app-header nav a[data-route=jobs]")
+    pg.wait_for_selector("#job-rows")
+    assert pg.evaluate("history.state.i") == 2
+
+
+def test_fallback_reload_resumes_from_the_index_in_history_state(env, browser):
+    _, base = env
+    pg = fallback_dirty_question(browser, base)
+    pg.evaluate("history.state.i")  # 1
+    pg.reload()
+    pg.wait_for_selector("#fe-list .field-row")
+    assert pg.evaluate("window.navigation") is None and pg.evaluate("history.state.i") == 1
+    question(pg).fill("Typed after reload")
+    pg.evaluate("history.back()")
+    dialog_open(pg)
+    pg.locator("dialog").get_by_role("button", name="Stay").click()
+    pg.wait_for_function("location.hash === '#/fields'")
+    assert question(pg).input_value() == "Typed after reload"
+    pg.click(".app-header nav a[data-route=jobs]")
+    dialog_open(pg)
+    pg.locator("dialog").get_by_role("button", name="Leave").click()
+    pg.wait_for_selector("#job-rows")
+    assert pg.evaluate("history.state.i") == 2
