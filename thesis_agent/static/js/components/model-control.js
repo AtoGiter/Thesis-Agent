@@ -30,6 +30,12 @@ export function modelControl() {
   return ctl;
 }
 
+// The model chosen in the page (the Model box if shown, else the remembered choice); null when none.
+export function chosenModel() {
+  const box = document.getElementById("model");
+  return (box && box.value.trim()) || readPref(MODEL_KEY) || null;
+}
+
 // Start an extraction job for the given paper ids; progress then shows in the job bar.
 export async function startExtract(ids, ctl, setMsg) {
   const model = ctl.value();

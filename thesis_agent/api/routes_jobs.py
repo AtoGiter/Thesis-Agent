@@ -3,6 +3,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
+from thesis_agent.api.actions import JobRequestError, enqueue_extract
 from thesis_agent.api.schemas import JobCreatedOut, JobOut
 from thesis_agent.jobs.runner import JobFinished, _decode
 
@@ -23,22 +24,11 @@ def routes(get_conn) -> APIRouter:
     def create(body: JobRequest, request: Request, conn=Depends(get_conn)) -> dict:
         if body.type not in JOB_TYPES:
             raise HTTPException(400, f'Unknown job type "{body.type}". Use: {", ".join(JOB_TYPES)}.')
-        if body.paper_ids is not None and not body.paper_ids:
-            raise HTTPException(400, "paper_ids is empty. Name at least one paper, or leave it out for every paper.")
-        model = body.model or request.app.state.settings.llm_model
-        if not model:
-            raise HTTPException(400, "Choose a model: run `ollama list` to see the ones you have.")
-        if body.paper_ids is None:
-            ids = [r[0] for r in conn.execute(
-                "SELECT id FROM papers WHERE readable = 1 AND is_scanned = 0 ORDER BY filename")]
-        else:
-            ids = list(dict.fromkeys(body.paper_ids))
-            known = {r[0] for r in conn.execute(
-                f"SELECT id FROM papers WHERE id IN ({','.join('?' * len(ids))})", ids)}
-            for pid in ids:
-                if pid not in known:
-                    raise HTTPException(404, f"Paper {pid} not found")
-        job_id = request.app.state.jobs.enqueue(body.type, {"paper_ids": ids, "model": model, "force": body.force})
+        state = request.app.state
+        try:  # the same code path a confirmed spoken or typed "extract ..." uses
+            job_id, _ = enqueue_extract(conn, state.jobs, state.settings, body.paper_ids, body.model, body.force)
+        except JobRequestError as e:
+            raise HTTPException(e.status, str(e))
         return {"id": job_id}
 
     @router.get("", response_model=list[JobOut])

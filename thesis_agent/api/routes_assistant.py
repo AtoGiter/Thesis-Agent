@@ -4,7 +4,9 @@ Typed: POST /api/v1/ask and /api/v1/ask/confirm. Voice: /api/v1/voice/{status,st
 Each conversation owns a VoiceSession (no microphone, no speaker) whose agent is the rule-based assistant; the
 voice service reaches it through `VoiceDialogues`, so a spoken and a typed question share a conversation id, its
 per-conversation lock and the same confirmation rules (a typed yes and a spoken yes can never both execute).
-The assistant only reads stored results; the action executor is a stub until the job runner is wired in.
+The assistant only reads stored results. A pending action is carried out by `app.state.execute_action` (the job
+runner, api/actions.py) only after an explicit yes/ja; an extraction uses the model the page chose (AskIn.model,
+remembered per conversation) or settings.llm_model, and without either the owner is asked to choose one.
 Tests inject `app.state.answer_fn` (a fake assistant), `app.state.execute_action` and `app.state.voice_service`.
 """
 import re
@@ -15,6 +17,7 @@ from dataclasses import asdict, dataclass, field
 from fastapi import APIRouter, Body, Depends, HTTPException, Response
 
 from thesis_agent.api.schemas import AskIn, AskOut, ConfirmIn, VoiceResultOut, VoiceStartIn, VoiceStartOut, VoiceStatusOut
+from thesis_agent.assistant.actions import choose_model_answer
 from thesis_agent.assistant.conversation import ConversationRegistry
 from thesis_agent.assistant.resolve import detect_language
 from thesis_agent.assistant.types import Answer, Clarification
@@ -26,7 +29,6 @@ from thesis_agent.voice.session import AgentReply, PendingAction, VoiceSession
 
 NOTHING_TO_CONFIRM = "There is nothing to confirm."
 EXPIRED = "This conversation has expired. Please ask again."
-NOT_AVAILABLE = "That action is not available yet."
 # Only these words (and digits) keep the previous language: yes/no and picking an option. Anything else is
 # detected from its own text, so a short real question in the other language is answered in that language.
 FOLLOW_UP_WORDS = {
@@ -34,10 +36,6 @@ FOLLOW_UP_WORDS = {
     "the", "first", "second", "third", "one", "number", "option", "please", "bitte",
     "der", "die", "das", "erste", "zweite", "dritte", "nummer", "eins", "zwei", "drei", "two", "three",
 }
-
-
-def execute_action_stub(action: PendingAction) -> str:
-    return NOT_AVAILABLE
 
 
 @dataclass
@@ -49,6 +47,7 @@ class Dialogue:
     clarification: Clarification | None = None
     answer: Answer | None = None  # the assistant's answer of the turn in progress
     conn: object = None  # the current request's read connection
+    model: str | None = None  # the model the page last sent (typed turns); voice turns reuse it
 
 
 def _language(dialogue: Dialogue, text: str, heard_as: str | None = None) -> str:
@@ -72,11 +71,18 @@ def routes(get_conn, state, clock=None) -> APIRouter:
         def agent(text: str, language: str) -> AgentReply:
             d = holder[0]
             ans = state.answer_fn(d.conn, text, state.fields, language, d.last_paper_ids, d.clarification)
+            pending = ans.pending_action
+            payload = dict(pending.payload) if pending else {}
+            if payload.get("kind") == "extract":
+                model = d.model or state.settings.llm_model
+                if not model:  # never offer a job that cannot start: ask for a model instead
+                    ans, pending = choose_model_answer(ans.language, ans.paper_ids), None
+                else:
+                    payload["model"] = model  # fixed now: the yes runs exactly what was asked
             d.answer = ans
             d.last_paper_ids = list(ans.paper_ids)
             d.clarification = ans.clarification
-            pending = ans.pending_action
-            return AgentReply(ans.text, PendingAction(pending.description, dict(pending.payload)) if pending else None,
+            return AgentReply(ans.text, PendingAction(pending.description, payload) if pending else None,
                               spoken=ans.spoken)
 
         def execute(action: PendingAction) -> str:
@@ -104,10 +110,14 @@ def routes(get_conn, state, clock=None) -> APIRouter:
                 "question": ans.question if ans else None, "options": list(ans.options) if ans else [],
                 "pending_action": {"description": pending.description} if pending else None}
 
-    def answer_text(conversation_id: str | None, text: str, conn, heard_as: str | None = None) -> dict:
-        """One turn of a conversation, typed or spoken, serialised by the conversation's lock."""
+    def answer_text(conversation_id: str | None, text: str, conn, heard_as: str | None = None,
+                    model: str | None = None, typed: bool = False) -> dict:
+        """One turn of a conversation, typed or spoken, serialised by the conversation's lock. A typed turn
+        carries the page's chosen model (None: none chosen); a spoken turn keeps the one remembered."""
         cid, d = registry.get_or_create(conversation_id, new_dialogue)
         with registry.lock_for(cid):
+            if typed:
+                d.model = model or None
             return turn(cid, d, text, _language(d, text, heard_as), conn)
 
     state.voice_dialogues = VoiceDialogues(registry, new_dialogue, answer_text,
@@ -115,7 +125,7 @@ def routes(get_conn, state, clock=None) -> APIRouter:
 
     @router.post("/ask", response_model=AskOut)
     def ask(body: AskIn, conn=Depends(get_conn)) -> dict:
-        return answer_text(body.conversation_id, body.text, conn)
+        return answer_text(body.conversation_id, body.text, conn, model=body.model, typed=True)
 
     @router.post("/ask/confirm", response_model=AskOut)
     def confirm(body: ConfirmIn, conn=Depends(get_conn)) -> dict:

@@ -213,3 +213,45 @@ def test_input_is_kept_and_disabled_while_a_request_runs(browser, env):
     release[0].continue_()
     pg.wait_for_function("!document.getElementById('ask-input').disabled", timeout=T)
     assert pg.input_value("#ask-input") == ""
+
+
+def test_confirm_card_yes_starts_job_and_job_bar_shows_it(browser, tmp_path):
+    """The real assistant and the real job runner with a gated fake model: the Yes button starts the job, and the
+    job bar follows it without a page reload."""
+    import json
+    from tests.conftest import make_lang_pdf
+    from tests.ui_server import GatedProvider
+    from thesis_agent.stages.ingest import scan_folder
+    from thesis_agent.store.db import connect
+    settings = Settings(db_path=tmp_path / "t.db", cache_dir=tmp_path / "c")
+    make_lang_pdf(tmp_path / "p" / "a.pdf", ["Method. We solve a linear program with the HiGHS solver over a rolling horizon of "
+                                                "twenty-four hours."])
+    conn = connect(settings.db_path)
+    scan_folder(tmp_path / "p", conn)
+    conn.close()
+    provider = GatedProvider([json.dumps({"fields": {}, "limitations": [], "sector": None})])
+    base, server, app = serve(settings, lambda model: provider)
+    try:
+        pg = page(browser, base)
+        pg.wait_for_selector("#model", timeout=T)
+        pg.fill("#model", "fake-model")
+        pg.dispatch_event("#model", "change")
+        with pg.expect_request(lambda r: r.url.endswith("/api/v1/ask")) as info:
+            ask(pg, "extract paper 1")
+        assert info.value.post_data_json["model"] == "fake-model"
+        pg.wait_for_selector(".confirm-card", timeout=T)
+        assert pg.inner_text(".answer-card .answer-text") == "Shall I extract paper 1 (a.pdf)?"
+        assert pg.inner_text("#job-bar") == ""
+        pg.click(".confirm-card button:text-is('Yes')")
+        pg.wait_for_function("document.querySelector('.answer-card .answer-text')?.textContent === "
+                             "'Started: reading paper 1. Watch the progress bar.'", timeout=T)
+        pg.wait_for_function("(document.querySelector('#job-bar .job-text')?.textContent || '').includes('Paper 1 of 1')",
+                             timeout=T)
+        assert pg.is_visible("#job-bar button:text-is('Cancel')")
+        provider.gate.set()
+        pg.wait_for_function("(document.querySelector('#job-bar .job-text')?.textContent || '').startsWith('Done:')",
+                             timeout=T)
+        assert pg.problems == []
+    finally:
+        provider.gate.set()
+        server.should_exit = True

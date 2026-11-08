@@ -298,3 +298,21 @@ def test_model_value_sources_are_marked(env):
     app.state.answer_fn = _fake([], [Answer(text="x", spoken="x", language="en", sources=(src,))])
     body = client.post("/api/v1/ask", json={"text": "solver"}).json()
     assert body["sources"][0]["backs"] == "model_value"
+
+
+def test_ask_then_confirm_creates_job_visible_in_jobs_list(env):
+    _, _, client = env
+    first = client.post("/api/v1/ask", json={"text": "extract paper 1", "model": "m"}).json()
+    assert first["pending_action"] == {"description": "extract paper 1 (a.pdf)"}
+    assert client.get("/api/v1/jobs").json() == []
+    r = client.post("/api/v1/ask/confirm", json={"conversation_id": first["conversation_id"], "confirm": True})
+    assert r.status_code == 200 and r.json()["text"] == "Started: reading paper 1. Watch the progress bar."
+    jobs = client.get("/api/v1/jobs").json()
+    assert len(jobs) == 1 and jobs[0]["type"] == "extract"
+    assert jobs[0]["params"] == {"paper_ids": [1], "model": "m", "force": False}
+
+
+def test_ask_model_field_is_optional_and_validated(env):
+    _, _, client = env
+    assert client.post("/api/v1/ask", json={"text": "help", "model": None}).status_code == 200
+    assert client.post("/api/v1/ask", json={"text": "help", "model": "x" * 201}).status_code == 422

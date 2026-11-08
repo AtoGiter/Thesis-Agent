@@ -20,7 +20,8 @@ from thesis_agent.api.routes_review import routes as review_routes
 from thesis_agent.api.routes_papers import routes as paper_routes
 from thesis_agent.api.routes_fields import routes as field_routes
 from thesis_agent.api.routes_export import routes as export_routes
-from thesis_agent.api.routes_assistant import execute_action_stub, routes as assistant_routes, voice_routes
+from thesis_agent.api.actions import execute_action
+from thesis_agent.api.routes_assistant import routes as assistant_routes, voice_routes
 from thesis_agent.assistant.answers import answer
 from thesis_agent.jobs.runner import JobRunner
 from thesis_agent.providers.base import LLMProvider
@@ -60,7 +61,8 @@ def create_app(settings: Settings | None = None,
     app.state.template = load_template(app.state.settings.template_path)  # ConfigError stops the server at start
 
     app.state.answer_fn = answer  # tests inject a fake assistant
-    app.state.execute_action = execute_action_stub  # the real executor is wired in with the job runner
+    # Called by the dialogue engine only after an explicit yes/ja; tests inject a fake.
+    app.state.execute_action = lambda action: execute_action(app.state.jobs, app.state.settings, action.payload)
     app.state.voice_service = voice_service  # None: the real one is built on the first voice request (lazily)
 
     # Local single-user tool: refuse DNS-rebinding (foreign Host) and cross-site writes (foreign Origin).

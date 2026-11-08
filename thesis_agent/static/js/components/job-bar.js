@@ -121,6 +121,9 @@ export function trackJob(id) {
   tick();
 }
 
+// After a confirmed spoken or typed action: follow the newest job if one is waiting or running.
+export function followNewestJob() { attachToRunning(); }
+
 async function attachToRunning() {
   try {
     const jobs = await get("/api/v1/jobs?limit=1");

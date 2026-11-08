@@ -7,10 +7,11 @@ import sqlite3
 from dataclasses import dataclass, field
 from pathlib import PurePath
 
+from thesis_agent.assistant.actions import ActionRequest, extract_request, parse_action
 from thesis_agent.assistant.messages import join_names, msg
 from thesis_agent.assistant.resolve import (detect_language, looks_like_pick, normalise, paper_numbers, pick_option,
                                             resolve_fields, resolve_papers_how)
-from thesis_agent.assistant.types import Answer, Clarification, Source
+from thesis_agent.assistant.types import Answer, Clarification, PendingAction, Source
 from thesis_agent.assistant.values import RunValues, Value, run_values
 from thesis_agent.fields import FieldSpec
 from thesis_agent.store.runs import current_run
@@ -49,7 +50,7 @@ _ARTICLE = re.compile(r"^(?:the|a|an|den|die|das|der|ein|eine|einen)\s+", re.I)
 @dataclass
 class _Block:
     text: str
-    spoken: str
+    spoken: list[str]  # spoken sentences; each value sentence carries its own review mark
     sources: list[Source] = field(default_factory=list)
 
 
@@ -64,9 +65,15 @@ def answer(conn: sqlite3.Connection, text: str, fields: list[FieldSpec], languag
         rows = _rows(conn, list(clarification.paper_ids))
         picked = pick_option(text, [r["filename"] for r in rows])
         if picked is not None:
+            asked = parse_action(clarification.text, lang, conn, list(last))
+            if asked is not None and asked.kind == "extract":  # "extract the MPC paper" -> "the second one"
+                return _action(conn, extract_request([rows[picked]]), clarification.text, lang, last)
             return _paper_question(conn, clarification.text, fields, lang, last, forced=[rows[picked]])
         if rows and looks_like_pick(text):  # "the fourth one" of three: ask the same question again
             return _which_one(clarification.text, rows, lang, last)
+    request = parse_action(text, lang, conn, list(last))
+    if request is not None:
+        return _action(conn, request, text, lang, last)
     t = normalise(text)
     if _HELP.search(t):
         return _plain(msg(lang, "help"), lang, last, spoken=msg(lang, "help_spoken"))
@@ -78,6 +85,23 @@ def answer(conn: sqlite3.Connection, text: str, fields: list[FieldSpec], languag
             return _ask(msg(lang, "uses_what"), lang, last)
         return _uses(conn, term, fields, lang, last)
     return _paper_question(conn, text, fields, lang, last)
+
+
+# ---- actions: only ever a question; the API layer acts after an explicit yes ------------------------
+
+def _action(conn, request: ActionRequest, text: str, lang: str, last) -> Answer:
+    if request.problem == "no_such_paper":
+        return _plain(msg(lang, "no_such_paper", id=request.missing), lang, last)
+    if request.problem == "which_paper":
+        return _ask(msg(lang, "which_paper_extract"), lang, last)
+    if request.problem == "ambiguous":
+        return _which_one(text, _rows(conn, list(request.paper_ids)), lang, last)
+    if request.problem in ("no_unread", "no_papers", "no_job"):
+        return _plain(msg(lang, request.problem), lang, last)
+    # The text is empty: the voice session adds the question "Shall I {description}?" and speaks it in full.
+    return Answer(text="", spoken="", language=lang,
+                  pending_action=PendingAction(request.description(lang), request.payload(lang)),
+                  paper_ids=request.paper_ids or tuple(last))
 
 
 # ---- one paper (or a few named ones) ----------------------------------------------------------------
@@ -106,7 +130,7 @@ def _paper_question(conn, text, fields, lang, last, forced=None) -> Answer:
     if intent is None:
         return _ask(msg(lang, "what_about", id=rows[0]["id"]), lang, tuple(r["id"] for r in rows))
     blocks = [_about(conn, row, intent, wanted, fields, lang) for row in rows]
-    blocks += [_Block(msg(lang, "no_such_paper", id=n), msg(lang, "no_such_paper", id=n)) for n in missing]
+    blocks += [_Block(msg(lang, "no_such_paper", id=n), [msg(lang, "no_such_paper", id=n)]) for n in missing]
     return _combine(blocks, lang, tuple(r["id"] for r in rows))
 
 
@@ -128,7 +152,7 @@ def _all_papers(conn, intent: str, wanted: list[FieldSpec], fields: list[FieldSp
     blocks = [_about(conn, row, intent, wanted, fields, lang) for row in shown]
     if len(read) > len(shown):
         more = msg(lang, "more_papers", n=len(read) - len(shown))
-        blocks.append(_Block(more, more))
+        blocks.append(_Block(more, [more]))
     return _combine(blocks, lang, tuple(r["id"] for r in shown))
 
 
@@ -137,7 +161,7 @@ def _about(conn, row, intent: str, wanted: list[FieldSpec], fields: list[FieldSp
     run = current_run(conn, pid)
     if run is None:
         line = msg(lang, "not_read", id=pid)
-        return _Block(line, line)
+        return _Block(line, [line])
     record = run_values(conn, run["id"])
     if intent == "limitations":
         return _limitations(row, record, lang)
@@ -148,10 +172,10 @@ def _about(conn, row, intent: str, wanted: list[FieldSpec], fields: list[FieldSp
         head = msg(lang, "summary_head", paper=_paper(row, lang))
         parts = [_field_block(row, record, f, lang, short=True) for f in specs]
         return _Block("\n".join([head] + [p.text for p in parts]),
-                      _say([msg(lang, "summary_head", paper=_paper_short(row, lang))] + [p.spoken for p in parts]),
+                      [msg(lang, "summary_head", paper=_paper_short(row, lang))] + [s for p in parts for s in p.spoken],
                       [s for p in parts for s in p.sources])
     parts = [_field_block(row, record, f, lang) for f in wanted]
-    return _Block("\n".join(p.text for p in parts), _say([p.spoken for p in parts]),
+    return _Block("\n".join(p.text for p in parts), [s for p in parts for s in p.spoken],
                   [s for p in parts for s in p.sources])
 
 
@@ -159,7 +183,7 @@ def _field_block(row, record: RunValues, f: FieldSpec, lang: str, short: bool = 
     v = record.fields.get(f.name)
     if v is None:
         line = msg(lang, "not_stated", id=row["id"], label=_label(f.label, lang))
-        return _Block(line, line)
+        return _Block(line, [line])
     src = _source(row, f.name, f.label, v)
     shown, said = _shown(v, lang), _shown(v, lang, spoken=True)
     if short:
@@ -168,13 +192,13 @@ def _field_block(row, record: RunValues, f: FieldSpec, lang: str, short: bool = 
     else:
         head = msg(lang, "value", paper=_paper(row, lang), label=f.label, value=shown)
         spoken = msg(lang, "value", paper=_paper_short(row, lang), label=f.label, value=said)
-    return _Block(_with_quotes(head, src, lang), spoken, [src] if src else [])
+    return _Block(_with_quotes(head, src, lang), [spoken], [src] if src else [])
 
 
 def _limitations(row, record: RunValues, lang: str) -> _Block:
     if not record.limitations:
         line = msg(lang, "not_stated", id=row["id"], label=msg(lang, "limitations_label"))
-        return _Block(line, line)
+        return _Block(line, [line])
     label = msg(lang, "limitation_field")
     lines = [msg(lang, "limitations_head", paper=_paper(row, lang))]
     sources: list[Source] = []
@@ -182,8 +206,8 @@ def _limitations(row, record: RunValues, lang: str) -> _Block:
         src = _source(row, "limitation", label, v)
         lines.append(_with_quotes(msg(lang, "item", value=_shown(v, lang)), src, lang))
         sources += [src] if src else []
-    spoken = _say([msg(lang, "limitations_head", paper=_paper_short(row, lang))]
-                  + [_shown(v, lang, spoken=True) for v in record.limitations])
+    spoken = ([msg(lang, "limitations_head", paper=_paper_short(row, lang))]
+              + [_shown(v, lang, spoken=True) for v in record.limitations])
     return _Block("\n".join(lines), spoken, sources)
 
 
@@ -251,7 +275,7 @@ def _uses(conn, term: str, fields: list[FieldSpec], lang: str, last) -> Answer:
         for name, label, v in hits:
             src = _source(row, name, label, v)
             line = msg(lang, "value", paper=_paper(row, lang), label=label, value=_shown(v, lang))
-            blocks.append(_Block(_with_quotes(line, src, lang), "", [src] if src else []))
+            blocks.append(_Block(_with_quotes(line, src, lang), [], [src] if src else []))
         if hits:
             papers.append(row)
     if not papers:
@@ -309,13 +333,31 @@ def _quotes(src: Source, lang: str) -> str:
     return "\n".join(msg(lang, "source", page=e.page, quote=e.quote) for e in src.evidence)
 
 
-def _say(parts: list[str]) -> str:
+def _sentences(parts: list[str]) -> list[str]:
     """Spoken parts as sentences: each ends with punctuation so speech pauses between them."""
     out = []
     for p in (" ".join(p.split()) for p in parts):
         if p:
             out.append(p if p[-1] in ".!?:…" else p + ".")
-    return " ".join(out)
+    return out
+
+
+def _fit(parts: list[str], lang: str, limit: int = SPOKEN_MAX) -> str:
+    """Several spoken values: say as many WHOLE sentences as fit (each keeps its review mark), then "More on
+    screen." instead of cutting the text in the middle of a value and losing a later "(your edit)"."""
+    sentences = _sentences(parts)
+    full = " ".join(sentences)
+    if len(full) <= limit:
+        return full
+    more = msg(lang, "more_on_screen")
+    said: list[str] = []
+    for s in sentences:
+        if len(" ".join(said + [s, more])) > limit:
+            break
+        said.append(s)
+    if not said:  # even the first sentence is too long: shorten it, the value mark is already inside it
+        return _shorten(sentences[0], limit - len(more) - 1) + " " + more
+    return " ".join(said + [more])
 
 
 def _spoken_name(row) -> str:
@@ -334,7 +376,7 @@ def _shorten(text: str, limit: int = SPOKEN_MAX) -> str:
 
 
 def _combine(blocks: list[_Block], lang: str, paper_ids: tuple[int, ...]) -> Answer:
-    return Answer(text="\n\n".join(b.text for b in blocks), spoken=_shorten(_say([b.spoken for b in blocks])),
+    return Answer(text="\n\n".join(b.text for b in blocks), spoken=_fit([s for b in blocks for s in b.spoken], lang),
                   language=lang, sources=tuple(s for b in blocks for s in b.sources), paper_ids=paper_ids)
 
 

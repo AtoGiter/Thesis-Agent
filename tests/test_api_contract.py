@@ -212,3 +212,10 @@ def test_voice_out_keys(tmp_path):
     assert set(result) == {"conversation_id", "heard", "language", "answer"}
     assert set(result["answer"]) == {"conversation_id", "language", "text", "spoken", "sources", "question", "options",
                                      "pending_action"}
+
+
+def test_ask_request_fields_pinned():
+    from thesis_agent.api.schemas import AskIn, ConfirmIn
+    assert set(AskIn.model_fields) == {"text", "conversation_id", "model"}
+    assert AskIn(text="hi").model is None  # optional: the page's chosen model, else settings.llm_model
+    assert set(ConfirmIn.model_fields) == {"conversation_id", "confirm"}

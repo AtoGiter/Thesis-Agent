@@ -3,7 +3,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Callable
 
-from .confirm import parse_confirmation, shorten
+import re
+
+from .confirm import _MAX_WORDS, _NO, _YES, parse_confirmation, shorten
 from .engines import SpeechToText, TextToSpeech
 
 
@@ -48,6 +50,7 @@ _MESSAGES = {
         "repeat": "Please say yes or no.",
         "empty": "I did not catch that.",
         "failed": "Sorry, something went wrong. The action was not completed.",
+        "dropped": "Okay, I will not {description}.",
     },
     "de": {
         "ask": "Soll ich {description}?",
@@ -56,6 +59,7 @@ _MESSAGES = {
         "repeat": "Bitte sagen Sie ja oder nein.",
         "empty": "Das habe ich nicht verstanden.",
         "failed": "Entschuldigung, es ist etwas schiefgelaufen. Die Aktion wurde nicht ausgeführt.",
+        "dropped": "Okay, abgebrochen: {description}.",
     },
 }
 
@@ -100,6 +104,8 @@ class VoiceSession:
             user_text = text.strip()
             if not user_text:
                 display = spoken = _MESSAGES[language]["empty"]
+            elif self.pending is not None and _new_topic(user_text):
+                display, spoken = self._drop_and_answer(user_text, language)
             elif self.pending is not None:
                 display = self._handle_confirmation(user_text, language)
                 spoken = shorten(display, self._max_spoken_chars)
@@ -139,7 +145,17 @@ class VoiceSession:
         question = (messages["ask"].format(description=description) if description
                     else messages["ask_generic"])
         # shorten only the agent text: the question must always be spoken in full
-        return f"{reply.text} {question}", f"{spoken_text} {question}"
+        return _join(reply.text, question), _join(spoken_text, question)
+
+    def _drop_and_answer(self, user_text: str, language: str) -> tuple[str, str]:
+        """A real question while an action waits: the action is dropped (said aloud) and the question answered."""
+        note = _MESSAGES[language]["dropped"].format(description=self.pending.description.strip())
+        self.pending = None
+        display, spoken = self._handle_agent(user_text, language)
+        spoken = _join(note, spoken)
+        if self.pending is None:  # a new question to confirm is always spoken in full
+            spoken = shorten(spoken, self._max_spoken_chars)
+        return _join(note, display), spoken
 
     def _handle_confirmation(self, user_text: str, language: str) -> str:
         messages = _MESSAGES[language]
@@ -158,3 +174,19 @@ class VoiceSession:
             return self._execute(action)
         except Exception:
             return messages["failed"]
+
+
+def _join(*parts: str) -> str:
+    return " ".join(p for p in parts if p)
+
+
+def _new_topic(text: str) -> bool:
+    """A real question or request (not a yes/no) while an action waits: it ends with "?", or it has more words
+    than a confirmation and names neither yes nor no. A short unclear reply still gets "Please say yes or no"."""
+    if parse_confirmation(text) != "unclear":
+        return False
+    words = re.findall(r"[\w']+", text.lower())
+    padded = " " + " ".join(words) + " "
+    if any(f" {p} " in padded for p in _YES | _NO):
+        return False
+    return text.rstrip().endswith("?") or len(words) > _MAX_WORDS

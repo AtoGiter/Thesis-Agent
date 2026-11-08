@@ -5,6 +5,8 @@ import { answerCard } from "./answer-card.js";
 import { getConversationId, setConversationId } from "../conversation.js";
 import { mountVoiceButton } from "./voice-button.js";
 import { onResult } from "./voice-controller.js";
+import { chosenModel } from "./model-control.js";
+import { followNewestJob } from "./job-bar.js";
 
 const LANGUAGES = { en: "English", de: "German" };
 const SERVER_ERROR = "Something went wrong. Please try again.";
@@ -12,6 +14,7 @@ const OFFLINE = "Could not reach the server. Is the app still running?";
 
 export function mountAskPanel(container) {
   let busy = false;
+  let asked = false;  // the last answer asked "Shall I ...?"
   const form = el("form", "ask-form");
   const label = el("label", null, "Ask about your papers");
   label.htmlFor = "ask-input";
@@ -38,8 +41,10 @@ export function mountAskPanel(container) {
 
   function show(res, heard = null) {
     setConversationId(res.conversation_id);
+    if (asked && !res.pending_action) followNewestJob();  // answered by Yes, a typed or a spoken yes: show the job
+    asked = !!res.pending_action;
     hint.textContent = "Answer language: " + (LANGUAGES[res.language] || res.language) + ".";
-    const card = answerCard(res, { pick: (text) => run("/api/v1/ask", { text }), confirm: (yes) => run("/api/v1/ask/confirm", { confirm: yes }) });
+    const card = answerCard(res, { pick: (text) => run("/api/v1/ask", { text, model: chosenModel() }), confirm: (yes) => run("/api/v1/ask/confirm", { confirm: yes }) });
     out.replaceChildren(...(heard === null ? [] : [el("p", "heard", heard)]), card);
     return card;
   }
@@ -63,7 +68,7 @@ export function mountAskPanel(container) {
     const text = input.value.trim();
     if (!text || busy) return;
     input.value = "";
-    run("/api/v1/ask", { text }, true);
+    run("/api/v1/ask", { text, model: chosenModel() }, true);
   });
 
   // A spoken turn: "I heard: ..." above the same answer card a typed question gets. Focus stays on the mic button.

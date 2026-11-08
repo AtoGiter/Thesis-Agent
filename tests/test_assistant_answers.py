@@ -362,3 +362,33 @@ def test_long_own_note_keeps_its_mark_in_spoken_text(db, lang):
     a = ask(db, "which solver does paper 2 use", language=lang)
     mark = "(your own note)" if lang == "en" else "(Ihre eigene Notiz)"
     assert mark in a.spoken and len(a.spoken) <= 280
+
+
+MID = "a fairly long stored value that takes up a good part of what can be said aloud in one go " * 2
+
+
+@pytest.mark.parametrize("lang,more", [("en", "More on screen."), ("de", "Mehr auf dem Bildschirm.")])
+def test_multi_value_spoken_lists_only_whole_values_with_their_marks(db, lang, more):
+    rec = ExtractionRecord.empty([f.name for f in FIELDS])
+    for name in ("contribution", "main_results", "methodology"):
+        rec.fields[name] = claim(MID, "a quote", 2)
+    done_run(db, 4, rec)
+    add_review(db, _cid(db, 4, "methodology"), "edit", edited_value="EDITED " + MID)
+    a = ask(db, "summarise paper 4", language=lang)
+    assert len(a.spoken) <= 280 and a.spoken.endswith(more)
+    mark = "(your edit)" if lang == "en" else "(Ihre Änderung)"
+    assert "EDITED" not in a.spoken or mark in a.spoken  # an edit is never said without its mark
+    assert not a.spoken[: -len(more)].rstrip().endswith("…")  # no value cut off before "More on screen."
+    short = ask(db, "summarise paper 1", language=lang)  # fits: said whole, no "more"
+    assert not short.spoken.endswith(more) and len(short.spoken) <= 280
+
+
+def test_all_papers_spoken_keeps_marks_and_says_more_on_screen(db):
+    for pid in (3, 4):
+        rec = ExtractionRecord.empty([f.name for f in FIELDS])
+        rec.fields["solver"] = claim(f"Solver{pid} " + MID, f"we use Solver{pid}", 1)
+        done_run(db, pid, rec)
+    add_review(db, _cid(db, 4, "solver"), "edit", edited_value="EDITED " + MID)
+    a = ask(db, "which solver do all papers use")
+    assert len(a.spoken) <= 280 and a.spoken.endswith("More on screen.")
+    assert "EDITED" not in a.spoken or "(your edit)" in a.spoken

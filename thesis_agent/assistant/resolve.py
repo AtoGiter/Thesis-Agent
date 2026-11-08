@@ -29,13 +29,15 @@ _DE_WORDS = set(normalise(
     "neues nutzt nutzen verwendet verwenden benutzt dieses diese diesem dieser fasse zusammen zusammenfassung "
     "hast gelesen bitte nummer auch oder aber kannst kann nenne zeige noch schon hilfe gelesen erste zweite "
     "dritte morgen wetter ergebnisse löser welchen sagt steht eins zwei drei vier fünf sechs sieben acht neun "
-    "zehn").split()) - {"was"}  # "was" is English too
+    "zehn alle allen ungelesenen ungelesene lies lesen extrahiere extrahieren auftrag abbrechen brich stoppe "
+    "beende").split()) - {"was"}  # "was" is English too
 # Words German shares with English ("solver", "results" in German speech, "Paper", "an") are not English
 # evidence, so they are left out here and "Solver Paper fünf" reads as German.
 _EN_WORDS = set(
     "the and is not which what how who where why a with of to for about on does do did use uses used this "
     "that it are have has you read new please summarise summarize summary number can or but show tell me "
-    "help first second third one two three four five six seven eight nine ten tomorrow weather say".split())
+    "help first second third one two three four five six seven eight nine ten tomorrow weather say extract "
+    "cancel unread all every job".split())
 
 
 def detect_language(text: str) -> Literal["en", "de"]:
