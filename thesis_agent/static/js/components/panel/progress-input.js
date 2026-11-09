@@ -1,7 +1,8 @@
 // Quick progress entry (spec section 15): a slider and a number field showing the same whole number 0..100.
 // Moving one moves the other; nothing is saved while the owner is still choosing. A value is CONFIRMED by Enter
 // (either control), by leaving the number field with a changed value, by leaving the slider, or by letting go of
-// the slider after a pointer drag: then `onCommit(n)` runs once. Arrow keys on the slider only change the draft.
+// the slider after a pointer drag: then `onCommit(n)` runs once. Arrow keys (slider steps, number spin steps)
+// only change the draft.
 // Both controls keep `data-sent` (the value last stored or sent): a control whose value differs from it holds an
 // unconfirmed draft, which the page keeps across a redraw WITHOUT saving it. A removed control never saves
 // (Chrome fires `change` / `blur` on a focused input when the page removes it); `quietly` (widget-editor.js)
@@ -59,8 +60,11 @@ export function progressInput({ value, fid, label, sliderLabel, onCommit, onInva
   const onEnter = (src) => (ev) => { if (ev.key === "Enter") { ev.preventDefault(); commit(src); } };
   num.addEventListener("keydown", onEnter(num));
   range.addEventListener("keydown", onEnter(range));
-  num.addEventListener("change", () => commit(num));
-  range.addEventListener("blur", () => commit(range));
+  // leaving the field confirms; `change` is NOT a confirmation (Chrome fires it on every spin step: ArrowUp/Down)
+  // a blur because the whole window lost focus (another app, another tab) is not leaving the field
+  const onLeave = (src) => () => { if (document.hasFocus()) commit(src); };
+  num.addEventListener("blur", onLeave(num));
+  range.addEventListener("blur", onLeave(range));
   // a pointer drag ends with `change`: that is a confirmation; a keyboard `change` (each arrow press) is not
   let dragging = false;
   range.addEventListener("pointerdown", () => { dragging = true; });

@@ -10,7 +10,8 @@
 import { get, put } from "../api.js";
 import { el } from "../components/el.js";
 import { icon } from "../components/panel/icons.js";
-import { attachTip, hideTip } from "../components/panel/tooltip.js";
+import { attachTip, hideTip, retitleTips } from "../components/panel/tooltip.js";
+import { plain as plainIn } from "../components/panel/edit-bar.js";
 import { CONTROL_WORDS, POSITION_WORDS, pageLang } from "../components/panel/words.js";
 import { legendButton } from "../components/panel/legend.js";
 import { panelNav } from "../components/panel/nav.js";
@@ -243,20 +244,33 @@ export function panelView() {
     }
     agendaList.replaceChildren(...items);
   }
+  let agendaTasks = null;
+  let agendaError = null;
+  function showAgenda() {
+    if (agendaTasks) drawAgenda(agendaTasks);
+    if (agendaError) {
+      const lang = pageLang();
+      say(CONTROL_WORDS.agendaFailed[lang] + ": " + plainIn(agendaError, lang), "agenda");
+    } else unsay("agenda");
+  }
   async function loadAgenda() {
     const mine = ++agendaSeq;
     try {
       const plan = await get(PLAN);
       if (mine !== agendaSeq) return;
-      drawAgenda(plan.tasks);
-      unsay("agenda");
+      agendaTasks = plan.tasks;
+      agendaError = null;
     } catch (e) {
       if (mine !== agendaSeq) return;
-      say(CONTROL_WORDS.agendaFailed.en + ": " + plain(e), "agenda");
+      agendaError = e;
     }
+    showAgenda();
   }
   const onFocus = () => loadAgenda();
   window.addEventListener("focus", onFocus);
+  // the agenda's words (row names, tooltips, its error) follow the page language
+  const agendaLang = new MutationObserver(() => { showAgenda(); retitleTips(agenda); });
+  agendaLang.observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
 
   // ---- dashboard: one at a time, a two-way switch (magnifier = Research, book = Thesis), open-full-page ----
   const dashboard = el("section", "panel-dashboard");
@@ -360,6 +374,7 @@ export function panelView() {
 
   return () => {
     agendaSeq += 1;
+    agendaLang.disconnect();
     window.removeEventListener("focus", onFocus);
     board.destroy();
     unsubscribe();

@@ -730,3 +730,124 @@ def test_no_page_scroll_on_a_phone_and_both_themes_render(browser, base):
         pg.goto(base + "/#/")
         pg.wait_for_selector(".panel-agenda .agenda-row")
         assert pg.evaluate("document.scrollingElement.scrollWidth <= document.scrollingElement.clientWidth"), width
+
+
+# ---- review fixes: spin steps, a refresh during a save, a taken code, both names, agenda language ----------------
+
+def test_number_spin_steps_do_not_save(browser, base):
+    pg = open_page(browser, base)
+    num = ROW("B2") + " input.tasks-num"
+    pg.focus(num)
+    for _ in range(3):
+        pg.keyboard.press("ArrowUp")
+    pg.wait_for_timeout(200)
+    assert pg.input_value(num) == "3" and pg.input_value(ROW("B2") + " input.tasks-range") == "3"
+    assert pg.writes == []  # a spin step is a draft, not a confirmation
+    pg.keyboard.press("Enter")
+    wait_for(pg, lambda: task(base, "B2")["progress"] == 3, "saved")
+    pg.wait_for_timeout(200)
+    assert pg.writes == [("POST", "plan/tasks/B2/progress", {"progress": 3})]
+    assert api(base, "GET", "plan")["undo_count"] == 1
+    pg.focus(ROW("B2") + " input.tasks-range")  # leaving with the same value: nothing more
+    pg.wait_for_timeout(150)
+    assert len(pg.writes) == 1
+    assert real_problems(pg) == []
+
+
+def test_a_refresh_during_a_save_never_shows_older_data(browser, base):
+    held, release = [], {"on": False}
+
+    def hold(pg):
+        def slow(route):
+            if not release["on"]:
+                held.append(route)
+            else:
+                route.fallback()
+        pg.route(re.compile(r".*/api/v1/plan/tasks/E4/progress$"), slow)
+    pg = open_page(browser, base, before=hold)
+    num = ROW("E4") + " input.tasks-num"
+    commit(pg, num, "33")
+    wait_for(pg, lambda: len(held) == 1, "the held save")
+    gets = len([g for g in pg.gets if g == "plan"])
+    pg.evaluate("window.dispatchEvent(new Event('focus'))")  # a refresh while the save runs
+    pg.wait_for_timeout(200)
+    assert len([g for g in pg.gets if g == "plan"]) == gets  # deferred: no load while a save is running
+    release["on"] = True
+    held.pop().fallback()
+    wait_for(pg, lambda: task(base, "E4")["progress"] == 33, "stored")
+    wait_for(pg, lambda: len([g for g in pg.gets if g == "plan"]) == gets + 1, "the deferred refresh")
+    pg.wait_for_timeout(200)
+    assert pg.input_value(num) == "33"
+    assert real_problems(pg) == []
+
+
+def test_a_load_that_answers_after_a_save_with_old_data_is_dropped(browser, base):
+    old = api(base, "GET", "plan")  # E4 at 0
+    held = []
+
+    def hold(pg):
+        def gate(route):
+            if route.request.method == "GET" and pg.held_gets:
+                held.append(route)
+            else:
+                route.fallback()
+        pg.held_gets = False
+        pg.route(re.compile(r".*/api/v1/plan$"), gate)
+    pg = open_page(browser, base, before=hold)
+    pg.held_gets = True
+    pg.evaluate("window.dispatchEvent(new Event('focus'))")  # a load starts and hangs
+    wait_for(pg, lambda: len(held) == 1, "the held load")
+    pg.held_gets = False
+    commit(pg, ROW("E4") + " input.tasks-num", "33")
+    wait_for(pg, lambda: task(base, "E4")["progress"] == 33, "stored")
+    pg.wait_for_function("document.querySelector(\"tr[data-code='E4'] .tasks-status\").dataset.status === 'doing'")
+    held.pop().fulfill(status=200, content_type="application/json", body=json.dumps(old))  # older than the save
+    pg.wait_for_timeout(300)
+    assert pg.input_value(ROW("E4") + " input.tasks-num") == "33"
+    assert real_problems(pg) == []
+
+
+def test_a_taken_code_is_retried_once_with_a_fresh_code_and_both_names_are_stored(browser, base):
+    pg = open_page(browser, base)
+    api(base, "POST", "plan/tasks", {"code": "T1", "kind": "note", "name_en": "From another window"})  # page does not know
+    pg.select_option(".tasks-add select[name=kind]", "note")
+    pg.fill(".tasks-add input[name=title]", "Ask the supervisor")
+    pg.click(".tasks-add button[type=submit]")
+    pg.wait_for_selector(ROW("T2"))
+    posts = [w[2]["code"] for w in pg.writes if w[:2] == ("POST", "plan/tasks")]
+    assert posts == ["T1", "T2"]
+    t2 = task(base, "T2")
+    assert t2["name_en"] == t2["name_de"] == "Ask the supervisor"
+    assert pg.inner_text(".tasks-add .tasks-form-msg") == "Added."
+    assert pg.locator(ROW("T1")).count() == 1  # the fresh plan shows the other window's task too
+    pg.evaluate("document.documentElement.lang = 'de'")
+    pg.wait_for_function("document.querySelector('.tasks-title').textContent === 'Aufgaben'")
+    assert pg.inner_text(ROW("T2") + " .tasks-name") == "Ask the supervisor"
+    assert real_problems(pg) == []
+
+
+def test_home_agenda_follows_the_page_language(browser, base):
+    pg = open_page(browser, base, "#/", wait=".panel-home[data-ready='1']")
+    row = ".panel-agenda .agenda-row[data-code='A2']"
+    pg.wait_for_selector(row)
+    assert "Work package" in pg.get_attribute(row, "aria-label") and "Overdue" in pg.get_attribute(row, "aria-label")
+    pg.evaluate("document.documentElement.lang = 'de'")
+    pg.wait_for_function(f"document.querySelector(\"{row}\").getAttribute('aria-label').includes('Überfällig')")
+    label = pg.get_attribute(row, "aria-label")
+    assert "Arbeitspaket" in label and "As-is" not in label  # the German task name too
+    assert pg.get_attribute(".panel-agenda .agenda-open", "aria-label") == "Aufgabenseite öffnen"
+    assert real_problems(pg) == []
+
+
+def test_agenda_load_error_speaks_the_page_language(browser, base):
+    def fail(pg):
+        pg.route(re.compile(r".*/api/v1/plan$"), lambda r: r.fulfill(
+            status=500, content_type="application/json", body=json.dumps({"detail": "boom"})))
+    pg = open_page(browser, base, "#/", before=fail, wait=".panel-home[data-ready='1']")
+    pg.wait_for_function("document.querySelector('.panel-message').textContent.includes('tasks')")
+    assert pg.inner_text(".panel-message").strip() == "Could not load the tasks: Something went wrong. Please try again."
+    pg.evaluate("document.documentElement.lang = 'de'")
+    pg.wait_for_function("document.querySelector('.panel-message').textContent.includes('Aufgaben')")
+    assert pg.inner_text(".panel-message").strip() == \
+        "Die Aufgaben konnten nicht geladen werden: Etwas ist schiefgegangen. Bitte erneut versuchen."
+    assert real_problems(pg) == []

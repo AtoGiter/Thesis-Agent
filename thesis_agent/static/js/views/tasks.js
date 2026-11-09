@@ -120,7 +120,11 @@ export function tasksView() {
   }
 
   // ---- loading ----
+  // A load never runs while a save is queued or running (its answer could be older than the save's): it is
+  // deferred until the queue is empty. A load already in flight is outdated when a save starts and again when
+  // the save's answer arrives.
   async function load() {
+    if (busy > 0) { loadAfter = true; return; }
     const mine = ++seq;
     try {
       const p = await get(PLAN);
@@ -166,8 +170,17 @@ export function tasksView() {
   }
 
   // ---- saving: one request at a time, in order; the answer is the whole plan ----
+  let busy = 0;  // saves queued or running
+  let loadAfter = false;  // a load was asked for while busy
   function queue(job) {
-    chain = chain.then(job, job);
+    busy += 1;
+    const run = async () => {
+      try { return await job(); } finally {
+        busy -= 1;
+        if (busy === 0 && loadAfter && alive) { loadAfter = false; load(); }
+      }
+    };
+    chain = chain.then(run, run);
     return chain;
   }
 
@@ -180,6 +193,7 @@ export function tasksView() {
       let ok = false;
       try {
         const p = await request();
+        seq += 1;  // and again now: a load that started meanwhile answers with older data
         if (!alive) return false;
         plan = p;
         ok = true;
@@ -510,7 +524,8 @@ export function tasksView() {
         titleF.control.focus();
         return;
       }
-      const body = { code: nextCode(), kind: kind.control.value, ["name_" + l]: name };
+      // the owner's title in both languages (same text): the DE/EN switch and the PDF never show an empty name
+      const body = { code: nextCode(), kind: kind.control.value, name_de: name, name_en: name };
       if (start.control.value) body.start = start.control.value;
       if (endF.control.value) body.end = endF.control.value;
       if (body.kind === "read_paper" && pid !== null) body.paper_id = pid;
@@ -519,7 +534,17 @@ export function tasksView() {
         seq += 1;
         let ok = false;
         try {
-          const p = await post(PLAN + "/tasks", body);
+          let p;
+          try {
+            p = await post(PLAN + "/tasks", body);
+          } catch (e) {
+            // the code was taken meanwhile (another window): read the plan again and try once more with a fresh code
+            if (e.status !== 422 || !/already exists/.test(e.message)) throw e;
+            plan = await get(PLAN);
+            body.code = nextCode();
+            p = await post(PLAN + "/tasks", body);
+          }
+          seq += 1;  // a load that started meanwhile answers with older data
           if (!alive) return;
           plan = p;
           ok = true;
