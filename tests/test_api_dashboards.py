@@ -10,7 +10,8 @@ from thesis_agent.config import Settings
 URL = "/api/v1/dashboards"
 TODAY = date(2026, 11, 9)
 WIDGET_KEYS = {"id", "key", "source", "position", "visible", "display", "label", "title_en", "title_de", "target",
-               "scale_min", "scale_max", "unit", "config", "manual_value", "manual_note", "updated_at", "value"}
+               "scale_min", "scale_max", "unit", "config", "manual_value", "manual_note", "updated_at", "value",
+               "hint"}
 
 
 @pytest.fixture
@@ -30,10 +31,13 @@ def test_get_put_post_move_delete_reset_roundtrip(client):
     thesis = client.get(URL + "/thesis").json()
     assert thesis == both.json()["dashboards"][1]
     time_used = widget(thesis, "time_used")
-    assert time_used["value"] == {"value": 24.3, "n": 35, "of": 144, "text": None, "missing": None}  # the plan seed
+    assert time_used["value"] == {"value": 24.3, "n": 35, "of": 144, "text": None, "missing": None,
+                                   "avg4": None}  # the plan seed
     assert widget(thesis, "deadline")["value"]["text"] == "26.02.27" and widget(thesis, "deadline")["unit"] is None
-    assert widget(thesis, "days_left")["value"]["value"] == 109 and widget(thesis, "days_left")["unit"] == "days"
+    assert widget(thesis, "days_left")["value"]["value"] == 109 and widget(thesis, "days_left")["unit"] == {"en": "days", "de": "Tage"}
     assert time_used["title_en"] == "Time used" and time_used["source"] == "builtin" and time_used["label"] is None
+    assert time_used["hint"] == {"en": "days since the start / plan span", "de": "Tage seit Start / Plandauer"}
+    assert time_used["unit"] == "%"
 
     r = client.put(f"{URL}/thesis/widgets/{time_used['id']}", json={"label": "Zeit", "display": "digital"})
     assert r.status_code == 200
@@ -51,11 +55,14 @@ def test_get_put_post_move_delete_reset_roundtrip(client):
     assert widget(r.json(), "time_used")["visible"] is False
     assert "time_used" in [c["key"] for c in r.json()["catalog"]]  # hidden: can be added back
 
+    client.post(f"{URL}/thesis/widgets", json={"manual": {"label": "Chapters", "unit": "chapters", "value": 2}})
     r = client.post(f"{URL}/thesis/reset")
     assert r.status_code == 200
     assert [w["key"] for w in r.json()["widgets"]] == ["time_used", "schedule_performance", "progress",
                                                        "milestones_met", "tasks_done", "days_left", "deadline",
-                                                       "start", "tasks_open"]
+                                                       "start", "tasks_open", r.json()["widgets"][-1]["key"]]
+    chapters = r.json()["widgets"][-1]  # reset keeps manual widgets with their values
+    assert (chapters["label"], chapters["manual_value"], chapters["unit"]) == ("Chapters", 2, "chapters")
     assert widget(r.json(), "time_used")["label"] is None
 
 
@@ -64,7 +71,8 @@ def test_manual_value_and_note_roundtrip(client):
                                                               "value": 3, "target": 8}})
     w = r.json()["widgets"][-1]
     assert w["source"] == "manual" and w["key"] == f"manual:{w['id']}"
-    assert w["value"] == {"value": 3, "n": 3, "of": 8, "text": None, "missing": None}
+    assert w["value"] == {"value": 3, "n": 3, "of": 8, "text": None, "missing": None, "avg4": None}
+    assert w["unit"] == {"en": "meetings", "de": "Termine"} and w["hint"] is None
     assert w["title_en"] == w["title_de"] == "Supervisor meetings"
     r = client.put(f"{URL}/thesis/widgets/{w['id']}", json={"manual_value": 4, "manual_note": "met on 06.11"})
     w2 = widget(r.json(), w["key"])
@@ -109,10 +117,12 @@ def test_keys_pinned(client):
     d = body["dashboards"][0]
     assert set(d) == {"kind", "name", "today", "widgets", "catalog"}
     assert set(d["widgets"][0]) == WIDGET_KEYS
-    assert set(d["widgets"][0]["value"]) == {"value", "n", "of", "text", "missing"}
+    assert set(d["widgets"][0]["value"]) == {"value", "n", "of", "text", "missing", "avg4"}
+    assert set(d["widgets"][0]["hint"]) == {"en", "de"}
     client.delete(f"{URL}/research/widgets/{d['widgets'][0]['id']}")
     catalog = client.get(URL + "/research").json()["catalog"]
-    assert set(catalog[0]) == {"key", "title_en", "title_de", "dashboard_kind", "display", "unit"}
+    assert set(catalog[0]) == {"key", "title_en", "title_de", "dashboard_kind", "display", "unit", "hint"}
+    assert set(catalog[0]["hint"]) == {"en", "de"}
 
 
 def test_unknown_dashboard_kind_404(client):
@@ -129,6 +139,10 @@ def test_unknown_dashboard_kind_404(client):
 def test_empty_library_gives_zeros(client):
     research = client.get(URL + "/research").json()
     assert widget(research, "reading_target")["value"] == {"value": 0.0, "n": 0, "of": 0, "text": None,
-                                                           "missing": None}
+                                                           "missing": None, "avg4": None}
     assert widget(research, "papers_total")["value"]["value"] == 0
-    assert widget(research, "papers_total")["unit"] == "papers"
+    assert widget(research, "papers_total")["unit"] == {"en": "papers", "de": "Papers"}
+    pace = widget(research, "reading_pace")["value"]
+    assert (pace["value"], pace["avg4"], pace["text"]) == (0, 0, None)
+    thesis_missing = [w["value"]["missing"] for w in client.get(URL + "/thesis").json()["widgets"]]
+    assert set(thesis_missing) <= {None, "no_plan", "no_value", "no_dates", "no_target", "unknown"}

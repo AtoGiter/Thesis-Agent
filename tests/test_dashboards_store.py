@@ -99,20 +99,56 @@ def test_manual_widget_crud(db):
 
 
 def test_reset_restores_defaults_and_keeps_manual_widgets_choice(db):
-    """Reset brings back the default layout exactly: hidden widgets shown, order, labels and scales restored, and
-    MANUAL WIDGETS REMOVED (a reset is a clean default dashboard; the owner is asked to confirm in the page)."""
-    store.add_widget(db, "thesis", {"manual": {"label": "Words written", "value": 8000, "target": 12000}}, DEFAULTS)
+    """Reset restores the built-in defaults (layout, labels, targets, scales, visibility) and KEEPS manual widgets
+    (owner-typed values): shown, after the defaults, values intact. Deleting a manual widget is its own action."""
+    out = store.add_widget(db, "thesis", {"manual": {"label": "Words written", "value": 8000, "target": 12000}},
+                           DEFAULTS)
+    words = out["widgets"][-1]
+    store.update_widget(db, "thesis", words["id"], {"manual_note": "chapter 2 done", "visible": False})
     store.update_widget(db, "thesis", wid(db, "thesis", "time_used"), {"label": "Zeit", "scale_max": 50})
     store.delete_widget(db, "thesis", wid(db, "thesis", "deadline"))
     store.move_widget(db, "thesis", wid(db, "thesis", "start"), -1)
     store.update_widget(db, "research", wid(db, "research", "answers"), {"label": "Mine"})
     store.reset_dashboard(db, "thesis", DEFAULT_LAYOUT, DEFAULTS)
     widgets = store.get_dashboard(db, "thesis")["widgets"]
-    assert [w["key"] for w in widgets] == DEFAULT_LAYOUT["thesis"]
-    assert all(w["visible"] and w["label"] is None for w in widgets)
+    assert [w["key"] for w in widgets] == DEFAULT_LAYOUT["thesis"] + [words["key"]]
+    assert all(w["visible"] for w in widgets)
+    assert all(w["label"] is None for w in widgets[:-1])
     assert next(w for w in widgets if w["key"] == "time_used")["scale_max"] == 100
-    assert not any(w["key"].startswith("manual:") for w in widgets)  # manual widgets are removed
+    kept = widgets[-1]
+    assert (kept["id"], kept["label"], kept["manual_value"], kept["target"], kept["manual_note"]) == (
+        words["id"], "Words written", 8000, 12000, "chapter 2 done")
+    assert [w["position"] for w in widgets] == list(range(1, len(widgets) + 1))
     assert next(w for w in store.get_dashboard(db, "research")["widgets"] if w["key"] == "answers")["label"] == "Mine"
+
+
+def test_a_dashboard_holds_at_most_40_widgets(db):
+    n = len(store.get_dashboard(db, "thesis")["widgets"])
+    for i in range(store.MAX_WIDGETS - n):
+        store.add_widget(db, "thesis", {"manual": {"label": f"m{i}"}}, DEFAULTS)
+    with pytest.raises(DashboardError, match="at most 40"):
+        store.add_widget(db, "thesis", {"manual": {"label": "one too many"}}, DEFAULTS)
+    store.delete_widget(db, "thesis", wid(db, "thesis", "time_used"))  # hidden, still a row
+    with pytest.raises(DashboardError, match="at most 40"):
+        store.add_widget(db, "thesis", {"key": "planned_progress"}, DEFAULTS)
+    store.add_widget(db, "thesis", {"key": "time_used"}, DEFAULTS)  # showing a hidden one adds no row
+
+
+def test_manual_scale_follows_the_target_unless_set_by_the_owner(db):
+    w = store.add_widget(db, "thesis", {"manual": {"label": "Chapters", "value": 2, "target": 6}}, DEFAULTS)
+    w = w["widgets"][-1]
+    row = lambda: next(x for x in store.get_dashboard(db, "thesis")["widgets"] if x["id"] == w["id"])
+    store.update_widget(db, "thesis", w["id"], {"target": 8})
+    assert (row()["target"], row()["scale_max"]) == (8, 8)  # derived from the target: follows it
+    store.update_widget(db, "thesis", w["id"], {"target": None})
+    assert row()["scale_max"] == 100  # no target: 0..100
+    store.update_widget(db, "thesis", w["id"], {"scale_max": 10})
+    store.update_widget(db, "thesis", w["id"], {"target": 7})
+    assert (row()["target"], row()["scale_max"]) == (7, 10)  # set by the owner: kept
+    store.update_widget(db, "thesis", w["id"], {"target": 12, "scale_max": 20})
+    assert row()["scale_max"] == 20
+    with pytest.raises(DashboardError, match="above 0"):
+        store.update_widget(db, "thesis", w["id"], {"target": 0})
 
 
 @pytest.mark.parametrize("patch,word", [

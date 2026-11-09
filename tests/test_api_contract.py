@@ -263,14 +263,17 @@ def test_plan_contract(client):
 
 def test_dashboard_models_keys_pinned():
     """GET /api/v1/dashboards (the full round trips are in test_api_dashboards.py)."""
-    from thesis_agent.api.schemas import CatalogItemOut, DashboardOut, DashboardsOut, KpiValueOut, WidgetOut
+    from thesis_agent.api.schemas import (BilingualOut, CatalogItemOut, DashboardOut, DashboardsOut, KpiValueOut,
+                                          WidgetOut)
     assert set(DashboardsOut.model_fields) == {"dashboards"}
     assert set(DashboardOut.model_fields) == {"kind", "name", "today", "widgets", "catalog"}
     assert set(WidgetOut.model_fields) == {"id", "key", "source", "position", "visible", "display", "label",
                                            "title_en", "title_de", "target", "scale_min", "scale_max", "unit",
-                                           "config", "manual_value", "manual_note", "updated_at", "value"}
-    assert set(KpiValueOut.model_fields) == {"value", "n", "of", "text", "missing"}
-    assert set(CatalogItemOut.model_fields) == {"key", "title_en", "title_de", "dashboard_kind", "display", "unit"}
+                                           "config", "manual_value", "manual_note", "updated_at", "value", "hint"}
+    assert set(KpiValueOut.model_fields) == {"value", "n", "of", "text", "missing", "avg4"}
+    assert set(CatalogItemOut.model_fields) == {"key", "title_en", "title_de", "dashboard_kind", "display", "unit",
+                                                "hint"}
+    assert set(BilingualOut.model_fields) == {"en", "de"}
 
 
 def test_dashboards_contract(client):
@@ -281,4 +284,9 @@ def test_dashboards_contract(client):
     assert {w["key"] for w in research["widgets"]} >= {"reading_target", "top_solver"}
     solver = next(w for w in research["widgets"] if w["key"] == "top_solver")
     assert solver["value"]["text"] == "HiGHS0" and solver["value"]["value"] == 1  # the extracted paper's solver
+    # the unit rule: a word unit is {en, de}; a symbol (or the owner's own text) is a plain string; none is null
+    units = {w["key"]: w["unit"] for w in research["widgets"]}
+    assert units["papers_total"] == {"en": "papers", "de": "Papers"} and units["reading_target"] == "%"
+    assert units["reading_pace"] == "/wk" and units["last_extraction"] is None
+    assert solver["hint"] == {"en": "named in most read papers", "de": "in den meisten gelesenen Papers genannt"}
     assert "/api/v1/dashboards/{kind}/widgets/{widget_id}" in client.get("/openapi.json").json()["paths"]

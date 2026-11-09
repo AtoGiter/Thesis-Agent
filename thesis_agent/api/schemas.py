@@ -331,12 +331,23 @@ class PlanStatsOut(BaseModel):
     days_left: int
 
 
+class BilingualOut(BaseModel):
+    en: str
+    de: str
+
+
+# The unit rule (api/kpis.unit_out): a unit that is a word (papers, answers, quotes, days, tasks, meetings) is
+# {en, de}; a symbol ("%", "/wk") or the owner's own typed unit is the plain string; no unit is null.
+UnitOut = BilingualOut | str | None
+
+
 class KpiValueOut(BaseModel):
     value: int | float | None  # the number shown; None: see text (a date, a name, "–") or missing
     n: int | float | None  # the fraction in small print: n of `of`
     of: int | float | None
-    text: str | None
-    missing: str | None  # the input the owner must give first ("set up the plan", "type a value")
+    text: str | None  # language-neutral: a date, a name or "–"
+    missing: Literal["no_plan", "no_value", "no_dates", "no_target", "unknown"] | None  # a code, never a sentence
+    avg4: int | float | None  # reading pace only: the 4-week average per week
 
 
 class WidgetOut(BaseModel):
@@ -352,12 +363,13 @@ class WidgetOut(BaseModel):
     target: int | float | None
     scale_min: int | float | None
     scale_max: int | float | None
-    unit: str | None  # None: no unit (dates)
+    unit: UnitOut
     config: dict
     manual_value: int | float | None
     manual_note: str | None
     updated_at: str
     value: KpiValueOut
+    hint: BilingualOut | None  # the catalog's one-line hint; None for a manual widget
 
 
 class CatalogItemOut(BaseModel):
@@ -366,7 +378,8 @@ class CatalogItemOut(BaseModel):
     title_de: str
     dashboard_kind: Literal["research", "thesis"]
     display: Literal["gauge", "digital"]
-    unit: str | None
+    unit: UnitOut
+    hint: BilingualOut
 
 
 class DashboardOut(BaseModel):

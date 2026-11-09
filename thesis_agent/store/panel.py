@@ -82,8 +82,10 @@ def set_settings(conn: sqlite3.Connection, patch: dict) -> dict:
 # catalog key, computed read-only by api/kpis.py) or a manual KPI (key "manual:<id>", the owner types the value).
 # The store knows no KPI: the caller passes the default layout and each key's default widget row (from the
 # catalog), so the catalog stays the only place that knows the KPIs. Positions run 1..n without gaps. A built-in
-# widget is never deleted, only hidden (so it can be added back); a manual widget is deleted. A reset restores
-# the default layout and REMOVES manual widgets. Every write is one transaction: valid, or nothing changes.
+# widget is never deleted, only hidden (so it can be added back); a manual widget is deleted (only by its own
+# delete). A reset restores the built-in defaults (layout, labels, targets, scales, visibility) and KEEPS manual
+# widgets (owner-typed values), shown, after the defaults. At most MAX_WIDGETS rows per dashboard (hidden ones
+# count). Every write is one transaction: valid, or nothing changes.
 
 DASHBOARD_KINDS = ("research", "thesis")
 DISPLAYS = ("gauge", "digital")
@@ -91,6 +93,7 @@ WIDGET_FIELDS = ("visible", "display", "label", "target", "scale_min", "scale_ma
                  "manual_value", "manual_note")
 MANUAL_FIELDS = ("label", "unit", "value", "target")
 LABEL_MAX = 40
+MAX_WIDGETS = 40
 UNIT_MAX = 16
 NOTE_MAX = 200
 NUMBER_MAX = 1e12
@@ -316,6 +319,8 @@ def _check_patch(row: dict, patch) -> dict:
         elif key in ("target", "scale_min", "scale_max"):
             out[key] = _num(value, {"target": "The target", "scale_min": "The scale minimum",
                                     "scale_max": "The scale maximum"}[key])
+            if key == "target" and manual and out[key] is not None and out[key] <= 0:
+                raise DashboardError("The target of a manual widget must be above 0, or empty.")
         elif key == "unit":
             out[key] = _unit(value)
         elif key == "config":
@@ -324,6 +329,9 @@ def _check_patch(row: dict, patch) -> dict:
             if not manual:
                 raise DashboardError("Only a manual widget has a value and a note you type.")
             out[key] = _num(value, "The value") if key == "manual_value" else _note(value)
+    if manual and "target" in patch and "scale_max" not in patch \
+            and row["scale_max"] == _manual_scale_max(row["target"]):
+        out["scale_max"] = _manual_scale_max(out["target"])  # the scale followed the old target: follow the new one
     if out["scale_min"] is not None and out["scale_max"] is not None and not out["scale_min"] < out["scale_max"]:
         raise DashboardError("The scale minimum must be smaller than the scale maximum.")
     return out
@@ -339,6 +347,16 @@ def update_widget(conn: sqlite3.Connection, kind: str, widget_id, patch) -> dict
             (row["visible"], row["display"], row["label"], row["target"], row["scale_min"], row["scale_max"],
              row["unit"], row["config"], row["manual_value"], row["manual_note"], _now(), row["id"]))
     return get_dashboard(conn, kind)
+
+
+def _manual_scale_max(target) -> float:
+    """A manual widget's scale runs 0..target (0..100 without a target) until the owner sets it."""
+    return target or 100
+
+
+def _too_many(rows: list) -> None:
+    if len(rows) >= MAX_WIDGETS:
+        raise DashboardError(f"A dashboard holds at most {MAX_WIDGETS} widgets; delete a manual widget first.")
 
 
 def _manual(data) -> dict:
@@ -376,13 +394,15 @@ def add_widget(conn: sqlite3.Connection, kind: str, body, defaults: dict) -> dic
                              (_now(), existing["id"]))
                 _renumber(conn, did, [r["id"] for r in rows if r["id"] != existing["id"]] + [existing["id"]])
             else:
+                _too_many(rows)
                 _insert_default(conn, did, key, defaults[key], end)
         else:
+            _too_many(rows)
             cur = conn.execute(
                 "INSERT INTO dashboard_widgets (dashboard_id, key, position, visible, display, label, target, "
                 "scale_min, scale_max, unit, config, manual_value, updated_at) "
                 "VALUES (?, 'manual:new', ?, 1, 'gauge', ?, ?, 0, ?, ?, '{}', ?, ?)",
-                (did, end, manual["label"], manual["target"], manual["target"] or 100, manual["unit"],
+                (did, end, manual["label"], manual["target"], _manual_scale_max(manual["target"]), manual["unit"],
                  manual["value"], _now()))
             conn.execute("UPDATE dashboard_widgets SET key = ? WHERE id = ?", (f"manual:{cur.lastrowid}",
                                                                               cur.lastrowid))
@@ -424,9 +444,15 @@ def delete_widget(conn: sqlite3.Connection, kind: str, widget_id) -> dict:
 
 
 def reset_dashboard(conn: sqlite3.Connection, kind: str, layout: dict, defaults: dict) -> dict:
-    """The default layout again: every widget removed (manual widgets too) and the defaults seeded."""
+    """The built-in defaults again (layout, labels, targets, scales, visibility). Manual widgets are KEPT with
+    their values, shown, after the defaults in their current order: deleting one is its own explicit action."""
     with _Write(conn):
         did = _dashboard_id(conn, kind)
-        conn.execute("DELETE FROM dashboard_widgets WHERE dashboard_id = ?", (did,))
-        _seed(conn, did, layout.get(kind, ()), defaults)
+        manual = [r["id"] for r in _rows(conn, did) if r["key"].startswith("manual:")]
+        conn.execute("DELETE FROM dashboard_widgets WHERE dashboard_id = ? AND key NOT LIKE 'manual:%'", (did,))
+        keys = list(layout.get(kind, ()))
+        _seed(conn, did, keys, defaults)
+        for pos, wid in enumerate(manual, start=len(keys) + 1):
+            conn.execute("UPDATE dashboard_widgets SET position = ?, visible = 1, updated_at = ? WHERE id = ?",
+                         (pos, _now(), wid))
     return get_dashboard(conn, kind)

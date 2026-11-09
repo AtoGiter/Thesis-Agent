@@ -2,17 +2,30 @@
 computed. A new KPI is one CATALOG entry plus one test. Every compute is read-only (the catalog never writes).
 
 Research KPIs read the CURRENT finished run of each paper (its latest 'done' run): "read" papers have one.
-Current-run claims are that run's field answers; limitations and the owner's own notes are not claims here
-(own notes are excluded from every denominator). Thesis KPIs come from the thesis plan through api/plan_kpis.py
-(plan start; plan end = the last milestone's date); without a plan they say "set up the plan". Inputs only the
-owner knows that are missing give `missing` (a plain "set it" message), never an invented value. Every share is
-0 when its denominator is 0: no division by zero anywhere. Percentages have one decimal; counts are whole numbers.
+Current-run claims are that run's field answers; limitations and the owner's own notes are not claims here.
+Which value counts (decided):
+- answers, fields_answered, quotes_verified, reviewed and quotes count the stored CLAIMS as the model wrote them
+  (the raw claim value; an owner edit does not make an empty answer count, nor a filled one stop counting);
+- own notes are excluded from all of them (fields_answered too: an own note is the owner's text, not something
+  the extraction answered), so a note never inflates completeness, rigour or review share;
+- top_solver counts the value the owner sees (assistant/values.run_values: the owner's edit wins, own notes
+  included), with the thinking layer's tally (assistant/thinking.tally_values), so the dashboard and the
+  assistant count names the same way.
+Run dates (reading pace, last extraction) are the LOCAL calendar date of the stored UTC time.
 
-Units (spec section 13): gauges "%" (reading pace "/wk"); readouts papers, answers, quotes, days, tasks; dates
-(deadline, start, last extraction) have no unit. Dates are written DD.MM.YY (last extraction DD.MM).
+Thesis KPIs come from the thesis plan through api/plan_kpis.py (plan start; plan end = the last milestone's
+date). Every share is 0 when its denominator is 0: no division by zero anywhere. Percentages have one decimal;
+counts are whole numbers.
 
-The "most used solver" uses the thinking layer's tally (assistant/thinking.tally_values) on the owner-reviewed
-values (assistant/values.run_values), so the dashboard and the assistant count names the same way."""
+Language-neutral output (the page words it, in English or German):
+- `missing` is a stable CODE or None, never a sentence: "no_plan" (no thesis plan yet), "no_value" (a manual
+  widget without a typed value), "no_dates" and "no_target" (reserved for the Project data inputs, D1b),
+  "unknown" (a widget whose KPI is no longer in the catalog);
+- titles and one-line hints come in both languages (title_en/title_de, hint_en/hint_de);
+- the unit rule (`unit_out`): a unit that is a WORD (papers, answers, quotes, days, tasks, meetings) is given as
+  {"en", "de"}; anything else (a symbol: "%" for gauges, "/wk" for reading pace; or the owner's own typed unit,
+  which is data) is the plain string; no unit is None (dates: deadline, start, last extraction).
+- the reading pace's 4-week average is the number `avg4`; dates are written DD.MM.YY (last extraction DD.MM)."""
 from __future__ import annotations
 
 import sqlite3
@@ -29,7 +42,13 @@ from thesis_agent.store.plan import get_plan, parse_date
 LONG_BOOK_PAGES = 80
 PACE_DAYS = 7
 PACE_WEEKS = 4
-NO_PLAN = "set up the plan"
+MISSING_CODES = ("no_plan", "no_value", "no_dates", "no_target", "unknown")
+NO_PLAN, NO_VALUE, NO_DATES, NO_TARGET, UNKNOWN = MISSING_CODES
+UNIT_WORDS = {
+    "papers": {"en": "papers", "de": "Papers"}, "answers": {"en": "answers", "de": "Antworten"},
+    "quotes": {"en": "quotes", "de": "Zitate"}, "days": {"en": "days", "de": "Tage"},
+    "tasks": {"en": "tasks", "de": "Aufgaben"}, "meetings": {"en": "meetings", "de": "Termine"},
+}
 SOLVER_FIELD = "solver"
 
 
@@ -38,8 +57,9 @@ class KpiValue:
     value: int | float | None  # the number shown (None: nothing to show, see text or missing)
     n: int | float | None = None  # the fraction in small print: n of `of`
     of: int | float | None = None
-    text: str | None = None  # a date, a name or a short hint
-    missing: str | None = None  # the input the owner must give first, e.g. "set up the plan"
+    text: str | None = None  # a date, a name, or "–" (no ratio yet); language-neutral
+    missing: str | None = None  # a code from MISSING_CODES: what the owner must give first
+    avg4: int | float | None = None  # reading pace only: the 4-week average per week
 
 
 @dataclass
@@ -64,6 +84,15 @@ class KpiDef:
     default_max: float | None
     compute: Callable[[sqlite3.Connection, KpiState, dict], KpiValue]
     default_target: float | None = None
+    hint_en: str = ""  # one line, shown under the title
+    hint_de: str = ""
+
+
+def unit_out(unit: str | None) -> dict | str | None:
+    """The unit rule: a word unit as {"en", "de"}; a symbol or the owner's own text as the plain string."""
+    if unit is None:
+        return None
+    return dict(UNIT_WORDS[unit]) if unit in UNIT_WORDS else unit
 
 
 def make_state(conn: sqlite3.Connection, fields, today: date) -> KpiState:
@@ -77,6 +106,10 @@ def make_state(conn: sqlite3.Connection, fields, today: date) -> KpiState:
     return KpiState(names, today, plan)
 
 
+def _number(x):
+    return int(x) if isinstance(x, float) and x.is_integer() else x
+
+
 def _pct(n, of) -> float:
     return round(100 * n / of, 1) if of else 0.0
 
@@ -85,7 +118,7 @@ def _day(stamp: str | None) -> date | None:
     if not stamp:
         return None
     try:
-        return datetime.fromisoformat(stamp).date()
+        return datetime.fromisoformat(stamp).astimezone().date()  # the local calendar day
     except ValueError:
         return None
 
@@ -157,8 +190,8 @@ def _reviewed(conn, state, widget) -> KpiValue:
 
 def _reading_pace(conn, state, widget) -> KpiValue:
     f = _research(conn, state)
-    avg = round(f["pace_month"] / PACE_WEEKS, 2)
-    return KpiValue(f["pace_week"], f["pace_week"], None, f"{PACE_WEEKS}-week avg {avg:g}")
+    avg = _number(round(f["pace_month"] / PACE_WEEKS, 2))
+    return KpiValue(f["pace_week"], f["pace_week"], None, avg4=avg)
 
 
 def _count(name: str):
@@ -193,7 +226,7 @@ def _top_solver(conn, state, widget) -> KpiValue:
 # ---- thesis (from the plan) ----------------------------------------------------------------------------------
 
 def _plan_kpi(fn):
-    """A plan KPI: "set up the plan" when there is none."""
+    """A plan KPI: missing "no_plan" when there is none."""
     def compute(conn, state, widget) -> KpiValue:
         if state.plan is None:
             return KpiValue(None, missing=NO_PLAN)
@@ -227,9 +260,8 @@ def _milestones_met(plan, today) -> KpiValue:
 
 
 def _tasks_done(plan, today) -> KpiValue:
-    tasks = [t for t in plan["tasks"] if t["kind"] == "plan"]  # plan tasks only, as spec section 15
-    done = sum(1 for t in tasks if t["status"] == "done")
-    return KpiValue(_pct(done, len(tasks)), done, len(tasks))
+    done, total = plan_kpis.tasks_done_counts(plan)  # plan tasks only, as spec section 15
+    return KpiValue(plan_kpis.tasks_done(plan) or 0.0, done, total)
 
 
 def _tasks_open(plan, today) -> KpiValue:
@@ -250,39 +282,58 @@ def _start(plan, today) -> KpiValue:
 
 # ---- the catalog ---------------------------------------------------------------------------------------------
 
-def _gauge(key, en, de, kind, compute, unit="%", low=0, high=100, target=None) -> KpiDef:
-    return KpiDef(key, en, de, kind, "gauge", unit, low, high, compute, target)
+def _gauge(key, en, de, kind, compute, hint, unit="%", low=0, high=100, target=None) -> KpiDef:
+    return KpiDef(key, en, de, kind, "gauge", unit, low, high, compute, target, *hint)
 
 
-def _readout(key, en, de, kind, compute, unit=None) -> KpiDef:
-    return KpiDef(key, en, de, kind, "digital", unit, None, None, compute)
+def _readout(key, en, de, kind, compute, hint, unit=None) -> KpiDef:
+    return KpiDef(key, en, de, kind, "digital", unit, None, None, compute, None, *hint)
 
 
 CATALOG: dict[str, KpiDef] = {d.key: d for d in (
-    _gauge("reading_target", "Reading target", "Leseziel", "research", _reading_target),
-    _gauge("fields_answered", "Fields answered", "Felder beantwortet", "research", _fields_answered),
-    _gauge("quotes_verified", "Quotes verified", "Zitate geprüft", "research", _quotes_verified),
-    _gauge("reviewed", "Reviewed by you", "Von dir geprüft", "research", _reviewed),
-    _gauge("reading_pace", "Reading pace", "Lesetempo", "research", _reading_pace, unit="/wk", high=5),
-    _readout("papers_total", "Papers", "Papers", "research", _count("total"), "papers"),
-    _readout("papers_unread", "Not read yet", "Noch nicht gelesen", "research", _papers_unread, "papers"),
-    _readout("answers", "Answers", "Antworten", "research", _count("answers"), "answers"),
-    _readout("quotes", "Quotes", "Zitate", "research", _count("quotes"), "quotes"),
-    _readout("last_extraction", "Last extraction", "Letzte Extraktion", "research", _last_extraction),
-    _readout("top_solver", "Most used solver", "Meistgenutzter Solver", "research", _top_solver, "papers"),
+    _gauge("reading_target", "Reading target", "Leseziel", "research", _reading_target,
+           ("papers read / target", "gelesene Papers / Ziel")),
+    _gauge("fields_answered", "Fields answered", "Felder beantwortet", "research", _fields_answered,
+           ("completeness of extraction", "Vollständigkeit der Extraktion")),
+    _gauge("quotes_verified", "Quotes verified", "Zitate geprüft", "research", _quotes_verified,
+           ("answers backed by a quote", "Antworten mit belegtem Zitat")),
+    _gauge("reviewed", "Reviewed by you", "Von dir geprüft", "research", _reviewed,
+           ("approved or edited answers", "bestätigte oder bearbeitete Antworten")),
+    _gauge("reading_pace", "Reading pace", "Lesetempo", "research", _reading_pace,
+           ("papers per week", "Papers pro Woche"), unit="/wk", high=5),
+    _readout("papers_total", "Papers", "Papers", "research", _count("total"),
+             ("in your library", "in deiner Bibliothek"), "papers"),
+    _readout("papers_unread", "Not read yet", "Noch nicht gelesen", "research", _papers_unread,
+             ("no finished extraction yet", "noch ohne fertige Extraktion"), "papers"),
+    _readout("answers", "Answers", "Antworten", "research", _count("answers"),
+             ("extracted from read papers", "aus gelesenen Papers extrahiert"), "answers"),
+    _readout("quotes", "Quotes", "Zitate", "research", _count("quotes"),
+             ("verbatim, with pages", "wörtlich, mit Seiten"), "quotes"),
+    _readout("last_extraction", "Last extraction", "Letzte Extraktion", "research", _last_extraction,
+             ("day.month", "Tag.Monat")),
+    _readout("top_solver", "Most used solver", "Meistgenutzter Solver", "research", _top_solver,
+             ("named in most read papers", "in den meisten gelesenen Papers genannt"), "papers"),
     _readout("long_books_unread", "Long books not read", "Lange Bücher ungelesen", "research",
-             _count("long_unread"), "papers"),
-    _gauge("time_used", "Time used", "Zeit verbraucht", "thesis", _plan_kpi(_time_used)),
+             _count("long_unread"), ("over 80 pages, not read", "über 80 Seiten, ungelesen"), "papers"),
+    _gauge("time_used", "Time used", "Zeit verbraucht", "thesis", _plan_kpi(_time_used),
+           ("days since the start / plan span", "Tage seit Start / Plandauer")),
     _gauge("schedule_performance", "Schedule performance", "Termintreue", "thesis",
-           _plan_kpi(_schedule_performance), high=150, target=100),
-    _gauge("progress", "Progress", "Fortschritt", "thesis", _plan_kpi(_progress)),
-    _gauge("planned_progress", "Planned progress", "Geplanter Fortschritt", "thesis", _plan_kpi(_planned_progress)),
-    _gauge("milestones_met", "Milestones met", "Meilensteine erreicht", "thesis", _plan_kpi(_milestones_met)),
-    _gauge("tasks_done", "Tasks done", "Aufgaben erledigt", "thesis", _plan_kpi(_tasks_done)),
-    _readout("days_left", "Days left", "Tage übrig", "thesis", _plan_kpi(_days_left), "days"),
-    _readout("deadline", "Deadline", "Abgabe", "thesis", _plan_kpi(_deadline)),
-    _readout("start", "Start", "Start", "thesis", _plan_kpi(_start)),
-    _readout("tasks_open", "Open tasks", "Offene Aufgaben", "thesis", _plan_kpi(_tasks_open), "tasks"),
+           _plan_kpi(_schedule_performance),
+           ("progress / plan, above 100 = ahead", "Fortschritt / Plan, über 100 = voraus"), high=150, target=100),
+    _gauge("progress", "Progress", "Fortschritt", "thesis", _plan_kpi(_progress),
+           ("weighted work done", "gewichtete erledigte Arbeit")),
+    _gauge("planned_progress", "Planned progress", "Geplanter Fortschritt", "thesis", _plan_kpi(_planned_progress),
+           ("planned by today", "bis heute geplant")),
+    _gauge("milestones_met", "Milestones met", "Meilensteine erreicht", "thesis", _plan_kpi(_milestones_met),
+           ("milestones reached", "erreichte Meilensteine")),
+    _gauge("tasks_done", "Tasks done", "Aufgaben erledigt", "thesis", _plan_kpi(_tasks_done),
+           ("plan tasks done", "erledigte Planaufgaben")),
+    _readout("days_left", "Days left", "Tage übrig", "thesis", _plan_kpi(_days_left),
+             ("until the deadline", "bis zur Abgabe"), "days"),
+    _readout("deadline", "Deadline", "Abgabe", "thesis", _plan_kpi(_deadline), ("day.month.year", "Tag.Monat.Jahr")),
+    _readout("start", "Start", "Start", "thesis", _plan_kpi(_start), ("day.month.year", "Tag.Monat.Jahr")),
+    _readout("tasks_open", "Open tasks", "Offene Aufgaben", "thesis", _plan_kpi(_tasks_open),
+             ("in the agenda", "in der Agenda"), "tasks"),
 )}
 
 # What a fresh install shows (spec section 11 as adjusted on 2026-11-09): gauges first, then the readouts.
@@ -304,7 +355,7 @@ def widget_defaults() -> dict[str, dict]:
 def _manual(widget: dict) -> KpiValue:
     value = widget.get("manual_value")
     if value is None:
-        return KpiValue(None, None, widget.get("target"), missing="type a value")
+        return KpiValue(None, None, widget.get("target"), missing=NO_VALUE)
     return KpiValue(value, value, widget.get("target"))
 
 
@@ -314,4 +365,4 @@ def compute_widget(conn: sqlite3.Connection, state: KpiState, widget: dict) -> K
     if key.startswith("manual:"):
         return _manual(widget)
     d = CATALOG.get(key)
-    return d.compute(conn, state, widget) if d else KpiValue(None, missing="unknown KPI")
+    return d.compute(conn, state, widget) if d else KpiValue(None, missing=UNKNOWN)

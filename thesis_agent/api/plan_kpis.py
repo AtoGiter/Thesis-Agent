@@ -82,9 +82,14 @@ def milestones_met(plan: dict) -> tuple[int, int]:
     return sum(1 for m in plan["milestones"] if m["done"]), len(plan["milestones"])
 
 
-def tasks_done(plan: dict) -> float | None:
+def tasks_done_counts(plan: dict) -> tuple[int, int]:
+    """(plan tasks done, plan tasks); free tasks never count."""
     tasks = [t for t in plan["tasks"] if t["kind"] == "plan"]
-    return _pct(sum(1 for t in tasks if t["status"] == "done"), len(tasks))
+    return sum(1 for t in tasks if t["status"] == "done"), len(tasks)
+
+
+def tasks_done(plan: dict) -> float | None:
+    return _pct(*tasks_done_counts(plan))
 
 
 def plan_end(plan: dict) -> date:

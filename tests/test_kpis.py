@@ -100,12 +100,12 @@ def test_reviewed_counts_approve_and_edit(db):
 
 def test_reading_pace_counts_first_finished_runs_in_the_last_7_days(db):
     v = val(db, "reading_pace")  # paper 2 first finished on 05.11; paper 1 first finished on 20.10
-    assert (v.value, v.n) == (1, 1) and v.text == "4-week avg 0.5"
+    assert (v.value, v.n, v.avg4, v.text) == (1, 1, 0.5, None)
     assert CATALOG["reading_pace"].default_max == 5 and CATALOG["reading_pace"].default_unit == "/wk"
     assert val(db, "reading_pace", today=date(2026, 11, 11)).value == 1  # 05.11 is inside the 7 days (today too)
     assert val(db, "reading_pace", today=date(2026, 11, 12)).value == 0  # 7 days ago: outside
     v = val(db, "reading_pace", today=date(2026, 11, 17))  # 20.10 is 28 days ago: outside the 4 weeks
-    assert v.value == 0 and v.text == "4-week avg 0.25"
+    assert (v.value, v.avg4) == (0, 0.25)
 
 
 def test_research_readouts(db):
@@ -131,7 +131,7 @@ def test_top_solver_uses_the_thinking_tally_normaliser(db):
 
 def test_time_used_from_start_and_deadline_and_missing_input_message(db):
     v = val(db, "time_used")  # no plan yet
-    assert v.value is None and v.missing == "set up the plan"
+    assert v.value is None and v.missing == "no_plan"
     seeded(db)
     v = val(db, "time_used")  # 05.10.2026 .. 26.02.2027 (M7): 35 of 144 days
     assert (v.value, v.n, v.of, v.missing) == (24.3, 35, 144, None)
@@ -172,7 +172,7 @@ def test_progress_planned_milestones_and_tasks_from_the_plan(db):
 
 def test_days_left_and_deadline_readouts(db):
     for key in ("days_left", "deadline", "start"):
-        assert val(db, key).missing == "set up the plan"
+        assert val(db, key).missing == "no_plan"
     seeded(db)
     assert val(db, "days_left").value == 109
     assert (val(db, "deadline").text, val(db, "deadline").value) == ("26.02.27", None)
@@ -198,6 +198,58 @@ def test_readout_units_and_display_defaults():
                       "reading_pace": "/wk", "time_used": "%", "schedule_performance": "%", "progress": "%",
                       "planned_progress": "%", "milestones_met": "%", "tasks_done": "%"}
     assert all(d.title_en and d.title_de and d.dashboard_kind in ("research", "thesis") for d in CATALOG.values())
+
+
+def test_every_kpi_has_a_one_line_hint_in_both_languages():
+    for key, d in CATALOG.items():
+        assert d.hint_en and d.hint_de and "\n" not in d.hint_en + d.hint_de and len(d.hint_en) <= 60, key
+    assert CATALOG["reading_target"].hint_en == "papers read / target"
+    assert CATALOG["fields_answered"].hint_en == "completeness of extraction"
+    assert CATALOG["quotes_verified"].hint_en == "answers backed by a quote"
+    assert CATALOG["reviewed"].hint_en == "approved or edited answers"
+    assert CATALOG["reading_pace"].hint_en == "papers per week"
+    assert CATALOG["papers_total"].hint_en == "in your library"
+    assert CATALOG["days_left"].hint_en == "until the deadline"
+    assert CATALOG["tasks_open"].hint_en == "in the agenda"
+
+
+def test_unit_rule_word_units_are_bilingual_symbols_and_owner_text_stay_plain():
+    """One rule: a unit that is a word (papers, answers, quotes, days, tasks, meetings) is {en, de}; anything else
+    (a symbol such as % or /wk, or the owner's own text) is the plain string; no unit is null."""
+    assert kpis.unit_out("papers") == {"en": "papers", "de": "Papers"}
+    assert kpis.unit_out("days") == {"en": "days", "de": "Tage"}
+    assert kpis.unit_out("meetings") == {"en": "meetings", "de": "Termine"}
+    assert set(kpis.UNIT_WORDS) == {"papers", "answers", "quotes", "days", "tasks", "meetings"}
+    assert kpis.unit_out("%") == "%" and kpis.unit_out("/wk") == "/wk"
+    assert kpis.unit_out("chapters") == "chapters"  # the owner's own unit: data, shown as typed
+    assert kpis.unit_out(None) is None
+
+
+def test_missing_is_a_stable_code_never_a_sentence(conn):
+    assert kpis.MISSING_CODES == ("no_plan", "no_value", "no_dates", "no_target", "unknown")
+    state = make_state(conn, FIELDS, TODAY)
+    for d in CATALOG.values():
+        assert d.compute(conn, state, {}).missing in (None,) + kpis.MISSING_CODES
+
+
+@pytest.fixture
+def berlin(monkeypatch):
+    import time
+    monkeypatch.setenv("TZ", "Europe/Berlin")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+def test_run_dates_are_local_dates_near_midnight(db, berlin):
+    db.execute("UPDATE runs SET finished_at = '2026-11-08T23:30:00+00:00' WHERE id = "
+               "(SELECT MAX(id) FROM runs WHERE paper_id = 1)")  # 00:30 on 09.11 in Berlin
+    db.execute("UPDATE runs SET finished_at = '2026-11-02T23:30:00+00:00' WHERE id = "
+               "(SELECT MAX(id) FROM runs WHERE paper_id = 2)")  # 00:30 on 03.11 in Berlin: 6 days ago
+    db.commit()
+    assert val(db, "last_extraction").text == "09.11"
+    assert val(db, "reading_pace").value == 1  # by the UTC date (02.11) it would be 7 days ago: outside
 
 
 def test_counts_are_whole_numbers_without_leading_zeros(db):
@@ -246,5 +298,5 @@ def test_manual_widget_value(conn):
     v = kpis.compute_widget(conn, state, {"key": "manual:4", "manual_value": 2, "target": 6})
     assert (v.value, v.n, v.of, v.missing) == (2, 2, 6, None)
     v = kpis.compute_widget(conn, state, {"key": "manual:4", "manual_value": None, "target": None})
-    assert v.value is None and v.missing == "type a value"
-    assert kpis.compute_widget(conn, state, {"key": "gone_kpi"}).missing == "unknown KPI"
+    assert v.value is None and v.missing == "no_value"
+    assert kpis.compute_widget(conn, state, {"key": "gone_kpi"}).missing == "unknown"

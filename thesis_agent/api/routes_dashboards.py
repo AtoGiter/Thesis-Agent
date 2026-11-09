@@ -10,7 +10,7 @@ from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from thesis_agent.api.kpis import CATALOG, DEFAULT_LAYOUT, compute_widget, make_state, widget_defaults
+from thesis_agent.api.kpis import CATALOG, DEFAULT_LAYOUT, compute_widget, make_state, unit_out, widget_defaults
 from thesis_agent.api.routes_plan import json_object
 from thesis_agent.api.schemas import DashboardOut, DashboardsOut
 from thesis_agent.store import panel as store
@@ -42,9 +42,12 @@ def routes(get_conn, state) -> APIRouter:
             title = w["label"] or w["key"]
             widgets.append({**w, "source": "manual" if manual else "builtin",
                             "title_en": d.title_en if d else title, "title_de": d.title_de if d else title,
+                            "unit": unit_out(w["unit"]),
+                            "hint": {"en": d.hint_en, "de": d.hint_de} if d else None,
                             "value": vars(compute_widget(conn, kpi_state, w))})
         catalog = [{"key": k, "title_en": d.title_en, "title_de": d.title_de, "dashboard_kind": d.dashboard_kind,
-                    "display": d.default_display, "unit": d.default_unit}
+                    "display": d.default_display, "unit": unit_out(d.default_unit),
+                    "hint": {"en": d.hint_en, "de": d.hint_de}}
                    for k, d in CATALOG.items() if k not in shown]
         return {"kind": raw["kind"], "name": raw["name"], "today": kpi_state.today.isoformat(),
                 "widgets": widgets, "catalog": catalog}
