@@ -19,6 +19,7 @@ export function panelNav({ home = false } = {}) {
   if (home) nav.append(navLink("#/", "home", CONTROL_WORDS.home));
   nav.append(navLink("#/papers", "papers", CONTROL_WORDS.papers), navLink("#/fields", "fields", CONTROL_WORDS.fields),
     navLink("#/jobs", "layers", CONTROL_WORDS.jobs), navLink("#/tasks", "agenda", CONTROL_WORDS.tasks),
+    navLink("#/timeline", "timeline", CONTROL_WORDS.timeline),
     navLink("#/dashboard/research", "search", CONTROL_WORDS.researchDash),
     navLink("#/dashboard/thesis", "book", CONTROL_WORDS.thesisDash));
   return nav;

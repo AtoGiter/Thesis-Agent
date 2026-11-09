@@ -42,6 +42,7 @@ export const WORDS = {
   home: { en: "Home", de: "Startseite" },
   plus: { en: "Add", de: "Hinzufügen" },
   diamond: { en: "Overdue", de: "Überfällig" },
+  timeline: { en: "Timeline", de: "Zeitplan" },
 };
 
 // Words of the answer, thinking, confirm and job symbols (the panel shows the symbol, the tooltip the word).
@@ -104,6 +105,7 @@ export const CONTROL_WORDS = {
   agendaMore: { en: "More open tasks", de: "Weitere offene Aufgaben" },
   agendaFailed: { en: "Could not load the tasks", de: "Die Aufgaben konnten nicht geladen werden" },
   tasks: { en: "Tasks page", de: "Seite Aufgaben" },
+  timeline: { en: "Timeline page", de: "Seite Zeitplan" },
   dashboard: { en: "Dashboard", de: "Übersicht" },
   research: { en: "Research", de: "Forschung" },
   thesis: { en: "Thesis", de: "Abschlussarbeit" },
@@ -307,6 +309,54 @@ export const UNIT_WORDS = {
   "%": { en: "percent", de: "Prozent" },
   "/wk": { en: "per week", de: "pro Woche" },
   "×": { en: "times", de: "mal" },
+};
+
+// Words of the timeline page #/timeline (spec section 15: words allowed). They follow the PLAN's language switch
+// (independent of the interface language); the owner's German column headers come from his own schedule.
+export const TIMELINE_WORDS = {
+  page: { en: "Timeline", de: "Zeitplan" },
+  planLang: { en: "Language of the plan", de: "Sprache des Plans" },
+  langDe: { en: "Plan in German", de: "Plan auf Deutsch" },
+  langEn: { en: "Plan in English", de: "Plan auf Englisch" },
+  stand: { en: "As of", de: "Stand" },
+  gantt: { en: "Gantt chart", de: "Gantt-Diagramm" },
+  scroll: { en: "Gantt chart, scrolls sideways on narrow screens. The same content is in the work packages table below.",
+    de: "Gantt-Diagramm, auf schmalen Bildschirmen seitlich scrollbar. Derselbe Inhalt steht in der Tabelle der Arbeitspakete weiter unten." },
+  keyBar: { en: "Work package, fill pattern by phase", de: "Arbeitspaket, Füllmuster nach Phase" },
+  keyMilestone: { en: "Milestone, due on the Friday of the week", de: "Meilenstein, fällig am Freitag der Woche" },
+  keyReached: { en: "Milestone reached", de: "Meilenstein erreicht" },
+  keyBand: { en: "Non-working weeks", de: "Nicht-Arbeitswochen" },
+  keyToday: { en: "Today", de: "Heute" },
+  keyProgress: { en: "Progress", de: "Fortschritt" },
+  keyPhases: { en: "Fill pattern of each phase", de: "Füllmuster der Phasen" },
+  note: { en: "Point at or click a bar to see period and result. W = project week, date = Monday of the week, CW = calendar week.",
+    de: "Zeigen auf einen Balken oder ein Klick zeigt Zeitraum und Ergebnis. W = Projektwoche, Datum = Montag der Woche, KW = Kalenderwoche." },
+  milestones: { en: "Milestones", de: "Meilensteine" },
+  phases: { en: "Phases at a glance", de: "Phasen im Überblick" },
+  packages: { en: "Work packages and results", de: "Arbeitspakete und Ergebnisse" },
+  colNr: { en: "No.", de: "Nr." },
+  colDate: { en: "Date", de: "Termin" },
+  colWeek: { en: "Week", de: "Woche" },
+  colWhat: { en: "What must exist", de: "Was vorliegen muss" },
+  colPhase: { en: "Phase", de: "Phase" },
+  colWeeks: { en: "Weeks", de: "Wochen" },
+  colPeriod: { en: "Period", de: "Zeitraum" },
+  colDuration: { en: "Duration", de: "Dauer" },
+  colPackage: { en: "Work package", de: "Arbeitspaket" },
+  colResult: { en: "Result", de: "Ergebnis" },
+  w: { en: "W", de: "W" },
+  cw: { en: "CW", de: "KW" },
+  to: { en: "to", de: "bis" },
+  endOf: { en: "end of", de: "Ende" },
+  reached: { en: "reached", de: "erreicht" },
+  week: { en: "week", de: "Woche" },
+  weeks: { en: "weeks", de: "Wochen" },
+  today: { en: "Today", de: "Heute" },
+  empty: { en: "The plan has no work packages yet.", de: "Der Plan hat noch keine Arbeitspakete." },
+  loadFailed: { en: "Could not load the plan", de: "Der Plan konnte nicht geladen werden" },
+  months: { en: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+    de: ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"] },
+  weekdays: { en: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], de: ["So.", "Mo.", "Di.", "Mi.", "Do.", "Fr.", "Sa."] },
 };
 
 export const LEGEND_TITLE = { en: "Symbols", de: "Symbole" };

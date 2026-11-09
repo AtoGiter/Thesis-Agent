@@ -168,7 +168,7 @@ def test_home_route_shows_panel_with_talk_button_knobs_and_levers(browser, env):
     assert pg.locator(".panel-strip #ask").count() == 1 and not pg.is_visible("#ask-input")
     # navigation stays reachable (symbols, words in tooltips)
     hrefs = pg.eval_on_selector_all(".panel-nav a", "as => as.map(a => [a.getAttribute('href'), a.getAttribute('aria-label')])")
-    assert [h for h, _ in hrefs] == ["#/papers", "#/fields", "#/jobs", "#/tasks", "#/dashboard/research", "#/dashboard/thesis"]
+    assert [h for h, _ in hrefs] == ["#/papers", "#/fields", "#/jobs", "#/tasks", "#/timeline", "#/dashboard/research", "#/dashboard/thesis"]
     assert all(label for _, label in hrefs)
     assert pg.problems == []
 

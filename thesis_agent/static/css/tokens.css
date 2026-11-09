@@ -58,6 +58,14 @@
   --panel-tasks-kpi-min: 128px; --panel-tasks-range-w: 76px; --panel-tasks-num-w: 3.75rem; --panel-tasks-notes-w: 8.5rem;
   --panel-tasks-name-min: 10rem; --panel-tasks-name-max: 18rem; --panel-tasks-title-w: 18rem; --panel-plate-letter: 22px;
   --panel-agenda-row-min: 420px; --panel-agenda-bar-w: 56px;
+  --panel-band: #dddcd6; --panel-tl-max: 1240px; --panel-tl-weeks: 1; --panel-tl-at: 1; --panel-tl-progress: 0; --panel-tl-today: 0;
+  --panel-tl-name-w: 19rem; --panel-tl-name-w-sm: 10.5rem; --panel-tl-week-w: 2.3rem; --panel-tl-row-h: 1.9rem; --panel-tl-ms-h: 2.8rem;
+  --panel-tl-bar-h: .9rem; --panel-tl-bar-r: 4px; --panel-tl-pbar-h: 3px; --panel-tl-ms: 10px; --panel-tl-dash: 1.5px; --panel-tl-small-fs: 10px;
+  --panel-tl-week-fs: 11px; --panel-tl-name-fs: 12.5px; --panel-tl-h-fs: 15px; --panel-tl-title-fs: 26px; --panel-tl-tip-w: 21rem;
+  --panel-tl-sw-w: 22px; --panel-tl-sw-h: 10px; --panel-tl-plate-r: 6px; --panel-tl-pat-o: .55; --panel-tl-pat-line: 1.5px; --panel-tl-pat-thin: 1px;
+  --panel-tl-pat-gap: 6px; --panel-tl-pat-dot: 1.2px; --panel-tl-pat-dot-o: 1.4px; --panel-tl-pat-wide: 3px; --panel-tl-pat-wide-gap: 9px;
+  --panel-tl-pat-dbl-a: 4px; --panel-tl-pat-dbl-b: 5px; --panel-tl-pat-dbl-gap: 9px;
+  --panel-tl-turn-a: 45deg; --panel-tl-turn-b: -45deg; --panel-tl-turn-v: 90deg; --panel-tl-turn-w: 135deg;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -74,6 +82,7 @@
     --panel-accent: #5ad1ff; --panel-btn-face: #f4f3ef; --panel-btn-ink: #0b0c0e; --panel-btn-base: #000000;
     --panel-shadow-tip: 0 8px 20px rgba(0, 0, 0, .7);
     --panel-page: #050607; --panel-well: #090a0c; --panel-btn-face-2: #d8d7d2;
+    --panel-band: #14171b;
     --panel-shadow-cab: 0 40px 80px rgba(0, 0, 0, .65); --panel-shadow-knob: 0 10px 18px rgba(0, 0, 0, .65);
     --panel-shadow-talk: 0 14px 26px rgba(0, 0, 0, .7);
     --panel-shadow-face: inset 0 -3px 6px rgba(0, 0, 0, .2), 0 2px 4px rgba(0, 0, 0, .4);
@@ -94,6 +103,7 @@
   --panel-accent: #5ad1ff; --panel-btn-face: #f4f3ef; --panel-btn-ink: #0b0c0e; --panel-btn-base: #000000;
   --panel-shadow-tip: 0 8px 20px rgba(0, 0, 0, .7);
   --panel-page: #050607; --panel-well: #090a0c; --panel-btn-face-2: #d8d7d2;
+  --panel-band: #14171b;
   --panel-shadow-cab: 0 40px 80px rgba(0, 0, 0, .65); --panel-shadow-knob: 0 10px 18px rgba(0, 0, 0, .65);
   --panel-shadow-talk: 0 14px 26px rgba(0, 0, 0, .7);
   --panel-shadow-face: inset 0 -3px 6px rgba(0, 0, 0, .2), 0 2px 4px rgba(0, 0, 0, .4);
