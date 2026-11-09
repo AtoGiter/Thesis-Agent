@@ -175,8 +175,8 @@ body.on-panel .ask-error { border: var(--border-width) dashed var(--panel-edge);
 .dash-group-title { margin: var(--space-9) 0 var(--space-5); font-size: var(--panel-dash-group-fs); font-weight: var(--panel-dash-weight);
   letter-spacing: var(--panel-dash-caps); text-transform: uppercase; color: var(--panel-ink-2); }
 .dash-grid { display: grid; gap: var(--space-6); }
-.dash-grid-gauges { grid-template-columns: repeat(auto-fill, minmax(var(--panel-dash-gauge-min), var(--panel-fr))); }
-.dash-grid-readouts { grid-template-columns: repeat(auto-fill, minmax(var(--panel-dash-read-min), var(--panel-fr))); }
+.dash-grid-gauges { grid-template-columns: repeat(auto-fill, minmax(min(var(--panel-dash-gauge-min), var(--panel-full)), var(--panel-fr))); }
+.dash-grid-readouts { grid-template-columns: repeat(auto-fill, minmax(min(var(--panel-dash-read-min), var(--panel-full)), var(--panel-fr))); }
 .dash-widget { background: var(--panel-well); border: var(--border-width) solid var(--panel-line); border-radius: var(--panel-radius-lg);
   padding: var(--space-6) var(--space-6) var(--space-7); text-align: center; min-width: 0; }
 .dash-title { font-size: var(--panel-dash-title-fs); font-weight: var(--panel-dash-weight); overflow-wrap: anywhere; }
@@ -191,18 +191,24 @@ body.on-panel .ask-error { border: var(--border-width) dashed var(--panel-edge);
 .dash-needle { stroke: var(--panel-ink); stroke-width: var(--panel-dash-needle); stroke-linecap: round; }
 .dash-hub { fill: var(--panel-ink); }
 .dash-target { stroke: var(--panel-accent); stroke-width: var(--panel-dash-mark); }
-.dash-num { fill: var(--panel-ink); font-size: var(--panel-dash-num-fs); font-weight: var(--panel-dash-weight); text-anchor: middle;
+.dash-num { fill: var(--panel-ink); font-size: calc(var(--panel-dash-num-fs) * var(--panel-dash-fit)); font-weight: var(--panel-dash-weight); text-anchor: middle;
   font-variant-numeric: tabular-nums; }
-.dash-unit { fill: var(--panel-accent); font-size: var(--panel-dash-unit-fs); }
-.dash-frac { fill: var(--panel-ink-2); font-size: var(--panel-dash-frac-fs); text-anchor: middle; }
+.dash-unit { fill: var(--panel-accent); font-size: calc(var(--panel-dash-unit-fs) * var(--panel-dash-fit)); }
+.dash-frac { fill: var(--panel-ink-2); font-size: calc(var(--panel-dash-frac-fs) * var(--panel-dash-fit)); text-anchor: middle; }
 .dash-end { fill: var(--panel-ink-2); font-size: var(--panel-dash-end-fs); text-anchor: middle; }
 .dash-w-digital { display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); text-align: left;
   min-height: var(--panel-dash-read-h); }
-.dash-value { display: flex; align-items: baseline; gap: var(--space-3); flex: none; }
+.dash-w-digital .dash-text { flex: 1 1 0; min-width: var(--panel-dash-text-min); }
+.dash-value { display: flex; align-items: baseline; justify-content: flex-end; gap: var(--space-3); flex: 0 1 auto; min-width: 0; }
 .dash-numeral { font-size: var(--panel-dash-numeral-fs); font-weight: var(--panel-dash-weight); line-height: var(--line-height-tight);
-  color: var(--panel-ink); font-variant-numeric: tabular-nums; text-shadow: none; }
-.dash-runit { font-size: var(--panel-dash-runit-fs); color: var(--panel-ink-2); }
-.dash-label { font-size: var(--panel-dash-title-fs); font-weight: var(--panel-dash-weight); color: var(--panel-ink); }
+  color: var(--panel-ink); font-variant-numeric: tabular-nums; text-shadow: none; white-space: nowrap; flex: none; }
+.dash-runit { font-size: var(--panel-dash-runit-fs); color: var(--panel-ink-2); white-space: nowrap; flex: none; }
+/* a long data label (a solver's full name): wraps inside a max width, two lines at most; the full text is its tooltip */
+.dash-label { font-size: var(--panel-dash-title-fs); font-weight: var(--panel-dash-weight); color: var(--panel-ink); min-width: 0;
+  max-width: var(--panel-dash-label-max); overflow-wrap: anywhere; align-self: center; }
+.dash-label-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--panel-dash-label-lines);
+  overflow: hidden; }
+.dash-note { margin: var(--space-4) 0 0; font-size: var(--panel-dash-hint-fs); color: var(--panel-ink-2); }
 .dash-empty { color: var(--panel-ink-2); }
 .dash-error { display: inline-flex; align-items: center; gap: var(--space-3); margin: var(--space-6) 0 0; padding: var(--space-3) var(--space-6);
   border: var(--border-width) dashed var(--panel-edge); border-radius: var(--panel-radius); }

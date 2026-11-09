@@ -51,6 +51,7 @@
   --panel-dash-num-fs: 17px; --panel-dash-unit-fs: 9px; --panel-dash-frac-fs: 7.5px; --panel-dash-end-fs: 6px;
   --panel-dash-numeral-fs: 28px; --panel-dash-runit-fs: 12px; --panel-dash-title-fs: 13px; --panel-dash-hint-fs: 12px;
   --panel-dash-group-fs: 11px; --panel-dash-caps: .2em; --panel-dash-icon: 18px; --panel-dash-sym: 22px;
+  --panel-dash-label-max: 14rem; --panel-dash-text-min: 6rem; --panel-dash-label-lines: 2; --panel-dash-fit: 1;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {

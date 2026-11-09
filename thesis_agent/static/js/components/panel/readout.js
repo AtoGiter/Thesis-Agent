@@ -5,6 +5,7 @@
 import { pageLang } from "./words.js";
 import { DASH, card, fmt, isNum, reason, title, unitMark, unitSpoken, word } from "./widget.js";
 import { el } from "../el.js";
+import { attachTip } from "./tooltip.js";
 
 export function readoutLabel(w, lang = pageLang()) {
   const v = w.value || {};
@@ -28,7 +29,12 @@ export function readout(w, opts = {}) {
   const out = el("div", "dash-value");
   const missing = !!reason(w, lang);
   if (!missing && isNum(v.value)) {
-    if (v.text) out.append(el("span", "dash-label", String(v.text)));
+    if (v.text) {  // data, possibly long: clamped to two lines, the full text in its tooltip and the widget's name
+      const label = el("span", "dash-label");  // a flex item; the inner text is the clamped box
+      label.append(el("span", "dash-label-text", String(v.text)));
+      attachTip(label, { en: String(v.text), de: String(v.text) });
+      out.append(label);
+    }
     out.append(el("span", "dash-numeral", fmt(v.value, lang)));
     const mark = unitMark(w, lang);
     if (mark) out.append(el("span", "dash-runit", mark));

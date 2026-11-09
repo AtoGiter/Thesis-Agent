@@ -501,3 +501,124 @@ def test_dashboard_css_uses_only_panel_tokens_and_two_colours():
         assert not re.search(r"--(ok|warn|lock|rec)-", body), sel
     readout = " ".join(b for s, b in rules if ".dash-numeral" in s)
     assert "var(--panel-ink)" in readout and "accent" not in readout and "glow" not in readout
+
+
+# ---- review fixes: long data, odd targets, huge numbers, unknown codes, failed refresh ---------------------
+
+LONG_SOLVER = "a Python interface for the SCIP Optimization Suite"
+LONG_LABEL = "Supervisor meetings held with the chair and the second reader"[:60]
+
+
+def long_fixture():
+    d = copy.deepcopy(RESEARCH)
+    for w in d["widgets"]:
+        if w["key"] == "top_solver":
+            w["value"]["text"] = LONG_SOLVER
+        if w["key"] == "manual:1":
+            w["label"] = w["title_en"] = w["title_de"] = LONG_LABEL
+    d["widgets"].append(widget(9, "manual:2", "gauge", 3, n=3, of=8, unit="", label=LONG_LABEL, en=LONG_LABEL, de=LONG_LABEL))
+    return d
+
+
+def test_long_names_stay_inside_their_cards_at_every_width(browser, base):
+    assert len(LONG_LABEL) == 60
+    for width in (1200, 900, 390):
+        for hash_ in ("#/", "#/dashboard/research"):
+            ctx = browser.new_context(viewport={"width": width, "height": 900})
+            CONTEXTS.append(ctx)
+            pg = ctx.new_page()
+            pg.set_default_timeout(T)
+            fake_api(pg, research=long_fixture())
+            pg.goto(base + "/" + hash_)
+            pg.wait_for_selector(".dash-board[data-ready='1']")
+            bad = pg.evaluate("""() => { const out = []; const inside = (a, b) => a.left >= b.left - 1 && a.right <= b.right + 1;
+              const cab = document.querySelector('.panel-cab').getBoundingClientRect();
+              for (const w of document.querySelectorAll('.dash-widget')) {
+                const r = w.getBoundingClientRect();
+                if (!inside(r, w.parentElement.getBoundingClientRect())) out.push('parent ' + w.dataset.key);
+                if (!inside(r, cab)) out.push('cab ' + w.dataset.key);
+                for (const c of w.querySelectorAll('*')) {
+                  if (c.closest('svg') && c.tagName !== 'svg') continue;
+                  if (!inside(c.getBoundingClientRect(), r)) out.push('child ' + w.dataset.key + ' ' + c.getAttribute('class'));
+                }
+              }
+              if (document.documentElement.scrollWidth > document.documentElement.clientWidth) out.push('page scroll');
+              return out; }""")
+            assert bad == [], (width, hash_, bad)
+            label = pg.locator(W("top_solver") + " .dash-label")
+            box, title = label.bounding_box(), pg.locator(W("top_solver") + " .dash-title").bounding_box()
+            lh = pg.evaluate("(s) => parseFloat(getComputedStyle(document.querySelector(s)).lineHeight) || 18",
+                             W("top_solver") + " .dash-label")
+            assert box["height"] <= 2 * lh + 4, (width, box)  # clamped to two lines
+            assert title["width"] > 60, (width, title)  # the title does not collapse to one word per line
+            num = pg.locator(W("top_solver") + " .dash-numeral").bounding_box()
+            assert num["height"] < 50  # the numeral stays on one line
+            assert pg.get_attribute(W("top_solver") + " .dash-label", "data-tip-en") == LONG_SOLVER
+            assert LONG_SOLVER in pg.get_attribute(W("top_solver"), "aria-label")
+            ctx.close()
+
+
+def test_target_outside_the_scale_draws_no_mark(browser, base):
+    d = copy.deepcopy(RESEARCH)
+    d["widgets"] = [widget(1, "a", "gauge", 50, unit="%", target=120, low=0, high=100, en="Above"),
+                    widget(2, "b", "gauge", 50, unit="%", target=-5, low=0, high=100, en="Below"),
+                    widget(3, "c", "gauge", 50, unit="%", target=100, low=0, high=100, en="At the end")]
+    ctx = browser.new_context()
+    CONTEXTS.append(ctx)
+    pg = ctx.new_page()
+    fake_api(pg, research=d)
+    pg.goto(base + "/#/dashboard/research")
+    pg.wait_for_selector(".dash-board[data-ready='1']")
+    assert pg.locator(W("a") + " .dash-target").count() == 0 and pg.locator(W("b") + " .dash-target").count() == 0
+    assert pg.locator(W("c") + " .dash-target").count() == 1
+    assert pg.get_attribute(W("a") + " svg", "aria-label").endswith("target 120 percent")
+
+
+def test_huge_numbers_and_long_fractions_fit_inside_the_gauge(browser, base):
+    d = copy.deepcopy(RESEARCH)
+    d["widgets"] = [widget(1, "big", "gauge", 1e15, n=123456789012, of=987654321098, unit="/wk", low=0, high=100, en="Big"),
+                    widget(2, "small", "gauge", 7, n=1, of=2, unit="%", low=0, high=100, en="Small")]
+    ctx = browser.new_context(reduced_motion="reduce")
+    CONTEXTS.append(ctx)
+    pg = ctx.new_page()
+    fake_api(pg, research=d)
+    pg.goto(base + "/#/dashboard/research")
+    pg.wait_for_selector(".dash-board[data-ready='1']")
+    for key in ("big", "small"):
+        boxes = pg.evaluate("""(sel) => ['.dash-num', '.dash-frac'].map(c => { const b = document.querySelector(sel + ' ' + c).getBBox();
+          return [b.x, b.x + b.width]; })""", W(key))
+        for x0, x1 in boxes:
+            assert x0 >= 8 and x1 <= 112, (key, boxes)
+    sizes = pg.evaluate("""() => ['big', 'small'].map(k => parseFloat(getComputedStyle(
+      document.querySelector("[data-key='" + k + "'] .dash-num")).fontSize))""")
+    assert sizes[0] < sizes[1]
+
+
+def test_unknown_missing_code_shows_a_plain_word_not_the_code(browser, base):
+    d = copy.deepcopy(RESEARCH)
+    d["widgets"] = [widget(1, "x", "digital", None, missing="no_such_code", en="Odd")]
+    ctx = browser.new_context()
+    CONTEXTS.append(ctx)
+    pg = ctx.new_page()
+    fake_api(pg, research=d)
+    pg.goto(base + "/#/dashboard/research")
+    pg.wait_for_selector(".dash-board[data-ready='1']")
+    assert pg.text_content(W("x") + " .dash-hint") == "Input missing"
+    assert "no_such_code" not in pg.inner_text("body")
+    pg.evaluate("document.documentElement.lang = 'de'")
+    pg.wait_for_function("document.querySelector(\"[data-key='x'] .dash-hint\").textContent === 'Eingabe fehlt'")
+
+
+def test_failed_refresh_keeps_the_numbers_and_says_so_then_retries_on_focus(browser, base):
+    pg = open_page(browser, base, "#/dashboard/research")
+    pg.unroute(API)
+    pg.route(API, lambda r: r.fulfill(status=500, body="boom"))
+    pg.evaluate("window.dispatchEvent(new Event('focus'))")
+    pg.wait_for_selector(".dash-board .dash-note")
+    assert pg.inner_text(".dash-board .dash-note").strip() == "Could not refresh"
+    assert pg.text_content(W("papers_total") + " .dash-numeral") == "7"
+    pg.unroute(API)
+    fake_api(pg)
+    pg.evaluate("window.dispatchEvent(new Event('focus'))")
+    pg.wait_for_selector(".dash-board .dash-note", state="detached")
+    assert pg.text_content(W("papers_total") + " .dash-numeral") == "7"

@@ -123,6 +123,7 @@ export const DASH_WORDS = {
   noValue: { en: "no value yet", de: "noch kein Wert" },
   empty: { en: "No widgets are shown on this dashboard.", de: "Auf dieser Übersicht ist nichts eingeblendet." },
   loadFailed: { en: "Could not load the dashboard", de: "Die Übersicht konnte nicht geladen werden" },
+  refreshFailed: { en: "Could not refresh", de: "Aktualisierung fehlgeschlagen" },
 };
 
 // `value.missing` codes from the API: the input the owner must give first.
@@ -133,6 +134,8 @@ export const MISSING_WORDS = {
   no_value: { en: "Type a value", de: "Wert eintragen" },
   unknown: { en: "Unknown KPI", de: "Unbekannte Kennzahl" },
 };
+// A code this page does not know yet (a newer server): a plain word, never the raw code.
+export const MISSING_FALLBACK = { en: "Input missing", de: "Eingabe fehlt" };
 
 // Unit marks spelled out for screen readers.
 export const UNIT_WORDS = {

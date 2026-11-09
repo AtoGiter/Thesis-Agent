@@ -2,7 +2,7 @@
 // leading zeros (and never NaN or Infinity), units, the "missing input" reason and the card around a widget.
 // Words are allowed inside the widgets; everything is set with textContent / setAttribute, never parsed as markup.
 import { el } from "../el.js";
-import { DASH_WORDS, MISSING_WORDS, UNIT_WORDS, pageLang } from "./words.js";
+import { DASH_WORDS, MISSING_FALLBACK, MISSING_WORDS, UNIT_WORDS, pageLang } from "./words.js";
 
 export const DASH = "–";  // shown when there is no number
 
@@ -37,11 +37,11 @@ export function unitSpoken(w, lang = pageLang()) {
   return UNIT_WORDS[mark] ? pick(UNIT_WORDS[mark], lang) : mark;
 }
 
-// The missing-input reason (a code from the API) in words; an unknown code is shown as it came.
+// The missing-input reason (a code from the API) in words; an unknown code gets a plain generic word.
 export function reason(w, lang = pageLang()) {
   const code = w.value && w.value.missing;
   if (!code) return "";
-  return MISSING_WORDS[code] ? pick(MISSING_WORDS[code], lang) : String(code);
+  return pick(Object.hasOwn(MISSING_WORDS, code) ? MISSING_WORDS[code] : MISSING_FALLBACK, lang);
 }
 
 export function hint(w, lang = pageLang()) { return reason(w, lang) || pick(w.hint, lang); }

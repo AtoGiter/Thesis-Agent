@@ -37,6 +37,8 @@ export function dashboardBoard(getKind, { all = false } = {}) {
   let drawn = null;
   let stops = [];
   let seq = 0;
+  const note = el("p", "dash-note");
+  note.setAttribute("role", "status");
 
   async function load() {
     const mine = ++seq;
@@ -80,8 +82,15 @@ export function dashboardBoard(getKind, { all = false } = {}) {
     const d = data[kind];
     const key = kind + "|" + lang + "|" + (d ? JSON.stringify(d) : "") + "|" + (d ? "" : error ? "e" + error.message : "");
     root.dataset.kind = kind;
-    if (key === drawn) return;
-    drawn = key;
+    if (key !== drawn) { drawn = key; build(d, lang); }
+    // a failed refresh keeps the numbers already shown and says so; the next focus retries
+    const failed = !!(d && error);
+    if (failed && !note.isConnected) root.prepend(note);
+    if (!failed) note.remove();
+    note.textContent = word("refreshFailed", lang);
+  }
+
+  function build(d, lang) {
     stops.forEach((s) => s());
     stops = [];
     if (!d) {

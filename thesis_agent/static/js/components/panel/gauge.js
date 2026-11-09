@@ -12,6 +12,15 @@ const R = 46;           // arc radius
 const SWEEP = 270;      // degrees, from -135 (scale_min) to +135 (scale_max)
 const LEN = Math.PI * R * (SWEEP / 180);
 const COUNT_MS = 700;
+const NUM_MAX = 72;     // widths (drawing units) the big number and the small print may take
+const FRAC_MAX = 84;
+const EM = 0.62;        // a generous average glyph width, in em, for the shrink-to-fit estimate
+const FS = { num: 17, unit: 9, frac: 7.5 };  // the nominal sizes of tokens.css --panel-dash-{num,unit,frac}-fs
+
+// Shrink a text to fit: scales its font (panel.css multiplies the token sizes by --panel-dash-fit).
+function fit(e, estimate, max) {
+  if (estimate > max) e.style.setProperty("--panel-dash-fit", (max / estimate).toFixed(3));
+}
 
 function svgEl(tag, attrs, cls) {
   const e = document.createElementNS(NS, tag);
@@ -77,7 +86,7 @@ export function gauge(w, opts = {}) {
   svg.append(svgEl("path", { d }, "dash-arc-track"));
   const fill = svgEl("path", { d, "stroke-dasharray": LEN.toFixed(1) }, "dash-arc-fill");
   svg.append(fill);
-  if (isNum(w.target)) {
+  if (isNum(w.target) && w.target >= low && w.target <= high && high > low) {  // outside the scale: no mark (the label says it)
     const a = angle(share(w.target, low, high)), [x1, y1] = at(a, 42), [x2, y2] = at(a, 54);
     svg.append(svgEl("line", { x1: x1.toFixed(1), y1: y1.toFixed(1), x2: x2.toFixed(1), y2: y2.toFixed(1) }, "dash-target"));
   }
@@ -93,10 +102,13 @@ export function gauge(w, opts = {}) {
     num.append(u);
   }
   svg.append(num);
+  const final = value === null ? "" : fmt(value, lang);
+  fit(num, final.length * EM * FS.num + (value !== null && mark ? mark.length * EM * FS.unit : 0), NUM_MAX);
   const small = smallPrint(w, lang);
   if (small) {
     const f = svgEl("text", { x: C, y: 100 }, "dash-frac");
     f.textContent = small;
+    fit(f, small.length * EM * FS.frac, FRAC_MAX);
     svg.append(f);
   }
   [[low, sx], [high, ex]].forEach(([n, x]) => {
