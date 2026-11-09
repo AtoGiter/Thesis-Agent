@@ -87,6 +87,12 @@ On a paper's results page each answer has Approve, Edit and Add note buttons: yo
 
 On the papers page tick the papers and press **Export to Word** (or **Export all to Word** for every paper with results); untick "Include quotes and page numbers" for a shorter document.
 
+## Exporting the plan as a PDF
+
+On the timeline page (http://127.0.0.1:8000/#/timeline) press the page symbol ("Export PDF") at the top right, choose **Deutsch** or **English** and whether the bars show the progress fill and the today marker, then press **Export**. The server prints the stored plan (title, as-of date, Gantt chart, milestones, phases at a glance, work packages and results; A4 landscape with page numbers) with its own headless Chromium, saves it in `~/Documents/ThesisAgent/exports/` as `Zeitplan-Bachelorarbeit-YYYY-MM-DD-de.pdf` or `Thesis-Schedule-YYYY-MM-DD-en.pdf` (an existing file is never overwritten: `-2`, `-3`, ... is added) and the browser downloads it too; the dialog shows where it was saved. No model and no network are used. Another folder: `THESIS_EXPORT_DIR=/path/to/folder`.
+
+The PDF needs Playwright and its Chromium, an optional extra: `.venv/bin/pip install -e ".[pdf]"` and then `.venv/bin/playwright install chromium` (the `dev` extra already includes Playwright). Without them the dialog says so and offers **Print from the browser**, which prints the timeline page black on white.
+
 ## Running the tests
 
 `scripts/check` checks the config files and then runs all tests. The browser tests need `.venv/bin/playwright install chromium` once.

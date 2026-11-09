@@ -133,6 +133,13 @@ Every colour, size, radius, font and spacing value is a CSS custom property in `
 3. `POST /api/v1/exports/docx` (`thesis_agent/api/routes_export.py`) builds the file in memory and writes nothing to disk. The response carries `X-Exported-Papers` (how many papers are in the file) and `X-Skipped-Papers` (ids left out because they have no finished run); the papers page reads both.
 4. Tests: `tests/test_export_docx.py`, `tests/test_api_export.py`.
 
+### Change the PDF layout
+
+1. Edit `thesis_agent/api/plan_pdf.py`: `build_plan_html` builds one self-contained print page from the stored plan (GET /api/v1/plan's shape); the look is the `CSS` string and the six SVG fill patterns (`_pattern_defs`), every word is in `WORDS` (German and English, one table), the page header and footer (title, "Seite x von y" / "Page x of y") in `header_footer`. Keep it paper-friendly: black, white and grey plus ONE accent (`ACCENT`, only for the progress fill and the today marker), phases told apart by letter plates and patterns, system fonts only, no script and no URL, and every plan text through `html.escape`. Weeks use the plan store's helpers (`thesis_agent/store/plan.py`), so they match the timeline page.
+2. `render_pdf` prints it with headless Chromium through Playwright (optional extra `pdf` in `pyproject.toml`; `playwright install chromium`): A4 landscape, backgrounds on, every request the page tries is aborted. Missing Playwright or Chromium raises `PdfUnavailable`, which the route answers with a 503 that names the install commands; the page then offers "Print from the browser" (the `@media print` rules in `thesis_agent/static/css/panel.css` and `thesis_agent/static/css/tokens.css`).
+3. `POST /api/v1/plan/pdf` (`thesis_agent/api/routes_plan.py`, a sync route, one export at a time) saves the file in `export_dir` (`THESIS_EXPORT_DIR`, default `~/Documents/ThesisAgent/exports`) with `save_new`, which never overwrites, and returns it with `Content-Disposition` and `X-Saved-To` (the path, percent-encoded). The dialog is `thesis_agent/static/js/components/panel/export-dialog.js`.
+4. Tests: `tests/test_plan_pdf.py` (the builder, the endpoint, and real PDFs read back with PyMuPDF; `test_pdf_is_a_valid_a4_landscape_pdf_in_german` skips when Chromium is missing) and `tests/test_ui_export.py` (`test_export_dialog_lets_choose_language_and_downloads`, `test_print_fallback_button_present_when_503`).
+
 ### Teach the page a new API field
 
 1. Add the key to the response model in `thesis_agent/api/schemas.py` and fill it where the response is built (for results: `thesis_agent/stages/views.py`; elsewhere the route in `thesis_agent/api/`).

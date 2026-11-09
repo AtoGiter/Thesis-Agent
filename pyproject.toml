@@ -22,12 +22,13 @@ dependencies = [
 dev = ["pytest", "playwright"]
 parse = ["docling"]
 voice = ["pywhispercpp==1.5.1", "sounddevice", "numpy", "certifi"]
+pdf = ["playwright>=1.40"]
 
 [tool.setuptools.packages.find]
 include = ["thesis_agent*"]
 
 [tool.setuptools.package-data]
-thesis_agent = ["static/*.html", "static/css/*.css", "static/js/*.js", "static/js/components/*.js", "static/js/views/*.js", "store/migrations/*.sql", "store/migrations/*.py"]
+thesis_agent = ["static/*.html", "static/css/*.css", "static/js/*.js", "static/js/components/*.js", "static/js/components/panel/*.js", "static/js/views/*.js", "store/migrations/*.sql", "store/migrations/*.py"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

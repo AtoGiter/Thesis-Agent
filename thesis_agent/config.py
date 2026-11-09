@@ -70,6 +70,17 @@ class Settings(BaseSettings):
     # "Today" for the plan KPIs (planned progress, schedule performance, time used, days left). None (production)
     # means the real date; tests and demos pin a day here (THESIS_PLAN_TODAY=YYYY-MM-DD).
     plan_today: date | None = None
+    # Where exported files are written (the plan PDF; THESIS_EXPORT_DIR). Created on the first export; a file
+    # there is never overwritten (a numeric suffix is added). "~" means the home folder.
+    export_dir: Path = Path.home() / "Documents" / "ThesisAgent" / "exports"
+
+    @field_validator("export_dir")
+    @classmethod
+    def _export_dir(cls, v: Path) -> Path:
+        v = Path(v).expanduser()
+        if v.exists() and not v.is_dir():
+            raise ValueError(f"{v} exists but is not a folder")
+        return v
 
     @field_validator("thinking_max_context_chars")
     @classmethod

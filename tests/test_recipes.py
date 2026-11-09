@@ -134,7 +134,7 @@ def test_new_migration_file_is_applied(tmp_path):
 
 ARCH = (ROOT / "ARCHITECTURE.md").read_text(encoding="utf-8")
 HEADINGS = ["Add or reword a field", "Change the prompt", "Add a provider", "Change a setting", "Add a job type",
-            "Add a view", "Restyle", "Change the database", "Change the Word layout",
+            "Add a view", "Restyle", "Change the database", "Change the Word layout", "Change the PDF layout",
             "Teach the page a new API field", "Teach the assistant a word",
             "The thinking layer (\"think with me\")", "Plug in a paid model for thinking",
             "Add a panel switch"]

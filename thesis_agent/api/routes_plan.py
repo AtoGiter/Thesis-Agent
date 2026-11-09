@@ -3,11 +3,16 @@ undo, and the earned-value numbers. Rules live in store/plan.py, numbers in api/
 
 The first read of an empty plan loads config/plan_seed.json (Settings.plan_seed_path). Every write returns the
 whole plan, so the page re-renders from one answer. "Today" for the numbers is Settings.plan_today (tests), else
-the real date. Foreign-Origin writes are refused by the app's middleware."""
+the real date. Foreign-Origin writes are refused by the app's middleware.
+
+POST /pdf prints the stored plan as an A4 landscape PDF in German or English (api/plan_pdf.py), saves it in the
+export folder (Settings.export_dir, never overwriting) and returns it as a download. A sync route, so the browser
+work runs in the threadpool and never blocks the event loop; one export at a time."""
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
+from thesis_agent.api import plan_pdf
 from thesis_agent.api.plan_kpis import plan_stats
 from thesis_agent.api.schemas import PlanOut, PlanStatsOut
 from thesis_agent.store import plan as store
@@ -15,6 +20,8 @@ from thesis_agent.store.plan import NothingToUndo, PlanError, PlanNotFound
 
 
 NOT_AN_OBJECT = "The request must be a JSON object."
+PDF_OPTIONS = {"lang", "include_progress", "include_today"}
+PDF_HELP = 'Send {"lang": "de" or "en", "include_progress": true or false, "include_today": true or false}.'
 
 
 async def json_object(request: Request) -> dict:
@@ -61,6 +68,35 @@ def routes(get_conn, state) -> APIRouter:
     def stats(conn=Depends(plan_conn)) -> dict:
         return plan_stats(store.get_plan(conn), today())
 
+    @router.post("/pdf", responses={200: {"content": {"application/pdf": {}}, "description": "The PDF file"}})
+    def export_pdf(body: dict = Depends(json_object), conn=Depends(plan_conn)) -> Response:
+        lang, include_progress, include_today = pdf_options(body)
+        if not plan_pdf.EXPORT_LOCK.acquire(blocking=False):
+            raise HTTPException(409, "A PDF export is already running; try again when it has finished.")
+        try:
+            day = today()
+            plan = store.get_plan(conn)
+            doc = plan_pdf.build_plan_html(plan, lang, include_progress, include_today, day)
+            header, footer = plan_pdf.header_footer(plan, lang)
+            try:
+                data = plan_pdf.render_pdf(doc, header, footer)
+            except plan_pdf.PdfUnavailable as e:
+                raise HTTPException(503, str(e))
+            except plan_pdf.PdfFailed as e:
+                raise HTTPException(500, str(e))
+            name = plan_pdf.file_name(lang, day)
+            folder = state.settings.export_dir
+            try:
+                path = plan_pdf.save_new(folder, name, data)
+            except OSError as e:
+                raise HTTPException(500, f"The PDF could not be saved in {folder}: {e.strerror or e}.")
+        finally:
+            plan_pdf.EXPORT_LOCK.release()
+        return Response(content=data, media_type="application/pdf", headers={
+            "Content-Disposition": f'attachment; filename="{path.name}"',
+            "X-Saved-To": plan_pdf.quote_path(path),
+        })
+
     @router.put("/settings", response_model=PlanOut)
     def write_settings(body: dict = Depends(json_object), conn=Depends(plan_conn)) -> dict:
         return run(conn, store.set_plan_settings, body)
@@ -82,6 +118,24 @@ def routes(get_conn, state) -> APIRouter:
         _crud(router, kind, add, update, delete, plan_conn, run)
 
     return router
+
+
+def pdf_options(body: dict) -> tuple[str, bool, bool]:
+    """lang ("de" | "en", required), include_progress and include_today (true or false, default true); anything
+    else is a plain 422."""
+    for key in body:
+        if key not in PDF_OPTIONS:
+            raise HTTPException(422, f'"{key}" is not a PDF option. {PDF_HELP}')
+    lang = body.get("lang")
+    if lang not in ("de", "en") or not isinstance(lang, str):
+        raise HTTPException(422, f'Choose the language: "de" or "en". {PDF_HELP}')
+    flags = []
+    for key in ("include_progress", "include_today"):
+        value = body.get(key, True)
+        if not isinstance(value, bool):
+            raise HTTPException(422, f'"{key}" must be true or false. {PDF_HELP}')
+        flags.append(value)
+    return lang, flags[0], flags[1]
 
 
 def _crud(router: APIRouter, kind: str, add, update, delete, plan_conn, run) -> None:

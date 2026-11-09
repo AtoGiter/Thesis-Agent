@@ -20,6 +20,7 @@ import { ganttTip } from "../components/panel/gantt-tip.js";
 import { planTables } from "../components/panel/plan-tables.js";
 import { ddmmyyyy, localToday, planTasks, textOf, tlw } from "../components/panel/plan-calc.js";
 import { toggleTheme } from "../theme.js";
+import { exportButton } from "../components/panel/export-dialog.js";
 
 const PLAN = "/api/v1/plan";
 const LANGS = [["de", "Deutsch", "langDe"], ["en", "English", "langEn"]];
@@ -43,7 +44,7 @@ export function timelineView() {
   attachTip(theme, CONTROL_WORDS.theme);
   theme.addEventListener("click", () => toggleTheme());
   const end = el("div", "panel-tools-end");
-  end.append(theme, legendButton());
+  end.append(exportButton(() => lang), theme, legendButton());
   const tools = el("div", "panel-tools");
   tools.append(panelNav({ home: true }), end);
 

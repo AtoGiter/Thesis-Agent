@@ -524,13 +524,36 @@ body:has(.tl-page) main { max-width: var(--panel-tl-max); }  /* the chart gets t
 .tl-t-dates { color: var(--panel-ink-2); }
 .tl-t-name, .tl-t-result, .tl-t-what { overflow-wrap: anywhere; }
 
+/* Export PDF (PL5): the dialog reuses .dash-dialog; the print stylesheet below is the fallback when the server has
+   no PDF browser (window.print()). In print the tokens switch to black on white paper (tokens.css). */
+.tl-export-form { display: grid; gap: var(--space-6); margin-top: var(--space-6); }
+.tl-export-group { margin: 0; padding: 0; border: 0; display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-8); }
+.tl-export-group legend { padding: 0; margin-bottom: var(--space-3); font-size: var(--panel-dash-group-fs);
+  letter-spacing: var(--panel-dash-caps); text-transform: uppercase; color: var(--panel-ink-2); }
+.tl-export-choice { display: inline-flex; align-items: center; gap: var(--space-3); cursor: pointer; }
+.tl-export-choice input { width: var(--checkbox-size); height: var(--checkbox-size); margin: 0; accent-color: var(--panel-accent); }
+.tl-export-choice input:focus-visible { outline: var(--focus-width) solid var(--panel-accent); outline-offset: var(--focus-offset); }
+.tl-export-msg { overflow-wrap: anywhere; min-height: var(--msg-min-height); }
+.tl-export-msg.failed { border: var(--border-width) dashed var(--panel-edge); border-radius: var(--panel-radius); }
+.tl-export-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-4); }
+.tl-export-acts .dash-btn[hidden] { display: none; }
+.tl-export-print { margin-right: auto; }
+
 @media (max-width: 720px) {
   .tl-page { --panel-tl-name-w: var(--panel-tl-name-w-sm); }
 }
 @media print {
-  body:has(.tl-page) .app-header, body:has(.tl-page) #ask, .tl-page .panel-tools, .tl-top, .tl-tip { display: none; }
+  @page tl { size: A4 landscape; }
+  .tl-page { page: tl; }
+  body:has(.tl-page) .app-header, body:has(.tl-page) #ask, .tl-page .panel-tools, .tl-top, .tl-tip,
+  .tl-export-dialog { display: none; }
+  body.on-panel { background: var(--panel-surface); color: var(--panel-ink); }
+  .tl-page { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .tl-scroll, .tl-tscroll { overflow: visible; }
-  .tl-cab { box-shadow: none; border: 0; }
+  .tl-cab { box-shadow: none; border: 0; padding: 0; background: var(--panel-surface); }
   .tl-name { position: static; }
-  .tl-section { break-inside: avoid-page; }
+  .tl-section { break-inside: auto; }
+  .tl-section .tl-h { break-after: avoid; }
+  .tl-table thead { display: table-header-group; }
+  .tl-table tr { break-inside: avoid; }
 }

@@ -109,3 +109,14 @@
   --panel-shadow-face: inset 0 -3px 6px rgba(0, 0, 0, .2), 0 2px 4px rgba(0, 0, 0, .4);
   --panel-shadow-thumb: 0 3px 5px rgba(0, 0, 0, .5);
 }
+/* Print (the timeline page's "print from the browser" fallback): black on white paper in either theme, the light
+   theme's deeper accent. :root:not(...) matches the dark theme's selectors in weight and comes later, so it wins. */
+@media print {
+  :root:not([data-theme="print-never"]) {
+    --bg: #ffffff; --surface: #ffffff; --text: #000000; --muted: #444444; --line: #bdbdbd;
+    --panel-ink: #000000; --panel-ink-2: #444444; --panel-surface: #ffffff; --panel-line: #bdbdbd; --panel-edge: #767a80;
+    --panel-accent: #00568a; --panel-btn-face: #101114; --panel-btn-ink: #f4f3ef; --panel-btn-base: #ffffff;
+    --panel-page: #ffffff; --panel-well: #ffffff; --panel-btn-face-2: #2c2e33; --panel-band: #e4e4e4;
+    --panel-shadow-cab: none; --panel-shadow-tip: none;
+  }
+}
