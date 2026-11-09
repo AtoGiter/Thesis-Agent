@@ -35,8 +35,8 @@ def _weighted(plan: dict) -> list[tuple[dict, int]]:
     return [(t, task_weight(t, plan["settings"])) for t in _plan_tasks(plan)]
 
 
-def planned_progress(plan: dict, today: date) -> float | None:
-    """PV %: 0 before the plan start, 100 after the last task end; None when no task has any weight."""
+def _planned_share(plan: dict, today: date) -> tuple[float, int]:
+    """(planned weight elapsed, total weight), unrounded."""
     s = plan["settings"]
     start, nw = parse_date(s["start"]), s["non_working_weeks"]
     total = planned = 0
@@ -45,26 +45,37 @@ def planned_progress(plan: dict, today: date) -> float | None:
         first, last = parse_date(t["start"]), parse_date(t["end"])
         if today >= first:
             planned += min(working_days(first, min(today, last), start, nw), w)
-    return _pct(planned, total)
+    return planned, total
+
+
+def planned_progress(plan: dict, today: date) -> float | None:
+    """PV %: 0 before the plan start, 100 after the last task end; None when no task has any weight."""
+    return _pct(*_planned_share(plan, today))
 
 
 def _progress(task: dict) -> int:
     return 100 if task["status"] == "done" else task["progress"]
 
 
+def _earned_share(plan: dict) -> tuple[float, int]:
+    """(earned weight, total weight), unrounded."""
+    pairs = _weighted(plan)
+    return sum(w * _progress(t) / 100 for t, w in pairs), sum(w for _, w in pairs)
+
+
 def earned_progress(plan: dict) -> float | None:
     """EV %: weighted actual progress; None when no task has any weight."""
-    pairs = _weighted(plan)
-    return _pct(sum(w * _progress(t) / 100 for t, w in pairs), sum(w for _, w in pairs))
+    return _pct(*_earned_share(plan))
 
 
 def schedule_performance(plan: dict, today: date) -> float | None:
     if today < _start(plan):
         return None
-    pv, ev = planned_progress(plan, today), earned_progress(plan)
-    if not pv or ev is None:
+    planned, total = _planned_share(plan, today)
+    earned, _ = _earned_share(plan)
+    if not total or not planned:
         return None
-    return round(100 * ev / pv, 1)
+    return round(100 * earned / planned, 1)  # from the unrounded shares (same total weight); rounded for display
 
 
 def milestones_met(plan: dict) -> tuple[int, int]:

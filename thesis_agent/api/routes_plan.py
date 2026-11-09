@@ -6,12 +6,27 @@ whole plan, so the page re-renders from one answer. "Today" for the numbers is S
 the real date. Foreign-Origin writes are refused by the app's middleware."""
 from datetime import date
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 from thesis_agent.api.plan_kpis import plan_stats
 from thesis_agent.api.schemas import PlanOut, PlanStatsOut
 from thesis_agent.store import plan as store
 from thesis_agent.store.plan import NothingToUndo, PlanError, PlanNotFound
+
+
+NOT_AN_OBJECT = "The request must be a JSON object."
+
+
+async def json_object(request: Request) -> dict:
+    """The request body as a JSON object; anything else (list, string, null, malformed or empty) is a plain 422
+    instead of FastAPI's list-shaped validation detail."""
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(422, NOT_AN_OBJECT)
+    if not isinstance(body, dict):
+        raise HTTPException(422, NOT_AN_OBJECT)
+    return body
 
 
 def routes(get_conn, state) -> APIRouter:
@@ -47,7 +62,7 @@ def routes(get_conn, state) -> APIRouter:
         return plan_stats(store.get_plan(conn), today())
 
     @router.put("/settings", response_model=PlanOut)
-    def write_settings(body: dict = Body(...), conn=Depends(plan_conn)) -> dict:
+    def write_settings(body: dict = Depends(json_object), conn=Depends(plan_conn)) -> dict:
         return run(conn, store.set_plan_settings, body)
 
     @router.post("/undo", response_model=PlanOut)
@@ -55,7 +70,7 @@ def routes(get_conn, state) -> APIRouter:
         return run(conn, store.undo)
 
     @router.post("/tasks/{code}/progress", response_model=PlanOut)
-    def progress(code: str, body: dict = Body(...), conn=Depends(plan_conn)) -> dict:
+    def progress(code: str, body: dict = Depends(json_object), conn=Depends(plan_conn)) -> dict:
         if set(body) != {"progress"}:
             raise HTTPException(422, 'Send {"progress": a whole number from 0 to 100}.')
         return run(conn, store.set_progress, code, body["progress"])
@@ -71,11 +86,11 @@ def routes(get_conn, state) -> APIRouter:
 
 def _crud(router: APIRouter, kind: str, add, update, delete, plan_conn, run) -> None:
     @router.post(f"/{kind}", response_model=PlanOut, name=f"add_{kind}")
-    def create(body: dict = Body(...), conn=Depends(plan_conn)) -> dict:
+    def create(body: dict = Depends(json_object), conn=Depends(plan_conn)) -> dict:
         return run(conn, add, body)
 
     @router.put(f"/{kind}/{{code}}", response_model=PlanOut, name=f"update_{kind}")
-    def change(code: str, body: dict = Body(...), conn=Depends(plan_conn)) -> dict:
+    def change(code: str, body: dict = Depends(json_object), conn=Depends(plan_conn)) -> dict:
         return run(conn, update, code, body)
 
     @router.delete(f"/{kind}/{{code}}", response_model=PlanOut, name=f"delete_{kind}")

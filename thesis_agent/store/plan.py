@@ -116,10 +116,17 @@ def _insert(conn: sqlite3.Connection, table: str, row: dict) -> None:
 
 
 def _put(conn: sqlite3.Connection, table: str, key: str, row: dict | None) -> None:
-    """Make the row with this key equal to `row` (None: no such row)."""
-    conn.execute(f'DELETE FROM {table} WHERE "{_KEYS[table]}" = ?', (key,))
-    if row is not None:
-        _insert(conn, table, row)
+    """Make the row with this key equal to `row` (None: no such row). An existing row is updated in place
+    (INSERT ... ON CONFLICT DO UPDATE), never deleted and re-inserted, so a phase that tasks point at can be
+    edited and restored with the foreign keys on."""
+    keycol = _KEYS[table]
+    if row is None:
+        conn.execute(f'DELETE FROM {table} WHERE "{keycol}" = ?', (key,))
+        return
+    cols = ", ".join(f'"{c}"' for c in row)
+    sets = ", ".join(f'"{c}" = excluded."{c}"' for c in row if c != keycol)
+    conn.execute(f"INSERT INTO {table} ({cols}) VALUES ({', '.join('?' * len(row))}) "
+                 f'ON CONFLICT("{keycol}") DO UPDATE SET {sets}', tuple(row.values()))
 
 
 class _Change:
@@ -137,7 +144,8 @@ class _Change:
 @contextmanager
 def _transaction(conn: sqlite3.Connection):
     if conn.in_transaction:
-        conn.commit()
+        raise RuntimeError("The plan store needs a connection without an open transaction; "
+                           "commit or roll back first.")
     conn.execute("BEGIN IMMEDIATE")
     try:
         yield

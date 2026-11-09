@@ -126,3 +126,21 @@ def test_plan_stats_on_the_real_seed(conn):
                       "milestones_met", "milestones_total", "tasks_done", "time_used", "days_left"}
     assert s["end"] == "2027-02-26" and s["milestones_total"] == 7 and s["days_left"] == 109
     assert 0 < s["planned_progress"] < 100 and s["schedule_performance"] == 0.0
+
+
+def test_mockup_numbers_pv_ev_spi_at_2026_11_09(conn):
+    """The owner-approved example of docs/design/plan-mockup.html (PROG) on the real seed."""
+    store.ensure_seeded(conn, Path(__file__).parent.parent / "config" / "plan_seed.json", date(2026, 11, 9))
+    for code, progress in {"A1": 100, "A2": 100, "A3": 100, "B1": 80, "B2": 50, "B3": 70, "B5": 40,
+                           "C1": 20}.items():
+        store.set_progress(conn, code, progress)
+    s = k.plan_stats(store.get_plan(conn), date(2026, 11, 9))
+    assert (s["planned_progress"], s["progress"], s["schedule_performance"]) == (31.9, 29.3, 91.8)
+
+
+def test_spi_uses_the_unrounded_shares():
+    # PV 1/3 and EV 1/6 of the weight: 33.3 and 16.7 rounded, but SPI is exactly 50 (not 16.7/33.3 = 50.15)
+    p = _plan([{"start": "2026-10-05", "end": "2026-10-07", "progress": 50, "status": "doing"},
+               {"start": "2026-10-12", "end": "2026-10-14"}, {"start": "2026-10-19", "end": "2026-10-21"}])
+    assert k.planned_progress(p, date(2026, 10, 9)) == 33.3 and k.earned_progress(p) == 16.7
+    assert k.schedule_performance(p, date(2026, 10, 9)) == 50.0

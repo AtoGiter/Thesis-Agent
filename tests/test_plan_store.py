@@ -149,19 +149,51 @@ def test_progress_sets_status_and_free_tasks_work_without_dates(seeded):
         plan.update_task(seeded, "N1", {"paper_id": 7})  # only a read-task links to a paper
 
 
-def test_every_write_is_all_or_nothing(seeded, monkeypatch):
-    real = plan._log
-
-    def boom(*a, **k):
-        real(*a, **k)
-        raise sqlite3.OperationalError("disk full")
-
-    monkeypatch.setattr(plan, "_log", boom)
-    with pytest.raises(sqlite3.OperationalError):
+def test_every_write_is_all_or_nothing(seeded):
+    # Failure injection through SQLite itself: a temporary trigger makes the undo-log insert (the last step of
+    # every change) fail, so the change must leave nothing behind.
+    seeded.execute("CREATE TEMP TRIGGER fail_log BEFORE INSERT ON plan_changes "
+                   "BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+    with pytest.raises(sqlite3.DatabaseError, match="disk full"):
         plan.set_progress(seeded, "A1", 50)
-    monkeypatch.setattr(plan, "_log", real)
+    with pytest.raises(sqlite3.DatabaseError, match="disk full"):
+        plan.add_task(seeded, {"code": "F5", "kind": "plan", "phase": "F", "name_en": "Defence",
+                               "start": "2027-03-01", "end": "2027-03-12"})  # would also grow the plan
+    seeded.execute("DROP TRIGGER fail_log")
     p = plan.get_plan(seeded)
     assert next(t for t in p["tasks"] if t["code"] == "A1")["progress"] == 0 and p["undo_count"] == 0
+    assert p["settings"]["weeks"] == 21 and "F5" not in [t["code"] for t in p["tasks"]]
+
+
+def test_an_open_transaction_of_the_caller_is_refused_not_committed(seeded):
+    seeded.execute("INSERT INTO papers (id, sha256, path, filename) VALUES (8, 'x', '/p/b.pdf', 'b.pdf')")
+    with pytest.raises(RuntimeError, match="open transaction"):
+        plan.set_progress(seeded, "A1", 10)
+    seeded.rollback()
+    assert seeded.execute("SELECT COUNT(*) FROM papers").fetchone()[0] == 0
+
+
+def test_a_phase_with_tasks_can_be_edited_and_the_edit_undone(seeded):
+    ph = plan.update_phase(seeded, "A", {"name_de": "Abgrenzung", "name_en": "Scoping"})
+    assert (ph["name_de"], ph["name_en"]) == ("Abgrenzung", "Scoping")
+    p = plan.get_plan(seeded)
+    assert p["phases"][0]["name_en"] == "Scoping" and len([t for t in p["tasks"] if t["phase"] == "A"]) == 3
+    plan.undo(seeded)
+    assert plan.get_plan(seeded)["phases"][0] == {"code": "A", "name_de": "Abgrenzung und Ist-Analyse",
+                                                  "name_en": "Scoping and as-is analysis", "position": 1}
+
+
+def test_deleting_a_phase_with_tasks_is_refused_plainly_and_an_empty_one_comes_back_on_undo(seeded):
+    with pytest.raises(PlanError, match="Phase A still has 3 tasks; move or delete them first."):
+        plan.delete_phase(seeded, "A")
+    plan.add_phase(seeded, {"code": "G", "name_de": "Verteidigung", "name_en": "Defence"})
+    plan.delete_phase(seeded, "G")
+    assert "G" not in [ph["code"] for ph in plan.get_plan(seeded)["phases"]]
+    plan.undo(seeded)  # the delete
+    assert plan.get_plan(seeded)["phases"][-1] == {"code": "G", "name_de": "Verteidigung", "name_en": "Defence",
+                                                   "position": 7}
+    plan.undo(seeded)  # the add
+    assert [ph["code"] for ph in plan.get_plan(seeded)["phases"]] == list("ABCDEF")
 
 
 def test_undo_restores_the_previous_state_up_to_20_changes(seeded):

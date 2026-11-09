@@ -88,13 +88,33 @@ def test_plain_422_and_nothing_changes(client, method, path, body, word):
     assert client.get(URL).json() == before
 
 
-def test_unknown_codes_are_404_and_bodies_must_be_objects(client):
+def test_unknown_codes_are_404(client):
     client.get(URL)
     assert client.put(URL + "/tasks/NOPE", json={"progress": 5}).status_code == 404
     assert client.delete(URL + "/milestones/NOPE").status_code == 404
     assert client.post(URL + "/tasks/NOPE/progress", json={"progress": 5}).status_code == 404
-    assert client.post(URL + "/tasks", json=[1]).status_code == 422
-    assert client.put(URL + "/settings", json="x").status_code == 422
+
+
+@pytest.mark.parametrize("path", ["/tasks", "/tasks/A1", "/tasks/A1/progress", "/settings", "/phases/A",
+                                  "/milestones"])
+@pytest.mark.parametrize("content", ["[1]", '"x"', "null", "{not json", "", "\xff"])
+def test_non_object_bodies_get_a_plain_422(client, path, content):
+    before = client.get(URL).json()
+    method = "PUT" if path in ("/tasks/A1", "/settings", "/phases/A") else "POST"
+    r = client.request(method, URL + path, content=content.encode("latin-1"),
+                       headers={"Content-Type": "application/json"})
+    assert r.status_code == 422 and r.json()["detail"] == "The request must be a JSON object."
+    assert client.get(URL).json() == before
+
+
+def test_edit_a_phase_that_has_tasks_and_undo_it(client):
+    r = client.put(URL + "/phases/A", json={"name_de": "Abgrenzung", "name_en": "Scoping"})
+    assert r.status_code == 200 and r.json()["phases"][0]["name_en"] == "Scoping"
+    assert r.json()["phases"][0]["name_de"] == "Abgrenzung"
+    r = client.post(URL + "/undo")
+    assert r.status_code == 200 and r.json()["phases"][0]["name_en"] == "Scoping and as-is analysis"
+    r = client.delete(URL + "/phases/A")
+    assert r.status_code == 422 and r.json()["detail"] == "Phase A still has 3 tasks; move or delete them first."
 
 
 def test_foreign_origin_refused(client):
