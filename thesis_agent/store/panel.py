@@ -5,9 +5,10 @@ Values are stored as JSON text. A key never written reads as its default. `set_s
 `PanelSettingsError` (plain English, safe to show) to a 422.
 """
 import json
+import math
 import re
 import sqlite3
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 PANEL_DEFAULTS = {"language": "auto", "read_aloud": True, "read_quotes": False, "mode": "think", "show_sources": False,
                   "model": None}
@@ -456,3 +457,169 @@ def reset_dashboard(conn: sqlite3.Connection, kind: str, layout: dict, defaults:
             conn.execute("UPDATE dashboard_widgets SET position = ?, visible = 1, updated_at = ? WHERE id = ?",
                          (pos, _now(), wid))
     return get_dashboard(conn, kind)
+
+
+# ---- project data (spec section 12) --------------------------------------------------------------------------
+# The owner's own project facts (title, dates, targets, supervisor, ...), typed once. Built-in fields are seeded by
+# the migration with empty values; the owner may add custom fields (date, number or text) and delete only those.
+# Values are stored as text and read back typed: dates ISO (entered DD.MM.YYYY or ISO), numbers int or float >= 0,
+# text <= 200 characters. An emptied value is None. Every write is one transaction: valid, or nothing changes.
+# NEVER read by the assistant, the thinking layer or any provider: only the dashboard KPI catalog (api/kpis.py)
+# and the project-data routes use these functions (a test greps for it).
+
+PROJECT_TYPES = ("date", "number", "text")
+PROJECT_TEXT_MAX = 200
+PROJECT_LABEL_MAX = 40
+PROJECT_MAX_FIELDS = 60
+PROJECT_NUMBER_MAX = 1e12
+DMY_DATE = re.compile(r"(\d{1,2})\.(\d{1,2})\.(\d{4})", re.ASCII)
+
+
+class ProjectDataError(ValueError):
+    """A project data change that is refused; the message is plain English and safe to show."""
+
+
+class ProjectFieldNotFound(ProjectDataError):
+    """The project data field does not exist."""
+
+
+def _project_date(label: str, value) -> str:
+    if isinstance(value, str):
+        text = value.strip()
+        try:
+            if ISO_DATE.fullmatch(text):
+                return date.fromisoformat(text).isoformat()
+            m = DMY_DATE.fullmatch(text)
+            if m:
+                return date(int(m[3]), int(m[2]), int(m[1])).isoformat()
+        except ValueError:
+            pass
+    raise ProjectDataError(f'{label} must be a real date written DD.MM.YYYY (or YYYY-MM-DD).')
+
+
+def _project_number(label: str, value) -> str:
+    err = ProjectDataError(f"{label} must be a number of 0 or more (for example 12 or 2.5).")
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        raise err
+    try:
+        number = float(value.strip().replace(",", ".")) if isinstance(value, str) else float(value)
+    except ValueError:
+        raise err
+    if not math.isfinite(number) or number < 0 or number > PROJECT_NUMBER_MAX:
+        raise err
+    return repr(int(number)) if number.is_integer() else repr(number)
+
+
+def _project_text(label: str, value) -> str:
+    if not isinstance(value, str) or len(value.strip()) > PROJECT_TEXT_MAX:
+        raise ProjectDataError(f"{label} must be text of at most {PROJECT_TEXT_MAX} characters.")
+    return value.strip()
+
+
+def _project_clean(row, value) -> str | None:
+    """The value to store for this field: None for an emptied one, else validated per type."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    check = {"date": _project_date, "number": _project_number, "text": _project_text}[row["type"]]
+    return check(f'"{row["label"]}"', value)
+
+
+def _project_typed(type_: str, value: str | None):
+    if value is None:
+        return None
+    if type_ == "number":
+        try:
+            number = float(value)
+        except ValueError:
+            return None
+        return int(number) if number.is_integer() else number
+    return value
+
+
+def get_project_data(conn: sqlite3.Connection) -> dict:
+    """{fields: [{key, label, type, value, builtin, position}]} in position order."""
+    rows = conn.execute("SELECT key, label, type, value, builtin, position FROM project_data "
+                        "ORDER BY position, key").fetchall()
+    return {"fields": [{"key": k, "label": label, "type": t, "value": _project_typed(t, v),
+                        "builtin": bool(b), "position": p} for k, label, t, v, b, p in rows]}
+
+
+def project_values(conn: sqlite3.Connection) -> dict:
+    """{key: typed value} for the KPI catalog (None for an empty field)."""
+    return {f["key"]: f["value"] for f in get_project_data(conn)["fields"]}
+
+
+def _project_rows(conn: sqlite3.Connection) -> dict:
+    return {r[0]: {"key": r[0], "label": r[1], "type": r[2], "value": r[3], "builtin": bool(r[4])}
+            for r in conn.execute("SELECT key, label, type, value, builtin FROM project_data")}
+
+
+def set_project_data(conn: sqlite3.Connection, patch) -> dict:
+    """Change only the given keys. Dates take DD.MM.YYYY or ISO and are stored ISO; the end must be after the
+    start (judged on the values as they will be stored); numbers are 0 or more; text is at most 200 characters.
+    A value of None or "" clears the field. One bad value refuses the whole patch."""
+    if not isinstance(patch, dict):
+        raise ProjectDataError("The project data must be an object of field values.")
+    with _Write(conn):
+        rows = _project_rows(conn)
+        new = {}
+        for key, value in patch.items():
+            if key not in rows:
+                raise ProjectDataError(f'"{key}" is not a project data field.')
+            new[key] = _project_clean(rows[key], value)
+        merged = {k: new.get(k, r["value"]) for k, r in rows.items()}
+        if merged.get("start") and merged.get("end") and merged["end"] <= merged["start"]:
+            raise ProjectDataError("The end date must be after the start date.")
+        now = _now()
+        for key, value in new.items():
+            conn.execute("UPDATE project_data SET value = ?, updated_at = ? WHERE key = ?", (value, now, key))
+    return get_project_data(conn)
+
+
+def _project_slug(label: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", label.lower().encode("ascii", "ignore").decode()).strip("_")[:30] or "field"
+
+
+def add_project_field(conn: sqlite3.Connection, label, type_) -> dict:
+    """A custom field: label 1 to 40 characters (unique, ignoring case), type date, number or text. The key is
+    generated as custom_<slug>. Returns the new field."""
+    if not isinstance(label, str) or not 1 <= len(label.strip()) <= PROJECT_LABEL_MAX:
+        raise ProjectDataError(f"The field name must be 1 to {PROJECT_LABEL_MAX} characters.")
+    if type_ not in PROJECT_TYPES:
+        raise ProjectDataError('The field type must be "date", "number" or "text".')
+    label = label.strip()
+    with _Write(conn):
+        rows = _project_rows(conn)
+        if any(r["label"].casefold() == label.casefold() for r in rows.values()):
+            raise ProjectDataError(f'A field named "{label}" already exists.')
+        if len(rows) >= PROJECT_MAX_FIELDS:
+            raise ProjectDataError(f"There can be at most {PROJECT_MAX_FIELDS} fields.")
+        base = "custom_" + _project_slug(label)
+        key, n = base, 2
+        while key in rows:
+            key, n = f"{base}_{n}", n + 1
+        position = conn.execute("SELECT COALESCE(MAX(position), 0) + 1 FROM project_data").fetchone()[0]
+        conn.execute("INSERT INTO project_data (key, label, type, value, builtin, position, updated_at) "
+                     "VALUES (?, ?, ?, NULL, 0, ?, ?)", (key, label, type_, position, _now()))
+    return next(f for f in get_project_data(conn)["fields"] if f["key"] == key)
+
+
+def delete_project_field(conn: sqlite3.Connection, key: str) -> dict:
+    """Delete a custom field (never a built-in one); positions stay 1..n without gaps."""
+    with _Write(conn):
+        row = conn.execute("SELECT builtin FROM project_data WHERE key = ?", (key,)).fetchone()
+        if row is None:
+            raise ProjectFieldNotFound(f'There is no project data field "{key}".')
+        if row[0]:
+            raise ProjectDataError("A built-in field cannot be deleted; clear its value instead.")
+        conn.execute("DELETE FROM project_data WHERE key = ?", (key,))
+        for pos, (k,) in enumerate(conn.execute("SELECT key FROM project_data ORDER BY position, key").fetchall(),
+                                   start=1):
+            conn.execute("UPDATE project_data SET position = ? WHERE key = ?", (pos, k))
+    return get_project_data(conn)
+
+
+def project_reading_target(conn: sqlite3.Connection) -> int | float | None:
+    """The reading target: project data `target_papers` above 0, else the older panel setting, else None."""
+    value = project_values(conn).get("target_papers")
+    return value if isinstance(value, (int, float)) and value > 0 else target_papers(conn)

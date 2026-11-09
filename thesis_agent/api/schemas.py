@@ -392,3 +392,16 @@ class DashboardOut(BaseModel):
 
 class DashboardsOut(BaseModel):
     dashboards: list[DashboardOut]  # research, then thesis
+
+
+class ProjectFieldOut(BaseModel):
+    key: str
+    label: str
+    type: Literal["date", "number", "text"]
+    value: str | int | float | None  # a date as YYYY-MM-DD, a number, or text; None while empty
+    builtin: bool  # built-in fields cannot be deleted
+    position: int
+
+
+class ProjectDataOut(BaseModel):
+    fields: list[ProjectFieldOut]

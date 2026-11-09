@@ -13,8 +13,13 @@ Which value counts (decided):
   assistant count names the same way.
 Run dates (reading pace, last extraction) are the LOCAL calendar date of the stored UTC time.
 
-Thesis KPIs come from the thesis plan through api/plan_kpis.py (plan start; plan end = the last milestone's
-date). Every share is 0 when its denominator is 0: no division by zero anywhere. Percentages have one decimal;
+Thesis date KPIs (time_used, days_left, deadline, start) come from the thesis plan through api/plan_kpis.py (plan
+start; plan end = the last milestone's date). PRECEDENCE: the plan is the source of truth while it exists; the
+Project data start/end (spec section 12) are used ONLY when no plan exists; with neither the widget says
+"no_dates". The other thesis KPIs need the plan ("no_plan").
+Project data also feeds the reading target (`target_papers`, else the older panel setting, else all papers
+unless the widget has `config.require_target`) and a manual widget's target (`config.target_from` = a number
+field key, used only when the widget has no target of its own). Every share is 0 when its denominator is 0: no division by zero anywhere. Percentages have one decimal;
 counts are whole numbers.
 
 Language-neutral output (the page words it, in English or German):
@@ -36,7 +41,7 @@ from typing import Callable
 from thesis_agent.api import plan_kpis
 from thesis_agent.assistant.thinking import tally_values
 from thesis_agent.assistant.values import run_values
-from thesis_agent.store.panel import target_papers
+from thesis_agent.store.panel import project_reading_target, project_values
 from thesis_agent.store.plan import get_plan, parse_date
 
 LONG_BOOK_PAGES = 80
@@ -69,6 +74,7 @@ class KpiState:
     fields: tuple[str, ...]
     today: date
     plan: dict | None
+    project: dict = field(default_factory=dict)  # Project data: {key: typed value}
     cache: dict = field(default_factory=dict)
 
 
@@ -103,7 +109,7 @@ def make_state(conn: sqlite3.Connection, fields, today: date) -> KpiState:
         plan = get_plan(conn)
         if not plan["settings"].get("start"):
             plan = None
-    return KpiState(names, today, plan)
+    return KpiState(names, today, plan, project_values(conn))
 
 
 def _number(x):
@@ -168,7 +174,10 @@ def _research(conn: sqlite3.Connection, state: KpiState) -> dict:
 
 def _reading_target(conn, state, widget) -> KpiValue:
     f = _research(conn, state)
-    of = target_papers(conn) or f["total"]  # no target set: all papers
+    target = project_reading_target(conn)
+    if target is None and (widget.get("config") or {}).get("require_target") is True:
+        return KpiValue(None, f["read"], None, missing=NO_TARGET)
+    of = target or f["total"]  # no target set: all papers
     return KpiValue(_pct(f["read"], of), f["read"], of)
 
 
@@ -232,6 +241,44 @@ def _plan_kpi(fn):
             return KpiValue(None, missing=NO_PLAN)
         return fn(state.plan, state.today)
     return compute
+
+
+def _date_kpi(plan_fn, project_fn):
+    """A date KPI: from the plan while one exists, else from the Project data dates, else "no_dates"."""
+    def compute(conn, state, widget) -> KpiValue:
+        if state.plan is not None:
+            return plan_fn(state.plan, state.today)
+        start, end = _project_date(state, "start"), _project_date(state, "end")
+        result = project_fn(start, end, state.today)
+        return result if result is not None else KpiValue(None, missing=NO_DATES)
+    return compute
+
+
+def _project_date(state: KpiState, key: str) -> date | None:
+    try:
+        return date.fromisoformat(state.project.get(key) or "")
+    except ValueError:
+        return None
+
+
+def _time_used_project(start, end, today) -> KpiValue | None:
+    if start is None or end is None:
+        return None
+    span = (end - start).days
+    used = max(0, min(span, (today - start).days))
+    return KpiValue(round(100 * used / span, 1) if span > 0 else 0.0, used, span)
+
+
+def _days_left_project(start, end, today) -> KpiValue | None:
+    return None if end is None else KpiValue(max(0, (end - today).days))
+
+
+def _deadline_project(start, end, today) -> KpiValue | None:
+    return None if end is None else KpiValue(None, text=end.strftime("%d.%m.%y"))
+
+
+def _start_project(start, end, today) -> KpiValue | None:
+    return None if start is None else KpiValue(None, text=start.strftime("%d.%m.%y"))
 
 
 def _time_used(plan, today) -> KpiValue:
@@ -315,7 +362,7 @@ CATALOG: dict[str, KpiDef] = {d.key: d for d in (
              ("named in most read papers", "in den meisten gelesenen Papers genannt"), "papers"),
     _readout("long_books_unread", "Long books not read", "Lange Bücher ungelesen", "research",
              _count("long_unread"), ("over 80 pages, not read", "über 80 Seiten, ungelesen"), "papers"),
-    _gauge("time_used", "Time used", "Zeit verbraucht", "thesis", _plan_kpi(_time_used),
+    _gauge("time_used", "Time used", "Zeit verbraucht", "thesis", _date_kpi(_time_used, _time_used_project),
            ("days since the start / plan span", "Tage seit Start / Plandauer")),
     _gauge("schedule_performance", "Schedule performance", "Termintreue", "thesis",
            _plan_kpi(_schedule_performance),
@@ -328,10 +375,10 @@ CATALOG: dict[str, KpiDef] = {d.key: d for d in (
            ("milestones reached", "erreichte Meilensteine")),
     _gauge("tasks_done", "Tasks done", "Aufgaben erledigt", "thesis", _plan_kpi(_tasks_done),
            ("plan tasks done", "erledigte Planaufgaben")),
-    _readout("days_left", "Days left", "Tage übrig", "thesis", _plan_kpi(_days_left),
+    _readout("days_left", "Days left", "Tage übrig", "thesis", _date_kpi(_days_left, _days_left_project),
              ("until the deadline", "bis zur Abgabe"), "days"),
-    _readout("deadline", "Deadline", "Abgabe", "thesis", _plan_kpi(_deadline), ("day.month.year", "Tag.Monat.Jahr")),
-    _readout("start", "Start", "Start", "thesis", _plan_kpi(_start), ("day.month.year", "Tag.Monat.Jahr")),
+    _readout("deadline", "Deadline", "Abgabe", "thesis", _date_kpi(_deadline, _deadline_project), ("day.month.year", "Tag.Monat.Jahr")),
+    _readout("start", "Start", "Start", "thesis", _date_kpi(_start, _start_project), ("day.month.year", "Tag.Monat.Jahr")),
     _readout("tasks_open", "Open tasks", "Offene Aufgaben", "thesis", _plan_kpi(_tasks_open),
              ("in the agenda", "in der Agenda"), "tasks"),
 )}
@@ -352,17 +399,27 @@ def widget_defaults() -> dict[str, dict]:
                 "scale_max": d.default_max, "target": d.default_target} for k, d in CATALOG.items()}
 
 
-def _manual(widget: dict) -> KpiValue:
-    value = widget.get("manual_value")
+def _manual_target(state: KpiState, widget: dict):
+    """The widget's own target, else (config.target_from = a number field of the Project data) that field's
+    value when it is above 0, else None."""
+    if widget.get("target") is not None:
+        return widget["target"]
+    source = (widget.get("config") or {}).get("target_from")
+    value = state.project.get(source) if isinstance(source, str) and source in state.project else None
+    return value if isinstance(value, (int, float)) and value > 0 else None
+
+
+def _manual(state: KpiState, widget: dict) -> KpiValue:
+    value, target = widget.get("manual_value"), _manual_target(state, widget)
     if value is None:
-        return KpiValue(None, None, widget.get("target"), missing=NO_VALUE)
-    return KpiValue(value, value, widget.get("target"))
+        return KpiValue(None, None, target, missing=NO_VALUE)
+    return KpiValue(value, value, target)
 
 
 def compute_widget(conn: sqlite3.Connection, state: KpiState, widget: dict) -> KpiValue:
     """The value of one widget: a manual KPI's typed value, else its catalog KPI."""
     key = widget.get("key") or ""
     if key.startswith("manual:"):
-        return _manual(widget)
+        return _manual(state, widget)
     d = CATALOG.get(key)
     return d.compute(conn, state, widget) if d else KpiValue(None, missing=UNKNOWN)

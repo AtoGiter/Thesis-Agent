@@ -20,6 +20,7 @@ from thesis_agent.api.routes_models import routes as model_routes
 from thesis_agent.api.routes_dashboards import routes as dashboard_routes
 from thesis_agent.api.routes_panel import routes as panel_routes
 from thesis_agent.api.routes_plan import routes as plan_routes
+from thesis_agent.api.routes_project_data import routes as project_data_routes
 from thesis_agent.api.routes_review import routes as review_routes
 from thesis_agent.api.routes_papers import routes as paper_routes
 from thesis_agent.api.routes_fields import routes as field_routes
@@ -111,6 +112,7 @@ def create_app(settings: Settings | None = None,
     app.include_router(panel_routes(get_conn, app.state))
     app.include_router(plan_routes(get_conn, app.state))
     app.include_router(dashboard_routes(get_conn, app.state))
+    app.include_router(project_data_routes(get_conn, app.state))
     app.include_router(field_routes(get_conn))
     app.include_router(export_routes(get_conn))
     app.include_router(assistant_routes(get_conn, app.state, conversation_clock))

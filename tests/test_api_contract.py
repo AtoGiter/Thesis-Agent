@@ -290,3 +290,14 @@ def test_dashboards_contract(client):
     assert units["reading_pace"] == "/wk" and units["last_extraction"] is None
     assert solver["hint"] == {"en": "named in most read papers", "de": "in den meisten gelesenen Papers genannt"}
     assert "/api/v1/dashboards/{kind}/widgets/{widget_id}" in client.get("/openapi.json").json()["paths"]
+
+
+def test_project_data_models_keys_pinned():
+    from thesis_agent.api.schemas import ProjectDataOut, ProjectFieldOut
+    assert set(ProjectDataOut.model_fields) == {"fields"}
+    assert set(ProjectFieldOut.model_fields) == {"key", "label", "type", "value", "builtin", "position"}
+
+
+def test_project_data_contract(client):
+    body = client.get("/api/v1/project-data").json()
+    assert set(body) == {"fields"} and body["fields"][0]["key"] == "title"

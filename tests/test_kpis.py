@@ -130,8 +130,8 @@ def test_top_solver_uses_the_thinking_tally_normaliser(db):
 # ---- thesis (from the plan) -----------------------------------------------------------------------------
 
 def test_time_used_from_start_and_deadline_and_missing_input_message(db):
-    v = val(db, "time_used")  # no plan yet
-    assert v.value is None and v.missing == "no_plan"
+    v = val(db, "time_used")  # no plan and no project data dates yet
+    assert v.value is None and v.missing == "no_dates"
     seeded(db)
     v = val(db, "time_used")  # 05.10.2026 .. 26.02.2027 (M7): 35 of 144 days
     assert (v.value, v.n, v.of, v.missing) == (24.3, 35, 144, None)
@@ -172,7 +172,7 @@ def test_progress_planned_milestones_and_tasks_from_the_plan(db):
 
 def test_days_left_and_deadline_readouts(db):
     for key in ("days_left", "deadline", "start"):
-        assert val(db, key).missing == "no_plan"
+        assert val(db, key).missing == "no_dates"  # no plan and no project data dates
     seeded(db)
     assert val(db, "days_left").value == 109
     assert (val(db, "deadline").text, val(db, "deadline").value) == ("26.02.27", None)
@@ -300,3 +300,82 @@ def test_manual_widget_value(conn):
     v = kpis.compute_widget(conn, state, {"key": "manual:4", "manual_value": None, "target": None})
     assert v.value is None and v.missing == "no_value"
     assert kpis.compute_widget(conn, state, {"key": "gone_kpi"}).missing == "unknown"
+
+
+# ---- project data (spec section 12) -----------------------------------------------------------------------
+
+def project(conn, **values):
+    from thesis_agent.store import panel
+    panel.set_project_data(conn, values)
+
+
+def test_kpis_use_project_data_time_used_days_left_reading_target(db):
+    """Without a plan the Project data dates feed the date KPIs; the target feeds the reading target."""
+    project(db, start="01.11.2026", end="01.03.2027", target_papers=10)  # 120 days; today 09.11 is day 8
+    t = val(db, "time_used")
+    assert (t.value, t.n, t.of, t.missing) == (6.7, 8, 120, None)
+    assert val(db, "days_left").value == 112
+    assert (val(db, "deadline").text, val(db, "start").text) == ("01.03.27", "01.11.26")
+    r = val(db, "reading_target")
+    assert (r.value, r.n, r.of) == (20.0, 2, 10)
+    assert val(db, "time_used", today=date(2026, 10, 1)).value == 0.0
+    assert val(db, "time_used", today=date(2028, 1, 1)).value == 100.0
+    assert val(db, "days_left", today=date(2028, 1, 1)).value == 0
+    # project data wins over the old panel setting; the old setting is only a fallback
+    db.execute("INSERT INTO panel_settings (key, value, updated_at) VALUES ('target_papers', '4', 'x')")
+    db.commit()
+    assert val(db, "reading_target").of == 10
+    project(db, target_papers="")
+    assert val(db, "reading_target").of == 4  # fallback to the old setting
+    project(db, target_papers=0)
+    assert val(db, "reading_target").of == 4  # zero is no target
+
+
+def test_plan_is_the_source_of_truth_while_it_exists(db):
+    """Project data start/end are used ONLY when no plan exists."""
+    project(db, start="01.11.2026", end="01.03.2027")
+    assert val(db, "days_left").value == 112
+    seeded(db)
+    assert val(db, "days_left").value == 109  # the plan's 26.02.2027, not the project data end
+    assert val(db, "deadline").text == "26.02.27" and val(db, "start").text == "05.10.26"
+    t = val(db, "time_used")
+    assert (t.n, t.of) == (35, 144)
+
+
+def test_missing_data_makes_the_kpi_say_what_to_set(db):
+    for key in ("time_used", "days_left", "deadline", "start"):
+        assert val(db, key).missing == "no_dates" and val(db, key).value is None
+    project(db, start="01.11.2026")  # only the start: the end-based KPIs still miss dates
+    assert val(db, "start").text == "01.11.26"
+    assert val(db, "time_used").missing == "no_dates" and val(db, "days_left").missing == "no_dates"
+    assert val(db, "deadline").missing == "no_dates"
+    # the reading target falls back to all papers, except when the widget insists on a target
+    assert val(db, "reading_target").of == 5
+    v = val(db, "reading_target", widget={"config": {"require_target": True}})
+    assert v.missing == "no_target" and v.value is None
+    project(db, target_papers=8)
+    assert val(db, "reading_target", widget={"config": {"require_target": True}}).of == 8
+    assert val(db, "reading_target", widget={"config": {"require_target": False}}).missing is None
+
+
+def test_manual_widget_target_from_project_data_only_without_own_target(db):
+    project(db, chapters_planned=6, word_target=12000)
+    w = {"key": "manual:chapters", "manual_value": 2, "target": None, "config": {"target_from": "chapters_planned"}}
+    v = kpis.compute_widget(db, make_state(db, FIELDS, TODAY), w)
+    assert (v.value, v.n, v.of) == (2, 2, 6)
+    own = {**w, "target": 4}
+    assert kpis.compute_widget(db, make_state(db, FIELDS, TODAY), own).of == 4  # the widget's own target wins
+    w2 = {"key": "manual:words", "manual_value": 8000, "target": None, "config": {"target_from": "word_target"}}
+    assert kpis.compute_widget(db, make_state(db, FIELDS, TODAY), w2).of == 12000
+    for cfg in ({}, {"target_from": "title"}, {"target_from": "nope"}, {"target_from": "end"}, {"target_from": 5}):
+        none = {**w, "config": cfg}  # text/date/unknown/malformed: no target taken
+        assert kpis.compute_widget(db, make_state(db, FIELDS, TODAY), none).of is None
+    project(db, chapters_planned="")
+    assert kpis.compute_widget(db, make_state(db, FIELDS, TODAY), w).of is None
+    project(db, word_target=0)
+    assert kpis.compute_widget(db, make_state(db, FIELDS, TODAY), w2).of is None  # no target when zero
+    from thesis_agent.store import panel
+    custom = panel.add_project_field(db, "Figures planned", "number")
+    panel.set_project_data(db, {custom["key"]: 30})
+    w3 = {"key": "manual:figs", "manual_value": 3, "target": None, "config": {"target_from": custom["key"]}}
+    assert kpis.compute_widget(db, make_state(db, FIELDS, TODAY), w3).of == 30  # custom number fields too
