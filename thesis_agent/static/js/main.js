@@ -5,6 +5,7 @@ import { jobsView } from "./views/jobs.js";
 import { fieldsView } from "./views/fields.js";
 import { iconSheetView } from "./views/icon-sheet.js";
 import { panelView } from "./views/panel.js";
+import { dashboardView } from "./views/dashboard.js";
 import { initTheme } from "./theme.js";
 import { get } from "./api.js";
 import { setSourcesOpen } from "./components/answer-card.js";
@@ -19,6 +20,7 @@ register("papers", (params) => (params.id ? resultsView(params) : papersView(par
 register("fields", fieldsView);
 register("jobs", jobsView);
 register("icons", iconSheetView);
+register("dashboard", dashboardView);  // #/dashboard/research, #/dashboard/thesis
 mountJobBar(document.getElementById("job-bar"));
 mountAskPanel(document.getElementById("ask"));
 mountVoiceButton(document.getElementById("voice-header"), { compact: true });

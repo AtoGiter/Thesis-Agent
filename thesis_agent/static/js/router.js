@@ -10,12 +10,14 @@ export function register(route, view) { routes.set(route, view); }
 
 export function go(route) { location.hash = "#/" + route.replace(/^#?\/?/, ""); }
 
-// Accept only a plain numeric id (1-9 digits); anything else is ignored, never requested.
+// Accept only a plain numeric id (1-9 digits) or a short lower-case name (#/dashboard/thesis); anything else is
+// ignored, never requested.
 function paramsFor(raw) {
   if (!raw) return {};
   let id;
   try { id = decodeURIComponent(raw); } catch { return {}; }
-  return /^\d{1,9}$/.test(id) ? { id } : {};
+  if (/^\d{1,9}$/.test(id)) return { id };
+  return /^[a-z]{1,20}$/.test(id) ? { name: id } : {};
 }
 
 function parse() {

@@ -150,12 +150,17 @@ def test_home_route_shows_panel_with_talk_button_knobs_and_levers(browser, env):
     assert pg.locator(".panel-ring").evaluate("e => e.tagName") == "CANVAS"
     assert pg.locator(".panel-states [data-state-symbol]").count() == 4
     assert pg.get_attribute(".panel-live", "aria-live") == "polite"
-    # agenda and dashboard: labelled, empty placeholders (no fake data)
+    # agenda: a labelled, empty placeholder (no fake data); the dashboard area is labelled (its widgets have words)
     for sel in (".panel-agenda", ".panel-dashboard"):
         assert pg.get_attribute(sel, "aria-label")
-        assert pg.inner_text(sel).strip() == ""
-    # no visible words: the panel shows symbols only until the owner's own data arrives
-    assert visible_text(pg, ".panel-home") == ""
+    assert pg.inner_text(".panel-agenda").strip() == ""
+    # no visible words: the panel shows symbols only (the dashboard widgets are the one exception, spec section 11)
+    pg.wait_for_selector(".panel-dashboard .dash-board[data-ready='1']")
+    assert pg.evaluate("""() => { const c = document.querySelector('.panel-home').cloneNode(true);
+      c.querySelectorAll('.dash-board').forEach(b => b.remove()); document.body.append(c); c.id = 'probe-home';
+      return true; }""")
+    assert visible_text(pg, "#probe-home") == ""
+    pg.evaluate("document.getElementById('probe-home').remove()")
     assert pg.inner_text(".panel-live") == ""  # nothing announced on mount (never "Ready")
     assert not EMOJI.search(pg.inner_text("body"))
     assert not pg.is_visible(".app-header nav") and not pg.is_visible(".app-header h1")
@@ -163,7 +168,8 @@ def test_home_route_shows_panel_with_talk_button_knobs_and_levers(browser, env):
     assert pg.locator(".panel-strip #ask").count() == 1 and not pg.is_visible("#ask-input")
     # navigation stays reachable (symbols, words in tooltips)
     hrefs = pg.eval_on_selector_all(".panel-nav a", "as => as.map(a => [a.getAttribute('href'), a.getAttribute('aria-label')])")
-    assert [h for h, _ in hrefs] == ["#/papers", "#/fields", "#/jobs"] and all(label for _, label in hrefs)
+    assert [h for h, _ in hrefs] == ["#/papers", "#/fields", "#/jobs", "#/dashboard/research", "#/dashboard/thesis"]
+    assert all(label for _, label in hrefs)
     assert pg.problems == []
 
 
@@ -632,7 +638,8 @@ def running_job(pg):
 
 
 def words_on(pg):
-    """Visible text that is neither owner data ([data-data]), an error reason ([role=alert]) nor numbers."""
+    """Visible text that is neither owner data ([data-data]), an error reason ([role=alert]), the dashboard widgets
+    (words allowed there, spec section 11) nor numbers."""
     return pg.evaluate("""(re) => { const bad = []; const ok = new RegExp(re.slice(1, -1));
       const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
       for (let n = w.nextNode(); n; n = w.nextNode()) {
@@ -641,7 +648,7 @@ def words_on(pg):
         const g = document.createRange(); g.selectNodeContents(n);
         const r = g.getBoundingClientRect(), b = e.getBoundingClientRect();  // sr-only box or zero-size text
         if (r.width <= 1 || r.height <= 1 || b.width <= 1 || b.height <= 1) continue;
-        if (e.closest('[data-data], [role=alert]') || ok.test(t)) continue;
+        if (e.closest('[data-data], [role=alert], .dash-board') || ok.test(t)) continue;
         bad.push(t); }
       return bad; }""", DATA_ONLY)
 

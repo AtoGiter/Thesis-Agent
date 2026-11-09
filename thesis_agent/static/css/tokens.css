@@ -46,6 +46,11 @@
   --panel-dial: 300px; --panel-talk: 132px; --panel-face: 108px; --panel-face-icon: 38px; --panel-state-icon: 22px;
   --panel-progress-w: 96px; --panel-progress-h: 4px;
   --panel-press: .97; --panel-turn: 350ms; --panel-strip-min: 48px; --panel-agenda-min: 80px; --panel-dash-min: 120px;
+  --panel-dash-gauge-min: 180px; --panel-dash-read-min: 230px; --panel-dash-gauge-max: 170px; --panel-dash-read-h: 64px;
+  --panel-dash-arc: 5; --panel-dash-tick: 1; --panel-dash-needle: 1.4; --panel-dash-mark: 2; --panel-dash-weight: 600;
+  --panel-dash-num-fs: 17px; --panel-dash-unit-fs: 9px; --panel-dash-frac-fs: 7.5px; --panel-dash-end-fs: 6px;
+  --panel-dash-numeral-fs: 28px; --panel-dash-runit-fs: 12px; --panel-dash-title-fs: 13px; --panel-dash-hint-fs: 12px;
+  --panel-dash-group-fs: 11px; --panel-dash-caps: .2em; --panel-dash-icon: 18px; --panel-dash-sym: 22px;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {

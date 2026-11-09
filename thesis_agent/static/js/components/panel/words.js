@@ -38,6 +38,8 @@ export const WORDS = {
   page: { en: "Page", de: "Seite" },
   "speaker-off": { en: "Not read aloud", de: "Nicht vorgelesen" },
   "ear-off": { en: "Nothing heard", de: "Nichts gehört" },
+  expand: { en: "Open full page", de: "Ganze Seite öffnen" },
+  home: { en: "Home", de: "Startseite" },
 };
 
 // Words of the answer, thinking, confirm and job symbols (the panel shows the symbol, the tooltip the word).
@@ -95,13 +97,48 @@ export const CONTROL_WORDS = {
   planner: { en: "Planner (coming soon)", de: "Planer (bald verfügbar)" },
   keyboard: { en: "Type a question", de: "Frage tippen" },
   agenda: { en: "Agenda (coming soon)", de: "Aufgaben (bald verfügbar)" },
-  dashboard: { en: "Dashboard (coming soon)", de: "Übersicht (bald verfügbar)" },
+  dashboard: { en: "Dashboard", de: "Übersicht" },
+  research: { en: "Research", de: "Forschung" },
+  thesis: { en: "Thesis", de: "Abschlussarbeit" },
+  researchDash: { en: "Research dashboard", de: "Übersicht Forschung" },
+  thesisDash: { en: "Thesis dashboard", de: "Übersicht Abschlussarbeit" },
+  openFull: { en: "Open the full dashboard page", de: "Ganze Übersicht öffnen" },
+  home: { en: "Home page", de: "Startseite" },
   papers: { en: "Papers page", de: "Seite Paper" },
   fields: { en: "Fields page", de: "Seite Felder" },
   jobs: { en: "Jobs page", de: "Seite Aufträge" },
   theme: { en: "Light or dark", de: "Hell oder dunkel" },
   "state-confirm": { en: "Waiting for your yes or no", de: "Wartet auf Ja oder Nein" },
   "state-error": { en: "Something went wrong", de: "Etwas ist schiefgegangen" },
+};
+
+// Words INSIDE the dashboard widgets (spec section 11: the one place on the panel where words are visible).
+export const DASH_WORDS = {
+  gauges: { en: "Gauges", de: "Anzeigen" },
+  readouts: { en: "Readouts", de: "Werte" },
+  of: { en: "of", de: "von" },
+  target: { en: "target", de: "Ziel" },
+  avg: { en: "avg", de: "Ø" },
+  average: { en: "average", de: "Durchschnitt" },
+  noValue: { en: "no value yet", de: "noch kein Wert" },
+  empty: { en: "No widgets are shown on this dashboard.", de: "Auf dieser Übersicht ist nichts eingeblendet." },
+  loadFailed: { en: "Could not load the dashboard", de: "Die Übersicht konnte nicht geladen werden" },
+};
+
+// `value.missing` codes from the API: the input the owner must give first.
+export const MISSING_WORDS = {
+  no_plan: { en: "Set up the plan", de: "Plan einrichten" },
+  no_dates: { en: "Set start and end date", de: "Start- und Enddatum eintragen" },
+  no_target: { en: "Set the target papers", de: "Zielanzahl Paper eintragen" },
+  no_value: { en: "Type a value", de: "Wert eintragen" },
+  unknown: { en: "Unknown KPI", de: "Unbekannte Kennzahl" },
+};
+
+// Unit marks spelled out for screen readers.
+export const UNIT_WORDS = {
+  "%": { en: "percent", de: "Prozent" },
+  "/wk": { en: "per week", de: "pro Woche" },
+  "×": { en: "times", de: "mal" },
 };
 
 export const LEGEND_TITLE = { en: "Symbols", de: "Symbole" };

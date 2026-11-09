@@ -1,7 +1,8 @@
 // The control-panel home page (#/): nameplates, a voice bank (language knob, read-aloud and read-quotes levers),
 // the talk button inside its state ring with the display strip below it, a brain bank (mode knob, confirm lever
-// locked on, show-sources lever) and empty agenda and dashboard plates for later. Symbols only: the words are in
-// the tooltips and accessible names; the owner's own data (answers, quotes, titles) are the only visible words.
+// locked on, show-sources lever), an empty agenda plate for later and one of the two dashboards (views/dashboard.js).
+// Symbols only: the words are in the tooltips and accessible names; the owner's own data (answers, quotes, titles)
+// and the words inside the dashboard widgets (spec section 11) are the only visible words.
 // Switches read GET /api/v1/panel/settings and save ONE key per PUT (never the whole object: the GET shows the
 // effective read_aloud, echoing it back would pin the environment default). A failed save rolls back and says
 // why. The talk button, the header mic and the Ask panel all draw from the one voice controller.
@@ -11,6 +12,8 @@ import { icon } from "../components/panel/icons.js";
 import { attachTip, hideTip } from "../components/panel/tooltip.js";
 import { CONTROL_WORDS, POSITION_WORDS, pageLang } from "../components/panel/words.js";
 import { legendButton } from "../components/panel/legend.js";
+import { panelNav } from "../components/panel/nav.js";
+import { dashboardBoard, KINDS } from "./dashboard.js";
 import { knob } from "../components/panel/knob.js";
 import { lever } from "../components/panel/lever.js";
 import { mountRing } from "../components/panel/ring.js";
@@ -42,13 +45,8 @@ function plate(symbol, words, cls = "panel-plate") {
   return p;
 }
 
-function navLink(href, symbol, words) {
-  const a = el("a", "panel-btn");
-  a.href = href;
-  a.append(icon(symbol));
-  attachTip(a, words);
-  return a;
-}
+// The dashboard shown in the bottom area: kept in memory only (a reload starts with Research; no localStorage).
+let homeKind = "research";
 
 export function panelView() {
   const app = document.getElementById("app");
@@ -57,10 +55,7 @@ export function panelView() {
   document.body.classList.add("on-panel");
 
   // ---- tools: page symbols, theme, legend ----
-  const nav = el("nav", "panel-nav");
-  nav.setAttribute("aria-label", "Pages");
-  nav.append(navLink("#/papers", "papers", CONTROL_WORDS.papers), navLink("#/fields", "fields", CONTROL_WORDS.fields),
-    navLink("#/jobs", "layers", CONTROL_WORDS.jobs));
+  const nav = panelNav();
   const theme = el("button", "panel-btn panel-theme");
   theme.type = "button";
   theme.append(icon("theme"));
@@ -184,13 +179,42 @@ export function panelView() {
   centre.setAttribute("aria-label", CONTROL_WORDS.assistant[pageLang()]);
   centre.append(dial, states, live, strip);
 
-  // ---- agenda and dashboard: empty, labelled placeholders (P2, P3) ----
+  // ---- agenda: an empty, labelled placeholder (P2) ----
   const agenda = el("section", "panel-well panel-agenda");
   agenda.setAttribute("aria-label", CONTROL_WORDS.agenda[pageLang()]);
   agenda.append(plate("agenda", CONTROL_WORDS.agenda));
+
+  // ---- dashboard: one at a time, a two-way switch (magnifier = Research, book = Thesis), open-full-page ----
   const dashboard = el("section", "panel-dashboard");
   dashboard.setAttribute("aria-label", CONTROL_WORDS.dashboard[pageLang()]);
-  dashboard.append(plate("gauge", CONTROL_WORDS.dashboard));
+  const board = dashboardBoard(() => homeKind, { all: true });
+  const dashSwitch = el("div", "dash-switch");
+  dashSwitch.setAttribute("role", "group");
+  dashSwitch.dataset.tipEn = CONTROL_WORDS.dashboard.en;  // a name only (retitled with the page language); the
+  dashSwitch.dataset.tipDe = CONTROL_WORDS.dashboard.de;  // two symbols inside carry their own tooltips
+  dashSwitch.setAttribute("aria-label", CONTROL_WORDS.dashboard[pageLang()]);
+  const open = el("a", "panel-btn dash-open");
+  open.append(icon("expand"));
+  attachTip(open, CONTROL_WORDS.openFull);
+  const choices = KINDS.map((kind) => {
+    const b = el("button", "dash-switch-btn");
+    b.type = "button";
+    b.dataset.dash = kind;
+    b.append(icon(kind === "thesis" ? "book" : "search"));
+    attachTip(b, CONTROL_WORDS[kind]);
+    b.addEventListener("click", () => { homeKind = kind; showKind(); });
+    return b;
+  });
+  dashSwitch.append(...choices);
+  function showKind() {
+    choices.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.dash === homeKind)));
+    open.href = "#/dashboard/" + homeKind;
+    board.draw();
+  }
+  showKind();
+  const dashBar = el("div", "dash-bar");
+  dashBar.append(dashSwitch, open);
+  dashboard.append(dashBar, board.root);
 
   // ---- the cabinet ----
   const top = el("div", "panel-row panel-top");
@@ -257,6 +281,7 @@ export function panelView() {
     .finally(() => { home.dataset.ready = "1"; });
 
   return () => {
+    board.destroy();
     unsubscribe();
     watch.disconnect();
     ring.destroy();
