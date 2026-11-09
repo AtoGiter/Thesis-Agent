@@ -15,7 +15,7 @@ import { gauge } from "../components/panel/gauge.js";
 import { readout } from "../components/panel/readout.js";
 import { isNum, word } from "../components/panel/widget.js";
 import { editStrip, editToggle, plain } from "../components/panel/edit-bar.js";
-import { isManual, manualInline, widgetControls } from "../components/panel/widget-editor.js";
+import { isManual, manualInline, quietly, widgetControls } from "../components/panel/widget-editor.js";
 import { openCatalog } from "../components/panel/catalog-dialog.js";
 import { fieldLabel, projectCard } from "../components/panel/project-data.js";
 import { subscribe, state } from "../store.js";
@@ -23,7 +23,7 @@ import { toggleTheme } from "../theme.js";
 
 export const KINDS = ["research", "thesis"];
 const API = "/api/v1/dashboards";
-const PLAN_API = "/api/v1/plan";
+const ALERT_MS = 1000;
 
 // `getKind()`: which dashboard to show. `all`: load both with one GET (the home page switches without a request).
 // `projectOpen`: whether the Project data card (Thesis only) starts unfolded.
@@ -38,7 +38,9 @@ export function dashboardBoard(getKind, { all = false, projectOpen = true } = {}
   root.append(stripHost, projectHost, widgetsHost);
   const data = {};
   const last = new Map();  // widget id -> the number shown, so a fresh value counts up from there
-  const msgs = new Map();  // widget id -> the plain message of its last failed save
+  const msgs = new Map();  // widget id -> {text, field, since}: the plain message of its last failed save
+  let confirming = null;  // the manual widget whose delete confirmation is open (kept across redraws)
+  let nextFocus = null;  // after a hide or delete: the fid to focus once the answer is drawn ("add": the Add button)
   let error = null;
   let drawn = null;
   let stripDrawn = null;
@@ -46,8 +48,6 @@ export function dashboardBoard(getKind, { all = false, projectOpen = true } = {}
   let stops = [];
   let seq = 0;
   let editing = false;
-  let planState = "unknown";  // "yes" | "no" | "unknown": does a thesis plan exist (its dates win)?
-  let planAsked = false;
   let projectAsked = false;
   let dialog = null;
   let chain = Promise.resolve();
@@ -63,25 +63,16 @@ export function dashboardBoard(getKind, { all = false, projectOpen = true } = {}
   });
   const project = projectCard({ open: projectOpen, onChange: () => { load(); if (editing) draw(true); } });
 
-  const needsPlan = () => editing || getKind() === "thesis";
-
-  async function askPlan() {
-    planAsked = true;
-    let next;
-    try {
-      const plan = await get(PLAN_API);
-      next = plan && plan.settings && plan.settings.start ? "yes" : "no";
-    } catch (e) {
-      next = e.status === undefined ? "unknown" : "no";  // the server answered: no readable plan
-    }
-    if (!alive) return;
-    if (next !== planState) { planState = next; draw(true); }
+  // Does a thesis plan exist (its dates win over Project data)? The dashboard answer says so (`plan_exists`);
+  // "unknown" until an answer came (the notes then name both sources).
+  function planState() {
+    const d = data[getKind()] || data.thesis;
+    return d && typeof d.plan_exists === "boolean" ? (d.plan_exists ? "yes" : "no") : "unknown";
   }
 
   async function load() {
     const mine = ++seq;
     const kind = getKind();
-    if (needsPlan()) askPlan();
     try {
       if (all) {
         const body = await get(API);
@@ -107,7 +98,9 @@ export function dashboardBoard(getKind, { all = false, projectOpen = true } = {}
     return chain;
   }
 
-  function write(request, w) {
+  // `field`: the one setting the request changes (its message is shown beside it); `focusAfter`: a fid to focus
+  // once the answer is drawn (the widget's own control is gone after a hide or delete).
+  function write(request, w, field = null, focusAfter = null) {
     return queue(async () => {
       seq += 1;
       try {
@@ -116,11 +109,12 @@ export function dashboardBoard(getKind, { all = false, projectOpen = true } = {}
         data[d.kind] = d;
         if (w) msgs.delete(w.id); else stripMsg = null;
         error = null;
+        if (focusAfter) nextFocus = focusAfter;
         draw(true);
         return true;
       } catch (e) {
         if (!alive) return false;
-        if (w) msgs.set(w.id, plain(e, pageLang())); else stripMsg = plain(e, pageLang());
+        if (w) msgs.set(w.id, { text: plain(e, pageLang()), field }); else stripMsg = plain(e, pageLang());
         draw(true);  // the last good state again: the inputs show the stored values
         return false;
       }
@@ -154,14 +148,46 @@ export function dashboardBoard(getKind, { all = false, projectOpen = true } = {}
     const base = API + "/" + kind + "/widgets/";
     return {
       lang,
-      planState,
+      planState: planState(),
       projectFields: project.fields(),
       fieldLabel: (f) => fieldLabel(f, lang),
-      save: (w, patch) => write(() => put(base + w.id, patch), w),
+      save: (w, patch) => {
+        const keys = Object.keys(patch);
+        return write(() => put(base + w.id, patch), w, keys.length === 1 ? keys[0] : null,
+          patch.visible === false ? neighbour(w) : null);
+      },
       move: (w, delta) => write(() => post(base + w.id + "/move", { delta }), w),
-      remove: (w) => write(() => del(base + w.id), w),
-      fail: (w, text) => { msgs.set(w.id, text); draw(true); },
+      reset: (w) => write(() => post(base + w.id + "/reset"), w),
+      remove: (w) => { confirming = null; return write(() => del(base + w.id), w, null, neighbour(w)); },
+      fail: (w, text, field = null) => { msgs.set(w.id, { text, field }); draw(true); },
+      messageFor: (w, field) => message(w, field),
+      confirming,
+      confirm: (id) => { confirming = id; },
     };
+  }
+
+  // The control to focus when `w` leaves the board: the next widget's first control, else the one before, else Add.
+  function neighbour(w) {
+    const cells = [...widgetsHost.querySelectorAll(".dash-cell")];
+    const i = cells.findIndex((c) => c.dataset.id === String(w.id));
+    const other = cells[i + 1] || cells[i - 1];
+    return other ? other.dataset.id + ":earlier" : "add";
+  }
+
+  // A widget's failed-save message: beside its field (`field`) or for the whole widget (null), linked to it.
+  let used = new Set();
+  function message(w, field) {
+    const m = msgs.get(w.id);
+    if (!m || (m.field || null) !== (field || null) || used.has(w.id)) return null;
+    used.add(w.id);
+    const line = errorLine(m.text, "dash-msg");
+    line.id = "dash-msg-" + w.id;
+    // role="alert" while it is new (a redraw within the first second, such as the Project data arriving, keeps it);
+    // after that a redraw shows it as plain text, so it is not announced again
+    const now = performance.now();
+    if (m.since === undefined) m.since = now;
+    if (now - m.since < ALERT_MS) line.setAttribute("role", "alert"); else line.removeAttribute("role");
+    return line;
   }
 
   // Pointer drag (edit mode): drop a widget on another one; the moves are the same one-step moves the buttons
@@ -203,10 +229,10 @@ export function dashboardBoard(getKind, { all = false, projectOpen = true } = {}
         cell.append(widgetControls(w, ctx));
         dragging(cell, made.root, w, shown, ctx);
       }
-      if (msgs.has(w.id)) {
-        const m = errorLine(msgs.get(w.id), "dash-msg");
-        m.setAttribute("role", "alert");
-        cell.append(m);
+      if (msgs.has(w.id) && !used.has(w.id)) {  // no field of its own shown: the message goes under the widget
+        const m = msgs.get(w.id);
+        const line = message(w, m.field) || (() => { m.field = null; return message(w, null); })();
+        if (line) cell.append(line);
       }
       grid.append(cell);
       if (isNum(w.value && w.value.value)) last.set(w.id, w.value.value);
@@ -219,7 +245,6 @@ export function dashboardBoard(getKind, { all = false, projectOpen = true } = {}
     const kind = getKind();
     const lang = pageLang();
     const d = data[kind];
-    if (needsPlan() && !planAsked) askPlan();
     if ((editing || kind === "thesis") && !projectAsked) {
       projectAsked = true;
       project.load().then(() => { if (alive && editing) draw(true); });
@@ -227,8 +252,8 @@ export function dashboardBoard(getKind, { all = false, projectOpen = true } = {}
     root.dataset.kind = kind;
     root.classList.toggle("editing", editing);
     const fields = project.fields();
-    const key = [kind, lang, d ? JSON.stringify(d) : "", d ? "" : error ? "e" + error.message : "", editing, planState,
-      fields ? fields.map((f) => f.key + ":" + f.label).join(",") : "", JSON.stringify([...msgs])].join("|");
+    const key = [kind, lang, d ? JSON.stringify(d) : "", d ? "" : error ? "e" + error.message : "", editing,
+      fields ? fields.map((f) => f.key + ":" + f.label).join(",") : "", JSON.stringify([...msgs].map(([id, m]) => [id, m.text, m.field])), confirming].join("|");
     if (force || key !== drawn) { drawn = key; build(d, lang, kind); }
     // the strip: only rebuilt when its words change (an open confirmation step survives other saves)
     const stripKey = editing && d ? lang + "|" + kind + "|" + (stripMsg || "") : "";
@@ -240,7 +265,7 @@ export function dashboardBoard(getKind, { all = false, projectOpen = true } = {}
     // the Project data card belongs to the Thesis dashboard
     if (kind === "thesis") {
       if (project.root.parentNode !== projectHost) projectHost.replaceChildren(project.root);
-      project.update(lang, planState);
+      project.update(lang, planState());
     } else if (projectHost.firstChild) {
       projectHost.replaceChildren();
     }
@@ -254,7 +279,15 @@ export function dashboardBoard(getKind, { all = false, projectOpen = true } = {}
   function build(d, lang, kind) {
     stops.forEach((s) => s());
     stops = [];
-    const focused = widgetsHost.contains(document.activeElement) ? document.activeElement.dataset.fid : null;
+    const active = document.activeElement;
+    const focused = widgetsHost.contains(active) ? active.dataset.fid : null;
+    // drafts: text typed but not confirmed yet (Enter or blur) is kept as it is, never saved by the redraw
+    const drafts = new Map();
+    for (const i of widgetsHost.querySelectorAll("input[data-fid]")) {
+      if (i.dataset.sent !== undefined && i.value !== i.dataset.sent) {
+        drafts.set(i.dataset.fid, { value: i.value, start: i.selectionStart, end: i.selectionEnd });
+      }
+    }
     if (!d) {
       widgetsHost.replaceChildren(...(error ? [errorLine(word("loadFailed", lang) + ": " + plain(error, lang), "dash-error")] : []));
       return;
@@ -267,10 +300,19 @@ export function dashboardBoard(getKind, { all = false, projectOpen = true } = {}
     if (gauges.length) parts.push(group("gauges", gauges, lang, shown, ctx));
     if (reads.length) parts.push(group("readouts", reads, lang, shown, ctx));
     if (!parts.length) parts.push(el("p", "dash-empty", word("empty", lang)));
-    widgetsHost.replaceChildren(...parts);
-    if (focused) {
-      const again = widgetsHost.querySelector(`[data-fid="${CSS.escape(focused)}"]`);
-      if (again) again.focus();
+    quietly(() => widgetsHost.replaceChildren(...parts));
+    used = new Set();
+    const find = (fid) => widgetsHost.querySelector(`[data-fid="${CSS.escape(fid)}"]`);
+    for (const [fid, draft] of drafts) {
+      const input = find(fid);
+      if (input) input.value = draft.value;
+    }
+    const target = nextFocus === "add" ? stripHost.querySelector(".dash-add") : find(nextFocus || focused || "");
+    nextFocus = null;
+    if (target) {
+      target.focus();
+      const draft = drafts.get(target.dataset.fid);
+      if (draft && draft.start !== null) target.setSelectionRange(draft.start, draft.end);
     }
   }
 

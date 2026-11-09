@@ -70,23 +70,29 @@ export function projectCard({ open = true, onChange = () => {} } = {}) {
     input.setAttribute("aria-describedby", msg.id);
     let current = input.value;  // the stored value as shown; a refused save brings it back
     let busy = false;
+    let again = false;  // an edit confirmed while a save was in flight: sent next, with the latest text
     async function commit() {
+      if (!input.isConnected) return;
+      if (busy) { again = true; return; }
       const text = input.value.trim();
-      if (busy || text === current.trim()) return;
+      if (text === current.trim()) return;
       busy = true;
       try {
         const body = await put(API, { [f.key]: text === "" ? null : text });
         fields = body.fields || fields;
         const fresh = fields.find((x) => x.key === f.key);
         current = fresh ? shown(fresh) : text;
-        input.value = current;
-        setMsg(msg, word("saved", lang), false);
+        if (input.value.trim() === text) {  // never overwrite text typed since this save was sent
+          input.value = current;
+          setMsg(msg, word("saved", lang), false);
+        }
         onChange(fields);
       } catch (e) {
-        input.value = current;
+        if (input.value.trim() === text) input.value = current;
         setMsg(msg, plain(e, lang), true);
       } finally {
         busy = false;
+        if (again) { again = false; commit(); }
       }
     }
     input.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); commit(); } });

@@ -17,7 +17,6 @@ from tests.test_ui_dashboards import HOSTILE, visible_text
 from tests.test_ui_icons import EMOJI
 from tests.test_ui_voice import FakeVoice
 from tests.ui_server import serve
-from thesis_agent.api.kpis import widget_defaults
 from thesis_agent.config import Settings
 
 T = 10_000
@@ -295,18 +294,14 @@ def test_rename_target_and_scale_save_only_changed_keys(browser, base):
     assert len(pg.writes) == 5
     w = next(x for x in api(base, "GET", "dashboards/research")["widgets"] if x["id"] == wid)
     assert (w["label"], w["target"], w["scale_max"], w["unit"], w["display"]) == ("My reading goal", 50, 120, "pc", "digital")
-    # reset widget: back to the catalog defaults in one request with only the keys that differ
+    # reset widget: the server restores the catalog defaults (one request)
     pg.click(CELL("reading_target") + " [data-act='reset']")
     pg.wait_for_selector(".dash-group[data-group='gauges'] " + CELL("reading_target"))
-    assert pg.writes[-1] == ("PUT", path, {"display": "gauge", "label": None, "unit": "%", "scale_max": 100, "target": None})
+    assert pg.writes[-1] == ("POST", path + "/reset", None)
     assert pg.text_content(W("reading_target") + " .dash-title") == "Reading target"
+    w = next(x for x in api(base, "GET", "dashboards/research")["widgets"] if x["id"] == wid)
+    assert {k: w[k] for k in ("label", "display", "target", "scale_min", "scale_max", "unit")} == w["defaults"]
     assert real_problems(pg) == []
-
-
-def test_builtin_defaults_mirror_the_catalog(browser, base):
-    pg = open_page(browser, base)
-    mirror = pg.evaluate("import('/static/js/components/panel/widget-editor.js').then(m => m.BUILTIN_DEFAULTS)")
-    assert mirror == widget_defaults()
 
 
 def test_manual_kpi_create_update_and_delete(browser, base):
@@ -690,3 +685,160 @@ def test_two_colour_and_token_scans_stay_green():
     focus = " ".join(s for s, _ in rules if ":focus-visible" in s)
     for cls in (".dash-ctl", ".dash-edit-strip", ".dash-dialog", ".dash-project", ".dash-manual"):
         assert cls in focus, cls
+
+
+# ---- review fixes: drafts, slow saves, focus, messages beside their field, confirmation across redraws -------
+
+def refresh_with_new_data(pg, base, how="focus"):
+    """Change another widget on the server, then let the page refresh: the board is redrawn."""
+    wid = _id(base, "research", "answers")
+    api(base, "PUT", f"dashboards/research/widgets/{wid}", {"label": "Answers " + str(len(pg.dash_gets))})
+    n = len(pg.dash_gets)
+    if how == "focus":
+        pg.evaluate("window.dispatchEvent(new Event('focus'))")
+    else:
+        pg.evaluate("import('/static/js/store.js').then(m => m.set({ jobsFinished: Date.now() }))")
+    for _ in range(100):
+        if len(pg.dash_gets) > n:
+            break
+        pg.wait_for_timeout(30)
+    pg.wait_for_function("[...document.querySelectorAll(\"[data-key='answers'] .dash-title\")].some(t => t.textContent.startsWith('Answers '))")
+
+
+def test_a_redraw_keeps_drafts_and_never_saves_them(browser, base):
+    pg = open_page(browser, base)
+    edit_on(pg)
+    label = CELL("reading_target") + " [data-field='label']"
+    pg.click(label)
+    pg.keyboard.type("My lab")
+    refresh_with_new_data(pg, base, "focus")
+    assert pg.input_value(label) == "My lab"
+    assert pg.evaluate("document.activeElement.dataset.field") == "label"
+    assert pg.evaluate("document.activeElement.selectionStart") == 6
+    pg.keyboard.type("el")  # typing goes on where it was
+    refresh_with_new_data(pg, base, "job")
+    assert pg.input_value(label) == "My label"
+    smin = CELL("reading_target") + " [data-field='scale_min']"
+    pg.fill(smin, "-")
+    refresh_with_new_data(pg, base, "focus")
+    assert pg.input_value(smin) == "-"
+    assert pg.input_value(label) == "My label"  # a draft that lost the focus is kept too
+    assert pg.writes == []  # nothing typed was saved by a redraw
+    assert real_problems(pg) == []
+
+
+def test_typing_during_a_slow_save_is_kept(browser, base):
+    pg = open_page(browser, base)
+    edit_on(pg)
+    held = []
+    pg.route(re.compile(r".*/api/v1/dashboards/research/widgets/\d+$"), lambda r: held.append(r))
+    commit(pg, CELL("reading_target") + " [data-field='label']", "Slow")
+    for _ in range(100):
+        if held:
+            break
+        pg.wait_for_timeout(30)
+    target = CELL("reading_target") + " [data-field='target']"
+    pg.click(target)
+    pg.keyboard.type("7")
+    held.pop().fallback()  # on to the recording route
+    pg.wait_for_function("document.querySelector(\"[data-key='reading_target'] .dash-title\").textContent === 'Slow'")
+    assert pg.input_value(target) == "7" and pg.evaluate("document.activeElement.dataset.field") == "target"
+    pg.unroute(re.compile(r".*/api/v1/dashboards/research/widgets/\d+$"))
+    pg.keyboard.press("Enter")
+    wait_writes(pg, 2)
+    assert [w[2] for w in pg.writes] == [{"label": "Slow"}, {"target": 7}]
+    assert real_problems(pg) == []
+
+
+def test_project_field_second_edit_during_a_slow_save_is_not_lost(browser, base):
+    pg = open_page(browser, base, "#/dashboard/thesis")
+    title = ".dash-pd-field[data-key='title'] input"
+    pg.wait_for_selector(title)
+    held = []
+    pg.route(PD_API, lambda r: held.append(r) if r.request.method == "PUT" else r.continue_())
+    commit(pg, title, "First")
+    for _ in range(100):
+        if held:
+            break
+        pg.wait_for_timeout(30)
+    commit(pg, title, "Second")
+    pg.wait_for_timeout(100)
+    assert len(held) == 1  # one at a time
+    held.pop().continue_()
+    for _ in range(100):  # the queued edit follows, with the latest text
+        if held:
+            break
+        pg.wait_for_timeout(30)
+    assert pg.input_value(title) == "Second"  # the first answer did not overwrite the newer text
+    held.pop().continue_()
+    pg.wait_for_function("document.querySelector(\".dash-pd-field[data-key='title'] .dash-pd-msg\").textContent === 'Saved.'")
+    assert pg.input_value(title) == "Second"
+    assert {f["key"]: f["value"] for f in api(base, "GET", "project-data")["fields"]}["title"] == "Second"
+    assert real_problems(pg) == []
+
+
+def test_focus_after_hide_reset_and_delete_is_never_lost(browser, base):
+    w = add_manual(base)
+    pg = open_page(browser, base, "#/dashboard/thesis")
+    edit_on(pg)
+    first = keys(pg, "gauges")[:2]
+    pg.focus(CELL(first[0]) + " [data-act='hide']")
+    pg.keyboard.press("Enter")
+    pg.wait_for_selector(CELL(first[0]), state="detached")
+    assert pg.evaluate("document.activeElement.dataset.act") == "earlier"
+    assert pg.evaluate("document.activeElement.closest('.dash-cell').dataset.key") == first[1]
+    pg.focus(CELL(w["key"]) + " [data-act='delete']")
+    pg.keyboard.press("Enter")
+    pg.focus(CELL(w["key"]) + " .dash-confirm-yes")
+    pg.keyboard.press("Enter")
+    pg.wait_for_selector(CELL(w["key"]), state="detached")
+    assert pg.evaluate("document.activeElement !== document.body")
+    assert pg.evaluate("document.activeElement.dataset.act") == "earlier"
+    pg.click(".dash-edit-strip .dash-reset")
+    pg.focus(".dash-edit-strip .dash-confirm-yes")
+    pg.keyboard.press("Enter")
+    pg.wait_for_selector(CELL(first[0]))
+    assert pg.evaluate("document.activeElement.classList.contains('dash-reset')")
+    assert real_problems(pg) == []
+
+
+def test_messages_sit_beside_their_field_and_are_announced_once(browser, base):
+    pg = open_page(browser, base)
+    edit_on(pg)
+    smin = CELL("reading_target") + " [data-field='scale_min']"
+    commit(pg, smin, "200")
+    msg = CELL("reading_target") + " .dash-msg"
+    pg.wait_for_selector(msg)
+    assert pg.evaluate(f"document.querySelector(\"{msg}\").closest('label') === document.querySelector(\"{smin}\").closest('label')")
+    assert pg.get_attribute(smin, "aria-describedby") == pg.get_attribute(msg, "id")
+    assert pg.get_attribute(msg, "role") == "alert"
+    pg.wait_for_timeout(1200)  # a redraw right after it appeared keeps the alert; later ones do not repeat it
+    commit(pg, CELL("reviewed") + " [data-field='label']", "Checked")  # an unrelated save redraws the board
+    pg.wait_for_function("document.querySelector(\"[data-key='reviewed'] .dash-title\").textContent === 'Checked'")
+    assert pg.locator(msg).count() == 1 and pg.get_attribute(msg, "role") is None
+    assert real_problems(pg) == []
+
+
+def test_a_redraw_keeps_an_open_delete_confirmation(browser, base):
+    w = add_manual(base, kind="research")
+    pg = open_page(browser, base)
+    edit_on(pg)
+    pg.click(CELL(w["key"]) + " [data-act='delete']")
+    pg.wait_for_selector(CELL(w["key"]) + " .dash-confirm")
+    assert pg.evaluate("document.activeElement.classList.contains('dash-confirm-no')")
+    refresh_with_new_data(pg, base, "focus")
+    assert pg.locator(CELL(w["key"]) + " .dash-confirm").count() == 1
+    assert pg.evaluate("document.activeElement.classList.contains('dash-confirm-no')")
+    pg.keyboard.press("Escape")
+    pg.wait_for_selector(CELL(w["key"]) + " .dash-confirm", state="detached")
+    refresh_with_new_data(pg, base, "focus")
+    assert pg.locator(CELL(w["key"]) + " .dash-confirm").count() == 0
+    assert pg.writes == []
+    assert real_problems(pg) == []
+
+
+def test_supervisor_meetings_readout_says_where_its_number_comes_from(browser, base):
+    pg = open_page(browser, base, "#/dashboard/thesis")
+    edit_on(pg)
+    assert "supervisor meetings planned" in pg.text_content(CELL("supervisor_meetings") + " .dash-ctl-source")
+    assert pg.locator(CELL("supervisor_meetings") + " [data-field='start']").count() == 0

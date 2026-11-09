@@ -44,14 +44,16 @@ export function editToggle(onToggle) {
 }
 
 // The confirmation step: a question, "Yes, ..." and "Cancel". Cancel is focused first (a stray Enter cannot
-// confirm); Escape or Cancel takes it away and gives the focus back to `back`. `onYes` runs once.
-export function confirmStep({ question, yes, lang, onYes, onDone, back }) {
+// confirm); Escape, Cancel or Yes takes it away and gives the focus back to `back`. `onYes` runs once. `fid` names
+// the two buttons so a redraw can give the focus back to the same one.
+export function confirmStep({ question, yes, lang, onYes, onDone, back, fid }) {
   const box = el("div", "dash-confirm");
   box.setAttribute("role", "group");
   box.setAttribute("aria-label", question);
   const q = el("span", "dash-confirm-q", question);
   const ok = textButton(yes, "dash-btn dash-confirm-yes");
   const no = textButton(word("cancel", lang), "dash-btn dash-confirm-no");
+  if (fid) { ok.dataset.fid = fid + "-yes"; no.dataset.fid = fid + "-no"; }
   let done = false;
   function finish(refocus) {
     if (done) return;
@@ -60,7 +62,8 @@ export function confirmStep({ question, yes, lang, onYes, onDone, back }) {
     if (onDone) onDone();
     if (refocus && back && back.isConnected) back.focus();
   }
-  ok.addEventListener("click", () => { finish(false); onYes(); });
+  // after either answer the focus goes back to the control that asked (never to <body>)
+  ok.addEventListener("click", () => { finish(true); onYes(); });
   no.addEventListener("click", () => finish(true));
   box.addEventListener("keydown", (ev) => {
     if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); finish(true); }

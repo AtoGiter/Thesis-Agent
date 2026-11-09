@@ -5,48 +5,16 @@
 // Every field saves on Enter or when it loses focus, with ONE request holding only that key, and only when the
 // value really changed; the board (views/dashboard.js) rolls back and shows the plain message when a save fails.
 // Dates are never asked here: the date KPIs read the plan (while it exists) or the Project data card.
+// "Reset widget" of a built-in KPI asks the server (its catalog defaults); a manual widget resets its display/scale.
 import { el } from "../el.js";
 import { confirmStep, says, textButton } from "./edit-bar.js";
 import { title, unitMark, word } from "./widget.js";
-
-// What "Reset widget" restores for a built-in KPI. MIRRORS api/kpis.py widget_defaults(): the dashboard API does
-// not send a shown widget's defaults, so the page keeps this copy and a test compares the two
-// (tests/test_ui_dashboard_edit.py::test_builtin_defaults_mirror_the_catalog).
-export const BUILTIN_DEFAULTS = {
-  reading_target: { display: "gauge", unit: "%", scale_min: 0, scale_max: 100, target: null },
-  fields_answered: { display: "gauge", unit: "%", scale_min: 0, scale_max: 100, target: null },
-  quotes_verified: { display: "gauge", unit: "%", scale_min: 0, scale_max: 100, target: null },
-  reviewed: { display: "gauge", unit: "%", scale_min: 0, scale_max: 100, target: null },
-  reading_pace: { display: "gauge", unit: "/wk", scale_min: 0, scale_max: 5, target: null },
-  papers_total: { display: "digital", unit: "papers", scale_min: null, scale_max: null, target: null },
-  papers_unread: { display: "digital", unit: "papers", scale_min: null, scale_max: null, target: null },
-  answers: { display: "digital", unit: "answers", scale_min: null, scale_max: null, target: null },
-  quotes: { display: "digital", unit: "quotes", scale_min: null, scale_max: null, target: null },
-  last_extraction: { display: "digital", unit: null, scale_min: null, scale_max: null, target: null },
-  top_solver: { display: "digital", unit: "papers", scale_min: null, scale_max: null, target: null },
-  long_books_unread: { display: "digital", unit: "papers", scale_min: null, scale_max: null, target: null },
-  time_used: { display: "gauge", unit: "%", scale_min: 0, scale_max: 100, target: null },
-  schedule_performance: { display: "gauge", unit: "%", scale_min: 0, scale_max: 150, target: 100 },
-  progress: { display: "gauge", unit: "%", scale_min: 0, scale_max: 100, target: null },
-  planned_progress: { display: "gauge", unit: "%", scale_min: 0, scale_max: 100, target: null },
-  milestones_met: { display: "gauge", unit: "%", scale_min: 0, scale_max: 100, target: null },
-  tasks_done: { display: "gauge", unit: "%", scale_min: 0, scale_max: 100, target: null },
-  days_left: { display: "digital", unit: "days", scale_min: null, scale_max: null, target: null },
-  deadline: { display: "digital", unit: null, scale_min: null, scale_max: null, target: null },
-  start: { display: "digital", unit: null, scale_min: null, scale_max: null, target: null },
-  tasks_open: { display: "digital", unit: "tasks", scale_min: null, scale_max: null, target: null },
-};
 
 // Where a built-in KPI takes its inputs from (shown as one sentence instead of a conflicting date field).
 const DATE_KPIS = ["time_used", "days_left", "deadline", "start"];
 const PLAN_KPIS = ["schedule_performance", "progress", "planned_progress", "milestones_met", "tasks_done", "tasks_open"];
 
 export const isManual = (w) => String(w.key || "").startsWith("manual:");
-
-// The stored unit as the API takes it back: a word unit arrives as {en, de} and is stored by its English key.
-function rawUnit(w) {
-  return w.unit && typeof w.unit === "object" ? (w.unit.en ?? null) : (w.unit ?? null);
-}
 
 // "2,5" or "2.5" -> 2.5; "" -> null; anything else -> undefined (refused before a request).
 export function parseNumber(text) {
@@ -59,38 +27,50 @@ export function parseNumber(text) {
 
 const numText = (v) => (v === null || v === undefined ? "" : String(v));
 
-// The patch that brings `w` back to its defaults: only the keys that differ (nothing when it already is).
-export function resetPatch(w) {
+// The patch that brings a MANUAL widget back to its defaults (gauge, scale 0..target): only the keys that differ.
+// A built-in widget is reset by the server (POST .../widgets/{id}/reset: its catalog defaults, `w.defaults`).
+export function manualResetPatch(w) {
   const patch = {};
-  if (isManual(w)) {
-    const want = { display: "gauge", scale_min: 0, scale_max: w.target || 100 };
-    for (const [k, v] of Object.entries(want)) if (w[k] !== v) patch[k] = v;
-    return patch;
-  }
-  const d = BUILTIN_DEFAULTS[w.key];
-  if (!d) return patch;
-  if (w.display !== d.display) patch.display = d.display;
-  if (w.label !== null && w.label !== undefined) patch.label = null;
-  if (rawUnit(w) !== d.unit) patch.unit = d.unit;
-  for (const k of ["scale_min", "scale_max", "target"]) if ((w[k] ?? null) !== d[k]) patch[k] = d[k];
-  if (w.config && Object.keys(w.config).length) patch.config = {};
+  const want = { display: "gauge", scale_min: 0, scale_max: w.target || 100 };
+  for (const [k, v] of Object.entries(want)) if (w[k] !== v) patch[k] = v;
   return patch;
 }
 
-// Save on Enter or blur, once per real change. `read()` turns the text into the value to send (undefined: refused
-// with `ctx.fail`), `send(value)` makes the request.
-function commitOnChange(input, original, read, send) {
-  let committed = original;
+// Save on Enter or blur, once per real change. `read()` turns the text into the value to send (undefined: refused,
+// then `refuse()` says why), `send(value)` makes the request. `data-sent` holds the text last stored or sent: an input
+// whose text differs from it holds an unconfirmed draft, which the board keeps across a redraw WITHOUT saving it.
+// A removed input never saves (Chrome fires `change` on a focused input when the page removes it).
+let quiet = false;
+// Run `fn` (a redraw that removes inputs) without any input saving meanwhile.
+export function quietly(fn) {
+  quiet = true;
+  try { return fn(); } finally { quiet = false; }
+}
+
+export function commitOnChange(input, original, read, send, refuse) {
+  input.dataset.sent = original;
   function commit() {
+    if (quiet || !input.isConnected) return;
     const text = input.value.trim();
-    if (text === committed.trim()) return;
+    if (text === input.dataset.sent.trim()) return;
     const value = read(text);
-    if (value === undefined) return;
-    committed = text;
+    input.dataset.sent = text;  // sent, or refused: either way no longer a draft to keep
+    if (value === undefined) { if (refuse) refuse(); return; }
     send(value);
   }
   input.addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); commit(); } });
   input.addEventListener("change", commit);
+}
+
+const readNumber = (text) => parseNumber(text);
+
+// The plain message of a failed save of this field, beside the field and linked to it (ctx.messageFor builds it).
+function withMessage(box, input, w, ctx, key) {
+  const m = ctx.messageFor ? ctx.messageFor(w, key) : null;
+  if (m) {
+    box.append(m);
+    input.setAttribute("aria-describedby", m.id);
+  }
 }
 
 function field(w, ctx, key, words, value, opts = {}) {
@@ -105,10 +85,9 @@ function field(w, ctx, key, words, value, opts = {}) {
   if (opts.placeholder) input.placeholder = opts.placeholder;
   input.setAttribute("aria-label", says("fieldFor", lang, { f: word(words, lang), t: title(w, lang) }));
   box.append(el("span", "dash-ctl-word", word(words, lang)), input);
-  const read = opts.numeric
-    ? (text) => { const n = parseNumber(text); if (n === undefined) ctx.fail(w, word("notANumber", lang)); return n; }
-    : (text) => text || null;
-  commitOnChange(input, value, read, (v) => ctx.save(w, { [key]: v }));
+  withMessage(box, input, w, ctx, key);
+  commitOnChange(input, value, opts.numeric ? readNumber : (text) => text || null,
+    (v) => ctx.save(w, { [key]: v }), () => ctx.fail(w, word("notANumber", lang), key));
   return box;
 }
 
@@ -125,11 +104,12 @@ function sourceNote(w, ctx) {
     key = { yes: "srcPlanDates", no: "srcProjectDates" }[ctx.planState] || "srcEither";
   } else if (PLAN_KPIS.includes(w.key)) key = "srcPlan";
   else if (w.key === "reading_target") key = "srcTarget";
+  else if (w.key === "supervisor_meetings") key = "srcMeetings";
   return key ? el("p", "dash-ctl-source", word(key, ctx.lang)) : null;
 }
 
 // ctx: { lang, planState ("yes" | "no" | "unknown"), projectFields (list or null), save(w, patch), move(w, delta),
-//        remove(w), fail(w, text) }
+//        remove(w), reset(w), fail(w, text, field), messageFor(w, field), confirming (widget id), confirm(id | null) }
 export function widgetControls(w, ctx) {
   const lang = ctx.lang;
   const t = title(w, lang);
@@ -139,6 +119,7 @@ export function widgetControls(w, ctx) {
   ctl.setAttribute("aria-label", t);
 
   const row = el("div", "dash-ctl-row");
+  let reopen = null;
   const earlier = act(w, ctx, "earlier", word("earlier", lang), says("earlierFor", lang, { t }));
   const later = act(w, ctx, "later", word("later", lang), says("laterFor", lang, { t }));
   earlier.addEventListener("click", () => ctx.move(w, -1));
@@ -146,13 +127,18 @@ export function widgetControls(w, ctx) {
   row.append(earlier, later);
   if (manual) {
     const del = act(w, ctx, "delete", word("del", lang), says("deleteFor", lang, { t }));
+    const openStep = () => {
+      const step = confirmStep({ question: says("deleteAsk", lang, { t }), yes: word("deleteYes", lang), lang, back: del,
+        fid: w.id + ":confirm", onYes: () => ctx.remove(w), onDone: () => ctx.confirm(null) });
+      row.after(step.root);
+      return step;
+    };
     del.addEventListener("click", () => {
       if (ctl.querySelector(".dash-confirm")) return;
-      const step = confirmStep({ question: says("deleteAsk", lang, { t }), yes: word("deleteYes", lang), lang, back: del,
-        onYes: () => ctx.remove(w) });
-      row.after(step.root);
-      step.focus();
+      ctx.confirm(w.id);
+      openStep().focus();
     });
+    reopen = ctx.confirming === w.id ? openStep : null;  // a redraw keeps an open confirmation
     row.append(del);
   } else {
     const hide = act(w, ctx, "hide", word("hide", lang), says("hideFor", lang, { t }));
@@ -161,7 +147,8 @@ export function widgetControls(w, ctx) {
   }
   const reset = act(w, ctx, "reset", word("resetWidget", lang), says("resetWidgetFor", lang, { t }));
   reset.addEventListener("click", () => {
-    const patch = resetPatch(w);
+    if (!manual) { ctx.reset(w); return; }
+    const patch = manualResetPatch(w);
     if (Object.keys(patch).length) ctx.save(w, patch);
   });
   row.append(reset);
@@ -187,6 +174,7 @@ export function widgetControls(w, ctx) {
   if (manual && ctx.projectFields) fields.append(targetFrom(w, ctx));
 
   ctl.append(row, show, fields);
+  if (reopen) reopen();
   const note = sourceNote(w, ctx);
   if (note) ctl.append(note);
   return ctl;
@@ -232,10 +220,10 @@ export function manualInline(w, ctx) {
   vin.dataset.field = "manual_value";
   vin.dataset.fid = w.id + ":manual_value";
   vin.setAttribute("aria-label", says("fieldFor", lang, { f: word("value", lang), t }));
-  commitOnChange(vin, vin.value,
-    (text) => { const n = parseNumber(text); if (n === undefined) ctx.fail(w, word("notANumber", lang)); return n; },
-    (v) => ctx.save(w, { manual_value: v }));
   value.append(el("span", "dash-ctl-word", word("value", lang)), vin);
+  withMessage(value, vin, w, ctx, "manual_value");
+  commitOnChange(vin, vin.value, readNumber, (v) => ctx.save(w, { manual_value: v }),
+    () => ctx.fail(w, word("notANumber", lang), "manual_value"));
   const note = el("label", "dash-ctl-field dash-ctl-wide");
   const nin = el("input", "dash-input");
   nin.type = "text";
@@ -243,8 +231,9 @@ export function manualInline(w, ctx) {
   nin.dataset.field = "manual_note";
   nin.dataset.fid = w.id + ":manual_note";
   nin.setAttribute("aria-label", says("fieldFor", lang, { f: word("note", lang), t }));
-  commitOnChange(nin, nin.value, (text) => text || null, (v) => ctx.save(w, { manual_note: v }));
   note.append(el("span", "dash-ctl-word", word("note", lang)), nin);
+  withMessage(note, nin, w, ctx, "manual_note");
+  commitOnChange(nin, nin.value, (text) => text || null, (v) => ctx.save(w, { manual_note: v }));
   form.append(value, note);
   return form;
 }

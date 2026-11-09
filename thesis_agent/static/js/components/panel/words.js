@@ -172,6 +172,8 @@ export const DASH_WORDS = {
     de: "Die Daten kommen aus dem Plan, ohne Plan aus den Projektdaten." },
   srcTarget: { en: "The target comes from Project data (target papers).",
     de: "Das Ziel kommt aus den Projektdaten (Zielanzahl Paper)." },
+  srcMeetings: { en: "This value comes from Project data (supervisor meetings planned).",
+    de: "Dieser Wert kommt aus den Projektdaten (geplante Betreuungstermine)." },
   notANumber: { en: "Type a number, or leave it empty.", de: "Bitte eine Zahl eintragen oder leer lassen." },
   catalogTitle: { en: "Add a widget", de: "Kennzahl hinzufügen" },
   catalogEmpty: { en: "Every built-in KPI is already shown.", de: "Alle eingebauten Kennzahlen sind schon eingeblendet." },
