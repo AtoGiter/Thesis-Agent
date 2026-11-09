@@ -177,7 +177,7 @@ def test_home_bottom_shows_research_dashboard_by_default_and_switches_to_thesis(
 
 def test_rest_of_the_panel_still_shows_no_words(browser, base):
     pg = open_page(browser, base)
-    assert visible_text(pg, ".panel-home", skip=".dash-board") == ""
+    assert visible_text(pg, ".panel-home", skip=".dash-board, [data-data]") == ""
     assert "Reading target" in visible_text(pg, ".panel-dashboard .dash-board")  # words live inside the widgets
     assert not EMOJI.search(pg.inner_text("body"))
     assert pg.problems == []

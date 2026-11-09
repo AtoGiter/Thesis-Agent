@@ -6,6 +6,7 @@ import { fieldsView } from "./views/fields.js";
 import { iconSheetView } from "./views/icon-sheet.js";
 import { panelView } from "./views/panel.js";
 import { dashboardView } from "./views/dashboard.js";
+import { tasksView } from "./views/tasks.js";
 import { initTheme } from "./theme.js";
 import { get } from "./api.js";
 import { setSourcesOpen } from "./components/answer-card.js";
@@ -21,6 +22,7 @@ register("fields", fieldsView);
 register("jobs", jobsView);
 register("icons", iconSheetView);
 register("dashboard", dashboardView);  // #/dashboard/research, #/dashboard/thesis
+register("tasks", tasksView);  // the task management page (spec section 15)
 mountJobBar(document.getElementById("job-bar"));
 mountAskPanel(document.getElementById("ask"));
 mountVoiceButton(document.getElementById("voice-header"), { compact: true });

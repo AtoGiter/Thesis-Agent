@@ -182,7 +182,7 @@ def test_edit_mode_available_on_home_and_both_full_pages(browser, base):
     pg.click(home + " [data-dash='thesis']")  # edit mode stays on when switching dashboards
     pg.wait_for_selector(home + " .dash-board[data-kind='thesis'] " + CELL("time_used") + " .dash-ctl")
     # the rest of the home panel still shows no words, even in edit mode
-    assert visible_text(pg, ".panel-home", skip=".dash-board") == ""
+    assert visible_text(pg, ".panel-home", skip=".dash-board, [data-data]") == ""
     for kind in ("research", "thesis"):
         pg.evaluate(f"location.hash = '#/dashboard/{kind}'")
         pg.wait_for_selector(f".dash-page .dash-board[data-kind='{kind}'][data-ready='1']")

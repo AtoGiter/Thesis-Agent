@@ -54,6 +54,10 @@
   --panel-dash-label-max: 14rem; --panel-dash-text-min: 6rem; --panel-dash-label-lines: 2; --panel-dash-fit: 1;
   --panel-backdrop: var(--backdrop); --panel-dash-input-w: 6.5rem; --panel-dash-field-min: 13rem;
   --panel-dash-dialog-w: 34rem; --panel-dash-dialog-max-h: 85vh; --panel-dash-name-w: 15rem;
+  --panel-task-progress: 0; --panel-pct: 1%; --panel-diamond: 9px; --panel-diamond-line: 1.5px; --panel-diamond-turn: 45deg;
+  --panel-tasks-kpi-min: 128px; --panel-tasks-range-w: 76px; --panel-tasks-num-w: 3.75rem; --panel-tasks-notes-w: 8.5rem;
+  --panel-tasks-name-min: 10rem; --panel-tasks-name-max: 18rem; --panel-tasks-title-w: 18rem; --panel-plate-letter: 22px;
+  --panel-agenda-row-min: 420px; --panel-agenda-bar-w: 56px;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {

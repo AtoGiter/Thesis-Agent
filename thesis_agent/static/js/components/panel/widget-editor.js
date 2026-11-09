@@ -47,6 +47,9 @@ export function quietly(fn) {
   try { return fn(); } finally { quiet = false; }
 }
 
+// True while `quietly` runs: other controls that save on change/blur (progress-input.js) ask this too.
+export function isQuiet() { return quiet; }
+
 export function commitOnChange(input, original, read, send, refuse) {
   input.dataset.sent = original;
   function commit() {

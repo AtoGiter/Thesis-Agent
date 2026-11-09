@@ -1,6 +1,7 @@
 // The control-panel home page (#/): nameplates, a voice bank (language knob, read-aloud and read-quotes levers),
 // the talk button inside its state ring with the display strip below it, a brain bank (mode knob, confirm lever
-// locked on, show-sources lever), an empty agenda plate for later and one of the two dashboards (views/dashboard.js).
+// locked on, show-sources lever), the agenda (this week's open tasks and the overdue ones, as symbol rows with the
+// task titles as data, linking to #/tasks) and one of the two dashboards (views/dashboard.js).
 // Symbols only: the words are in the tooltips and accessible names; the owner's own data (answers, quotes, titles)
 // and the words inside the dashboard widgets (spec section 11) are the only visible words.
 // Switches read GET /api/v1/panel/settings and save ONE key per PUT (never the whole object: the GET shows the
@@ -20,9 +21,13 @@ import { mountRing } from "../components/panel/ring.js";
 import { subscribe, toggle, view as voice } from "../components/voice-controller.js";
 import { voiceLabel } from "../components/voice-button.js";
 import { setSourcesOpen } from "../components/answer-card.js";
+import { data } from "../components/panel/sym.js";
+import { KIND_SYMBOL, focusTasks, isOverdue, overdueMark, taskName, todayIso, tw } from "../components/panel/task-row.js";
 import { toggleTheme } from "../theme.js";
 
 const SETTINGS = "/api/v1/panel/settings";
+const PLAN = "/api/v1/plan";
+const AGENDA_MAX = 10;
 const OFFLINE = "Could not reach the server. Is the app still running?";
 const SERVER_ERROR = "Something went wrong. Please try again.";
 const STATE_SYMBOL = { ready: "microphone", listening: "waveform", thinking: "dots", speaking: "speaker",
@@ -179,10 +184,79 @@ export function panelView() {
   centre.setAttribute("aria-label", CONTROL_WORDS.assistant[pageLang()]);
   centre.append(dial, states, live, strip);
 
-  // ---- agenda: an empty, labelled placeholder (P2) ----
+  // ---- agenda: the same open tasks as the "this week" strip of #/tasks (task-row.js focusTasks) ----
+  // Symbol rows: kind symbol, overdue diamond (a shape), code and title (the owner's data), a progress bar;
+  // the words are the row's accessible name. Each row links to the tasks page.
   const agenda = el("section", "panel-well panel-agenda");
   agenda.setAttribute("aria-label", CONTROL_WORDS.agenda[pageLang()]);
-  agenda.append(plate("agenda", CONTROL_WORDS.agenda));
+  const agendaOpen = el("a", "panel-btn agenda-open");
+  agendaOpen.href = "#/tasks";
+  agendaOpen.append(icon("expand"));
+  attachTip(agendaOpen, CONTROL_WORDS.agendaOpen);
+  const agendaHead = el("div", "agenda-head");
+  agendaHead.append(plate("agenda", CONTROL_WORDS.agenda), agendaOpen);
+  const agendaList = el("ul", "agenda-list");
+  agenda.append(agendaHead, agendaList);
+  let agendaSeq = 0;
+  function agendaRow(t, today, lang) {
+    const li = el("li", "agenda-item");
+    const a = el("a", "agenda-row");
+    a.href = "#/tasks";
+    a.dataset.code = t.code;
+    const name = taskName(t, lang);
+    const overdue = isOverdue(t, today);
+    a.setAttribute("aria-label", [t.code, name, tw(t.kind, lang), overdue ? tw("overdue", lang) : "",
+      t.progress + " %"].filter(Boolean).join(", "));
+    const kind = el("span", "agenda-kind");
+    kind.setAttribute("aria-hidden", "true");
+    kind.append(icon(KIND_SYMBOL[t.kind] || "agenda"));
+    const mark = overdue ? overdueMark(lang) : el("span", "agenda-nomark");
+    mark.setAttribute("aria-hidden", "true");
+    const bar = el("span", "agenda-bar");
+    bar.setAttribute("aria-hidden", "true");
+    const fill = el("i");
+    fill.style.setProperty("--panel-task-progress", String(Math.max(0, Math.min(100, Number(t.progress) || 0))));
+    bar.append(fill);
+    a.append(kind, mark, data("span", "agenda-code", t.code), data("span", "agenda-title", name), bar);
+    li.append(a);
+    return li;
+  }
+  function drawAgenda(tasks) {
+    const today = todayIso();
+    const lang = pageLang();
+    const list = focusTasks(tasks, today);
+    const items = list.slice(0, AGENDA_MAX).map((t) => agendaRow(t, today, lang));
+    if (list.length > AGENDA_MAX) {
+      const more = el("li", "agenda-more");
+      const n = el("a", "agenda-more-link", "+" + (list.length - AGENDA_MAX));
+      n.href = "#/tasks";
+      attachTip(n, CONTROL_WORDS.agendaMore);
+      more.append(n);
+      items.push(more);
+    }
+    if (!list.length) {
+      const clear = el("li", "agenda-clear");
+      clear.setAttribute("role", "img");
+      clear.append(icon("check"));
+      attachTip(clear, CONTROL_WORDS.agendaClear);
+      items.push(clear);
+    }
+    agendaList.replaceChildren(...items);
+  }
+  async function loadAgenda() {
+    const mine = ++agendaSeq;
+    try {
+      const plan = await get(PLAN);
+      if (mine !== agendaSeq) return;
+      drawAgenda(plan.tasks);
+      unsay("agenda");
+    } catch (e) {
+      if (mine !== agendaSeq) return;
+      say(CONTROL_WORDS.agendaFailed.en + ": " + plain(e), "agenda");
+    }
+  }
+  const onFocus = () => loadAgenda();
+  window.addEventListener("focus", onFocus);
 
   // ---- dashboard: one at a time, a two-way switch (magnifier = Research, book = Thesis), open-full-page ----
   const dashboard = el("section", "panel-dashboard");
@@ -271,6 +345,8 @@ export function panelView() {
     update();
   });
 
+  loadAgenda();
+
   // ---- load the stored switches ----
   get(SETTINGS).then((st) => {
     for (const key of ["language", "mode", "read_aloud", "read_quotes", "show_sources"]) {
@@ -283,6 +359,8 @@ export function panelView() {
     .finally(() => { home.dataset.ready = "1"; });
 
   return () => {
+    agendaSeq += 1;
+    window.removeEventListener("focus", onFocus);
     board.destroy();
     unsubscribe();
     watch.disconnect();

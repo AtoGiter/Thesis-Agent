@@ -150,14 +150,14 @@ def test_home_route_shows_panel_with_talk_button_knobs_and_levers(browser, env):
     assert pg.locator(".panel-ring").evaluate("e => e.tagName") == "CANVAS"
     assert pg.locator(".panel-states [data-state-symbol]").count() == 4
     assert pg.get_attribute(".panel-live", "aria-live") == "polite"
-    # agenda: a labelled, empty placeholder (no fake data); the dashboard area is labelled (its widgets have words)
+    # agenda (task PL2: open tasks as symbol rows, titles as data) and the dashboard area are labelled
     for sel in (".panel-agenda", ".panel-dashboard"):
         assert pg.get_attribute(sel, "aria-label")
-    assert pg.inner_text(".panel-agenda").strip() == ""
-    # no visible words: the panel shows symbols only (the dashboard widgets are the one exception, spec section 11)
+    # no visible words: the panel shows symbols only (the dashboard widgets are the one exception, spec section 11;
+    # the agenda's task codes and titles are the owner's data, [data-data])
     pg.wait_for_selector(".panel-dashboard .dash-board[data-ready='1']")
     assert pg.evaluate("""() => { const c = document.querySelector('.panel-home').cloneNode(true);
-      c.querySelectorAll('.dash-board').forEach(b => b.remove()); document.body.append(c); c.id = 'probe-home';
+      c.querySelectorAll('.dash-board, [data-data]').forEach(b => b.remove()); document.body.append(c); c.id = 'probe-home';
       return true; }""")
     assert visible_text(pg, "#probe-home") == ""
     pg.evaluate("document.getElementById('probe-home').remove()")
@@ -168,7 +168,7 @@ def test_home_route_shows_panel_with_talk_button_knobs_and_levers(browser, env):
     assert pg.locator(".panel-strip #ask").count() == 1 and not pg.is_visible("#ask-input")
     # navigation stays reachable (symbols, words in tooltips)
     hrefs = pg.eval_on_selector_all(".panel-nav a", "as => as.map(a => [a.getAttribute('href'), a.getAttribute('aria-label')])")
-    assert [h for h, _ in hrefs] == ["#/papers", "#/fields", "#/jobs", "#/dashboard/research", "#/dashboard/thesis"]
+    assert [h for h, _ in hrefs] == ["#/papers", "#/fields", "#/jobs", "#/tasks", "#/dashboard/research", "#/dashboard/thesis"]
     assert all(label for _, label in hrefs)
     assert pg.problems == []
 
