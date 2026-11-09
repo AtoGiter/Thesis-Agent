@@ -1,0 +1,567 @@
+{
+ "title": {
+  "de": "Zeitplan der Bachelorarbeit (Entwurf)",
+  "en": "Bachelor thesis schedule (draft)"
+ },
+ "subtitle": {
+  "de": "Bachelorarbeit · Phase 1 von 2 · Theorie, Algorithmus, Architektur",
+  "en": "Bachelor thesis · phase 1 of 2 · theory, algorithm, architecture"
+ },
+ "start": "2026-10-05",
+ "weeks": 21,
+ "non_working_weeks": [
+  12,
+  13
+ ],
+ "stand": "2026-10-07",
+ "phases": [
+  {
+   "code": "A",
+   "name": {
+    "de": "Abgrenzung und Ist-Analyse",
+    "en": "Scoping and as-is analysis"
+   },
+   "order": 1
+  },
+  {
+   "code": "B",
+   "name": {
+    "de": "Literatur und Theorie",
+    "en": "Literature and theory"
+   },
+   "order": 2
+  },
+  {
+   "code": "C",
+   "name": {
+    "de": "Systemmodell und Problemformulierung",
+    "en": "System model and problem formulation"
+   },
+   "order": 3
+  },
+  {
+   "code": "D",
+   "name": {
+    "de": "Algorithmus und Simulation",
+    "en": "Algorithm and simulation"
+   },
+   "order": 4
+  },
+  {
+   "code": "E",
+   "name": {
+    "de": "Systemarchitektur",
+    "en": "System architecture"
+   },
+   "order": 5
+  },
+  {
+   "code": "F",
+   "name": {
+    "de": "Schreiben und Abgabe",
+    "en": "Writing and submission"
+   },
+   "order": 6
+  }
+ ],
+ "tasks": [
+  {
+   "code": "A1",
+   "phase": "A",
+   "name": {
+    "de": "Thema abgrenzen, Forschungsfragen, Exposé",
+    "en": "Define the topic, research questions, exposé"
+   },
+   "result": {
+    "de": "Exposé (2 bis 3 Seiten): Problemstellung, Forschungsfragen, Abgrenzung",
+    "en": "Exposé (2 to 3 pages): problem statement, research questions, scope"
+   },
+   "start": "2026-10-05",
+   "end": "2026-10-16",
+   "progress": 0
+  },
+  {
+   "code": "A2",
+   "phase": "A",
+   "name": {
+    "de": "Ist-Analyse des vorhandenen EMS und der Lastspitzenkappung",
+    "en": "As-is analysis of the existing EMS and the peak-load capping"
+   },
+   "result": {
+    "de": "Beschreibung von Messstellen, WinCC-Variablen, Logik der Lastspitzenkappung und Tarifstruktur",
+    "en": "Description of measuring points, WinCC variables, peak-capping logic and tariff structure"
+   },
+   "start": "2026-10-05",
+   "end": "2026-10-23",
+   "progress": 0
+  },
+  {
+   "code": "A3",
+   "phase": "A",
+   "name": {
+    "de": "Datenanfrage und Datenexport",
+    "en": "Data request and data export"
+   },
+   "result": {
+    "de": "Rohdaten: 12 Monate Lastgang, PV-Erzeugung, Gasverbrauch, Produktionsplan, Tarife",
+    "en": "Raw data: 12 months of load profile, PV generation, gas consumption, production plan, tariffs"
+   },
+   "start": "2026-10-12",
+   "end": "2026-11-06",
+   "progress": 0
+  },
+  {
+   "code": "B1",
+   "phase": "B",
+   "name": {
+    "de": "Literaturrecherche: industrielle EMS und Lastflexibilität",
+    "en": "Literature review: industrial EMS and load flexibility"
+   },
+   "result": {
+    "de": "Literaturtabelle mit etwa 25 Quellen und Forschungslücke",
+    "en": "Literature table with about 25 sources and research gap"
+   },
+   "start": "2026-10-12",
+   "end": "2026-11-13",
+   "progress": 0
+  },
+  {
+   "code": "B2",
+   "phase": "B",
+   "name": {
+    "de": "Optimierungstheorie: LP, MILP, MPC, rollierender Horizont",
+    "en": "Optimization theory: LP, MILP, MPC, rolling horizon"
+   },
+   "result": {
+    "de": "Entwurf des Theoriekapitels",
+    "en": "Draft of the theory chapter"
+   },
+   "start": "2026-10-19",
+   "end": "2026-11-20",
+   "progress": 0
+  },
+  {
+   "code": "B3",
+   "phase": "B",
+   "name": {
+    "de": "Energie im Keramikprozess: Öfen, Trockner, Wärmerückgewinnung",
+    "en": "Energy in the ceramic process: kilns, dryers, heat recovery"
+   },
+   "result": {
+    "de": "Prozessübersicht mit Energieträger je Produktionsschritt",
+    "en": "Process overview with the energy carrier per production step"
+   },
+   "start": "2026-10-26",
+   "end": "2026-11-13",
+   "progress": 0
+  },
+  {
+   "code": "B4",
+   "phase": "B",
+   "name": {
+    "de": "Methodenvergleich und Auswahl",
+    "en": "Method comparison and selection"
+   },
+   "result": {
+    "de": "Entscheidungsmatrix und gewählte Methode",
+    "en": "Decision matrix and chosen method"
+   },
+   "start": "2026-11-16",
+   "end": "2026-11-27",
+   "progress": 0
+  },
+  {
+   "code": "B5",
+   "phase": "B",
+   "name": {
+    "de": "Energiespeicher: Vorauswahl geeigneter Lösungen (Batterie, thermisch)",
+    "en": "Energy storage: pre-selection of suitable solutions (battery, thermal)"
+   },
+   "result": {
+    "de": "Vergleichsmatrix der Speicheroptionen und Vorauswahl von 2 bis 3 Kandidaten",
+    "en": "Comparison matrix of storage options and pre-selection of 2 to 3 candidates"
+   },
+   "start": "2026-10-19",
+   "end": "2026-11-20",
+   "progress": 0
+  },
+  {
+   "code": "C1",
+   "phase": "C",
+   "name": {
+    "de": "Energieflussmodell: Strom, Gas, Wärme, PV, Netz",
+    "en": "Energy flow model: electricity, gas, heat, PV, grid"
+   },
+   "result": {
+    "de": "Energieflussdiagramm und Bilanzgleichungen",
+    "en": "Energy flow diagram and balance equations"
+   },
+   "start": "2026-11-09",
+   "end": "2026-11-27",
+   "progress": 0
+  },
+  {
+   "code": "C2",
+   "phase": "C",
+   "name": {
+    "de": "Klassifizierung der Lasten: fest, verschiebbar, abschaltbar",
+    "en": "Load classification: fixed, shiftable, curtailable"
+   },
+   "result": {
+    "de": "Lastenliste mit Flexibilitätsklasse je Anlage",
+    "en": "Load list with flexibility class per plant"
+   },
+   "start": "2026-11-16",
+   "end": "2026-12-04",
+   "progress": 0
+  },
+  {
+   "code": "C3",
+   "phase": "C",
+   "name": {
+    "de": "Datenbereinigung und Parameteridentifikation",
+    "en": "Data cleaning and parameter identification"
+   },
+   "result": {
+    "de": "Bereinigter Datensatz und Parametertabelle",
+    "en": "Cleaned data set and parameter table"
+   },
+   "start": "2026-11-23",
+   "end": "2026-12-11",
+   "progress": 0
+  },
+  {
+   "code": "C4",
+   "phase": "C",
+   "name": {
+    "de": "Zielfunktion",
+    "en": "Objective function"
+   },
+   "result": {
+    "de": "Kostenfunktion: Energiekosten, Leistungspreis, PV-Eigenverbrauch, CO₂",
+    "en": "Cost function: energy costs, demand charge, PV self-consumption, CO₂"
+   },
+   "start": "2026-11-30",
+   "end": "2026-12-11",
+   "progress": 0
+  },
+  {
+   "code": "C5",
+   "phase": "C",
+   "name": {
+    "de": "Nebenbedingungen",
+    "en": "Constraints"
+   },
+   "result": {
+    "de": "Nebenbedingungen: Produktionsziele, Laufzeiten, Puffer, Leistungsgrenze",
+    "en": "Constraints: production targets, run times, buffers, power limit"
+   },
+   "start": "2026-12-07",
+   "end": "2026-12-18",
+   "progress": 0
+  },
+  {
+   "code": "C6",
+   "phase": "C",
+   "name": {
+    "de": "Speichermodell: Ladezustand, Leistungs- und Kapazitätsgrenzen",
+    "en": "Storage model: state of charge, power and capacity limits"
+   },
+   "result": {
+    "de": "Speichergleichungen als optionaler Baustein der Formulierung",
+    "en": "Storage equations as an optional building block of the formulation"
+   },
+   "start": "2026-11-30",
+   "end": "2026-12-11",
+   "progress": 0
+  },
+  {
+   "code": "D1",
+   "phase": "D",
+   "name": {
+    "de": "Entwurf des rollierenden Horizonts: Horizont, Zeitschritt, Aktualisierung",
+    "en": "Rolling-horizon design: horizon, time step, update"
+   },
+   "result": {
+    "de": "Festlegung von Horizont, Zeitschritt und Aktualisierungsintervall (z. B. stündlich)",
+    "en": "Definition of horizon, time step and update interval (e.g. hourly)"
+   },
+   "start": "2026-12-14",
+   "end": "2026-12-25",
+   "progress": 0
+  },
+  {
+   "code": "D2",
+   "phase": "D",
+   "name": {
+    "de": "Prognosen als Eingangsdaten: PV, Last, Preise",
+    "en": "Forecasts as input data: PV, load, prices"
+   },
+   "result": {
+    "de": "Prognosemethode für jede Eingangsgröße",
+    "en": "Forecast method for each input variable"
+   },
+   "start": "2027-01-04",
+   "end": "2027-01-15",
+   "progress": 0
+  },
+  {
+   "code": "D3",
+   "phase": "D",
+   "name": {
+    "de": "Offline-Prototyp mit historischen Daten",
+    "en": "Offline prototype with historical data"
+   },
+   "result": {
+    "de": "Lauffähiger Prototyp in Python mit Open-Source-Solver",
+    "en": "Runnable prototype in Python with an open-source solver"
+   },
+   "start": "2027-01-04",
+   "end": "2027-01-22",
+   "progress": 0
+  },
+  {
+   "code": "D4",
+   "phase": "D",
+   "name": {
+    "de": "Referenzfall: heutige regelbasierte Lastspitzenkappung",
+    "en": "Reference case: today's rule-based peak-load capping"
+   },
+   "result": {
+    "de": "Referenzkosten des heutigen Betriebs",
+    "en": "Reference costs of today's operation"
+   },
+   "start": "2027-01-18",
+   "end": "2027-01-29",
+   "progress": 0
+  },
+  {
+   "code": "D5",
+   "phase": "D",
+   "name": {
+    "de": "Szenarien und Sensitivitätsanalyse, mit und ohne Speicher",
+    "en": "Scenarios and sensitivity analysis, with and without storage"
+   },
+   "result": {
+    "de": "Ergebnisse im Vergleich zum Referenzfall: Kosten, Lastspitze, PV-Eigenverbrauch; Nutzen der Speicher nach Typ und Größe",
+    "en": "Results compared with the reference case: costs, peak load, PV self-consumption; benefit of storage by type and size"
+   },
+   "start": "2027-01-25",
+   "end": "2027-02-05",
+   "progress": 0
+  },
+  {
+   "code": "E1",
+   "phase": "E",
+   "name": {
+    "de": "Anforderungen",
+    "en": "Requirements"
+   },
+   "result": {
+    "de": "Liste der funktionalen und nicht-funktionalen Anforderungen",
+    "en": "List of functional and non-functional requirements"
+   },
+   "start": "2027-01-04",
+   "end": "2027-01-15",
+   "progress": 0
+  },
+  {
+   "code": "E2",
+   "phase": "E",
+   "name": {
+    "de": "Architektur: Daten, Prognose, Optimierung, Sollwertausgabe",
+    "en": "Architecture: data, forecast, optimization, set-point output"
+   },
+   "result": {
+    "de": "Architekturdiagramm und Beschreibung der Komponenten, Speicher als optionale Komponente",
+    "en": "Architecture diagram and description of the components, storage as an optional component"
+   },
+   "start": "2027-01-18",
+   "end": "2027-02-05",
+   "progress": 0
+  },
+  {
+   "code": "E3",
+   "phase": "E",
+   "name": {
+    "de": "Schnittstellen zu WinCC und Energy Suite, Rückfallkonzept",
+    "en": "Interfaces to WinCC and Energy Suite, fallback concept"
+   },
+   "result": {
+    "de": "Schnittstellenbeschreibung und Rückfallkonzept",
+    "en": "Interface description and fallback concept"
+   },
+   "start": "2027-02-01",
+   "end": "2027-02-12",
+   "progress": 0
+  },
+  {
+   "code": "E4",
+   "phase": "E",
+   "name": {
+    "de": "Plan für die Implementierung (Monate 6 bis 10)",
+    "en": "Plan for the implementation (months 6 to 10)"
+   },
+   "result": {
+    "de": "Plan für die fünfmonatige Implementierungsphase",
+    "en": "Plan for the five-month implementation phase"
+   },
+   "start": "2027-02-08",
+   "end": "2027-02-12",
+   "progress": 0
+  },
+  {
+   "code": "F1",
+   "phase": "F",
+   "name": {
+    "de": "Ausarbeitung der Kapitel 1 bis 4",
+    "en": "Writing chapters 1 to 4"
+   },
+   "result": {
+    "de": "Kapitelentwürfe: Einleitung, Ist-Analyse, Theorie, Modell",
+    "en": "Chapter drafts: introduction, as-is analysis, theory, model"
+   },
+   "start": "2026-11-30",
+   "end": "2027-01-01",
+   "progress": 0
+  },
+  {
+   "code": "F2",
+   "phase": "F",
+   "name": {
+    "de": "Ergebnisse, Diskussion, Fazit",
+    "en": "Results, discussion, conclusion"
+   },
+   "result": {
+    "de": "Kapitelentwürfe zu Ergebnissen und Fazit",
+    "en": "Chapter drafts on results and conclusion"
+   },
+   "start": "2027-02-08",
+   "end": "2027-02-19",
+   "progress": 0
+  },
+  {
+   "code": "F3",
+   "phase": "F",
+   "name": {
+    "de": "Gesamtentwurf zusammenstellen",
+    "en": "Assemble the complete draft"
+   },
+   "result": {
+    "de": "Vollständiger Entwurf an die Betreuung",
+    "en": "Complete draft to the supervisor"
+   },
+   "start": "2027-02-15",
+   "end": "2027-02-19",
+   "progress": 0
+  },
+  {
+   "code": "F4",
+   "phase": "F",
+   "name": {
+    "de": "Korrektur, Überarbeitung, Formatierung",
+    "en": "Proofreading, revision, formatting"
+   },
+   "result": {
+    "de": "Abgabe der fertigen Arbeit",
+    "en": "Submission of the finished thesis"
+   },
+   "start": "2027-02-22",
+   "end": "2027-02-26",
+   "progress": 0
+  }
+ ],
+ "milestones": [
+  {
+   "code": "M1",
+   "date": "2026-10-16",
+   "name": {
+    "de": "Exposé abgestimmt",
+    "en": "Exposé agreed"
+   },
+   "result": {
+    "de": "Exposé und Forschungsfragen sind mit der Betreuung und dem Unternehmen abgestimmt",
+    "en": "Exposé and research questions are agreed with the supervision and the company"
+   },
+   "done": false
+  },
+  {
+   "code": "M2",
+   "date": "2026-11-27",
+   "name": {
+    "de": "Methode gewählt",
+    "en": "Method chosen"
+   },
+   "result": {
+    "de": "Das Literaturkapitel liegt als Entwurf vor, die Optimierungsmethode ist festgelegt und die Speicheroptionen sind vorausgewählt",
+    "en": "The literature chapter exists as a draft, the optimization method is fixed and the storage options are pre-selected"
+   },
+   "done": false
+  },
+  {
+   "code": "M3",
+   "date": "2026-12-18",
+   "name": {
+    "de": "Formulierung festgelegt",
+    "en": "Formulation fixed"
+   },
+   "result": {
+    "de": "Zielfunktion, Variablen und Nebenbedingungen sind schriftlich festgelegt und werden nicht mehr geändert",
+    "en": "Objective function, variables and constraints are written down and will not change any more"
+   },
+   "done": false
+  },
+  {
+   "code": "M4",
+   "date": "2027-02-05",
+   "name": {
+    "de": "Algorithmus validiert",
+    "en": "Algorithm validated"
+   },
+   "result": {
+    "de": "Die Simulation zeigt das Ergebnis im Vergleich zur heutigen Lastspitzenkappung, mit und ohne Speicher",
+    "en": "The simulation shows the result compared with today's peak-load capping, with and without storage"
+   },
+   "done": false
+  },
+  {
+   "code": "M5",
+   "date": "2027-02-12",
+   "name": {
+    "de": "Architektur geprüft",
+    "en": "Architecture reviewed"
+   },
+   "result": {
+    "de": "Das Unternehmen prüft die Architektur und den Plan für die Monate 6 bis 10",
+    "en": "The company reviews the architecture and the plan for months 6 to 10"
+   },
+   "done": false
+  },
+  {
+   "code": "M6",
+   "date": "2027-02-19",
+   "name": {
+    "de": "Gesamtentwurf",
+    "en": "Complete draft"
+   },
+   "result": {
+    "de": "Der vollständige Entwurf liegt der Betreuung vor",
+    "en": "The complete draft is with the supervisor"
+   },
+   "done": false
+  },
+  {
+   "code": "M7",
+   "date": "2027-02-26",
+   "name": {
+    "de": "Abgabe",
+    "en": "Submission"
+   },
+   "result": {
+    "de": "Die Arbeit ist eingereicht",
+    "en": "The thesis is submitted"
+   },
+   "done": false
+  }
+ ]
+}

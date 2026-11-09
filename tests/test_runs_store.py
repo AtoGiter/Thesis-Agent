@@ -166,7 +166,7 @@ def _old_db(tmp_path):
 
 def test_import_copies_existing_extractions_exactly(tmp_path):
     conn, _, new_style = _old_db(tmp_path)
-    assert apply_migrations(conn) == ["002_runs_claims", "003_import_records", "004_jobs", "005_panel_settings"]
+    assert apply_migrations(conn) == ["002_runs_claims", "003_import_records", "004_jobs", "005_panel_settings", "006_plan"]
     rows = {r["paper_id"]: r for r in conn.execute("SELECT * FROM runs")}
     assert len(rows) == 4
     assert (rows[1]["status"], rows[1]["prompt_hash"], rows[1]["model"], rows[1]["provider"]) == ("done", "v1", "m1", "prov")

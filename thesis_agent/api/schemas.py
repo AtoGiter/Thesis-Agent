@@ -261,3 +261,71 @@ class PanelSettingsOut(BaseModel):
     model: str | None  # the default model for ask/voice/confirm turns (None: settings.llm_model)
     locked: dict[str, bool]  # switches shown on that cannot be changed
     coming_soon: list[str]  # switches shown dimmed
+
+
+class PlanSettingsOut(BaseModel):
+    start: str  # the plan's first Monday, YYYY-MM-DD
+    weeks: int
+    non_working_weeks: list[int]
+    stand: str | None
+    title_de: str
+    title_en: str
+    subtitle_de: str
+    subtitle_en: str
+
+
+class PlanPhaseOut(BaseModel):
+    code: str
+    name_de: str
+    name_en: str
+    position: int
+
+
+class PlanTaskOut(BaseModel):
+    code: str
+    kind: Literal["plan", "read_paper", "search_topic", "note"]
+    phase: str | None
+    name_de: str
+    name_en: str
+    result_de: str
+    result_en: str
+    start: str | None
+    end: str | None
+    status: Literal["todo", "doing", "done"]  # follows progress: 0 todo, 1-99 doing, 100 done
+    progress: int
+    notes: str
+    paper_id: int | None
+    position: int
+    updated_at: str
+
+
+class PlanMilestoneOut(BaseModel):
+    code: str
+    date: str
+    name_de: str
+    name_en: str
+    result_de: str
+    result_en: str
+    done: bool
+
+
+class PlanOut(BaseModel):
+    settings: PlanSettingsOut
+    phases: list[PlanPhaseOut]
+    tasks: list[PlanTaskOut]
+    milestones: list[PlanMilestoneOut]
+    undo_count: int  # changes that POST /plan/undo can still take back (at most 20)
+
+
+class PlanStatsOut(BaseModel):
+    today: str
+    start: str
+    end: str  # the last milestone's date (else the Friday of the last plan week)
+    planned_progress: float | None  # PV %
+    progress: float | None  # EV %
+    schedule_performance: float | None  # EV / PV x 100; None before the plan start
+    milestones_met: int
+    milestones_total: int
+    tasks_done: float | None
+    time_used: float
+    days_left: int

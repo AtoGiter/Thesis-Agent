@@ -233,3 +233,29 @@ def test_panel_settings_contract(client):
                          "coming_soon"}
     assert body["model"] is None  # nothing stored: the request's model, else settings.llm_model
     assert body["locked"] == {"confirm_actions": True}
+
+
+def test_plan_models_keys_pinned():
+    """GET /api/v1/plan and /plan/stats (the full round trips are in test_api_plan.py)."""
+    from thesis_agent.api.schemas import (PlanMilestoneOut, PlanOut, PlanPhaseOut, PlanSettingsOut, PlanStatsOut,
+                                          PlanTaskOut)
+    assert set(PlanOut.model_fields) == {"settings", "phases", "tasks", "milestones", "undo_count"}
+    assert set(PlanSettingsOut.model_fields) == {"start", "weeks", "non_working_weeks", "stand", "title_de",
+                                                 "title_en", "subtitle_de", "subtitle_en"}
+    assert set(PlanPhaseOut.model_fields) == {"code", "name_de", "name_en", "position"}
+    assert set(PlanTaskOut.model_fields) == {"code", "kind", "phase", "name_de", "name_en", "result_de", "result_en",
+                                             "start", "end", "status", "progress", "notes", "paper_id", "position",
+                                             "updated_at"}
+    assert set(PlanMilestoneOut.model_fields) == {"code", "date", "name_de", "name_en", "result_de", "result_en",
+                                                  "done"}
+    assert set(PlanStatsOut.model_fields) == {"today", "start", "end", "planned_progress", "progress",
+                                              "schedule_performance", "milestones_met", "milestones_total",
+                                              "tasks_done", "time_used", "days_left"}
+
+
+def test_plan_contract(client):
+    body = client.get("/api/v1/plan").json()
+    assert set(body) == {"settings", "phases", "tasks", "milestones", "undo_count"}
+    assert set(client.get("/api/v1/plan/stats").json()) == {
+        "today", "start", "end", "planned_progress", "progress", "schedule_performance", "milestones_met",
+        "milestones_total", "tasks_done", "time_used", "days_left"}

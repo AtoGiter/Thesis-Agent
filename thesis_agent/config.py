@@ -1,4 +1,5 @@
 """Settings, read from environment variables prefixed THESIS_ and from .env."""
+from datetime import date
 from functools import lru_cache
 from pathlib import Path
 
@@ -64,6 +65,11 @@ class Settings(BaseSettings):
     thinking_model: str | None = None
     thinking_max_context_chars: int = 24000
     thinking_template_path: Path = Path("config/prompts/thinking.md")
+    # The thesis timeline plan: loaded from this file on the first read of an empty plan (spec section 15).
+    plan_seed_path: Path = Path("config/plan_seed.json")
+    # "Today" for the plan KPIs (planned progress, schedule performance, time used, days left). None (production)
+    # means the real date; tests and demos pin a day here (THESIS_PLAN_TODAY=YYYY-MM-DD).
+    plan_today: date | None = None
 
     @field_validator("thinking_max_context_chars")
     @classmethod

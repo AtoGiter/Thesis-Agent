@@ -122,11 +122,11 @@ def test_new_migration_file_is_applied(tmp_path):
     for p in MIGRATIONS_DIR.iterdir():
         if re.match(r"^\d{3}_", p.name) and p.suffix in (".sql", ".py"):
             shutil.copy(p, tmp_path / p.name)
-    (tmp_path / "006_extra.sql").write_text("CREATE TABLE extra_notes (id INTEGER PRIMARY KEY, body TEXT);")
+    (tmp_path / "007_extra.sql").write_text("CREATE TABLE extra_notes (id INTEGER PRIMARY KEY, body TEXT);")
     conn = sqlite3.connect(":memory:")
-    assert apply_migrations(conn, tmp_path)[-1] == "006_extra"
+    assert apply_migrations(conn, tmp_path)[-1] == "007_extra"
     assert apply_migrations(conn, tmp_path) == []
-    assert conn.execute("SELECT COUNT(*) FROM schema_version WHERE name = '006_extra'").fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM schema_version WHERE name = '007_extra'").fetchone()[0] == 1
     assert conn.execute("SELECT name FROM sqlite_master WHERE name = 'extra_notes'").fetchone()
 
 

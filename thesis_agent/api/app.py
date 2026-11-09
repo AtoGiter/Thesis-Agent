@@ -18,6 +18,7 @@ from thesis_agent.stages.prompts import THINKING_PLACEHOLDERS, load_template
 from thesis_agent.api.routes_jobs import routes as job_routes
 from thesis_agent.api.routes_models import routes as model_routes
 from thesis_agent.api.routes_panel import routes as panel_routes
+from thesis_agent.api.routes_plan import routes as plan_routes
 from thesis_agent.api.routes_review import routes as review_routes
 from thesis_agent.api.routes_papers import routes as paper_routes
 from thesis_agent.api.routes_fields import routes as field_routes
@@ -107,6 +108,7 @@ def create_app(settings: Settings | None = None,
     app.include_router(review_routes(get_conn, app.state))
     app.include_router(model_routes())
     app.include_router(panel_routes(get_conn, app.state))
+    app.include_router(plan_routes(get_conn, app.state))
     app.include_router(field_routes(get_conn))
     app.include_router(export_routes(get_conn))
     app.include_router(assistant_routes(get_conn, app.state, conversation_clock))
