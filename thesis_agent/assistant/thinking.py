@@ -175,25 +175,32 @@ def tally_pieces(value: str) -> list[str]:
     return out
 
 
+def tally_values(values) -> tuple[tuple[str, int], ...]:
+    """How many of `values` (one per paper) give each name (case-insensitive; see tally_pieces), most first,
+    ties alphabetical; the first spelling seen is shown. Also used by the dashboard's "most used solver" KPI."""
+    counts: Counter[str] = Counter()
+    shown: dict[str, str] = {}
+    for value in values:
+        if not value:
+            continue
+        keys = set()
+        for piece in tally_pieces(value):
+            key = piece.casefold()
+            shown.setdefault(key, piece)
+            keys.add(key)
+        counts.update(keys)
+    ordered = sorted(counts.items(), key=lambda kv: (-kv[1], shown[kv[0]].casefold()))
+    return tuple((shown[k], n) for k, n in ordered)
+
+
 def _tally(rows: list[ContextRow], named: list[FieldSpec]) -> tuple:
     """For each field the question names: how many papers give each name (case-insensitive; see tally_pieces),
     most first. It counts wording: near-identical names are not merged (the prompt lets the model merge them)."""
     out = []
     for f in named:
-        counts: Counter[str] = Counter()
-        shown: dict[str, str] = {}
-        for r in rows:
-            if r.field != f.name or not r.value:
-                continue
-            keys = set()
-            for piece in tally_pieces(r.value):
-                key = piece.casefold()
-                shown.setdefault(key, piece)
-                keys.add(key)
-            counts.update(keys)
-        if counts:
-            ordered = sorted(counts.items(), key=lambda kv: (-kv[1], shown[kv[0]].casefold()))
-            out.append((f.name, f.label, tuple((shown[k], n) for k, n in ordered)))
+        counted = tally_values(r.value for r in rows if r.field == f.name)
+        if counted:
+            out.append((f.name, f.label, counted))
     return tuple(out)
 
 

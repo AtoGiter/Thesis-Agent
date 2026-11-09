@@ -329,3 +329,53 @@ class PlanStatsOut(BaseModel):
     tasks_done: float | None
     time_used: float
     days_left: int
+
+
+class KpiValueOut(BaseModel):
+    value: int | float | None  # the number shown; None: see text (a date, a name, "–") or missing
+    n: int | float | None  # the fraction in small print: n of `of`
+    of: int | float | None
+    text: str | None
+    missing: str | None  # the input the owner must give first ("set up the plan", "type a value")
+
+
+class WidgetOut(BaseModel):
+    id: int
+    key: str  # a catalog KPI key, or "manual:<id>"
+    source: Literal["builtin", "manual"]
+    position: int
+    visible: bool
+    display: Literal["gauge", "digital"]
+    label: str | None  # the owner's label; None: the catalog title (title_en / title_de)
+    title_en: str
+    title_de: str
+    target: int | float | None
+    scale_min: int | float | None
+    scale_max: int | float | None
+    unit: str | None  # None: no unit (dates)
+    config: dict
+    manual_value: int | float | None
+    manual_note: str | None
+    updated_at: str
+    value: KpiValueOut
+
+
+class CatalogItemOut(BaseModel):
+    key: str
+    title_en: str
+    title_de: str
+    dashboard_kind: Literal["research", "thesis"]
+    display: Literal["gauge", "digital"]
+    unit: str | None
+
+
+class DashboardOut(BaseModel):
+    kind: Literal["research", "thesis"]
+    name: str
+    today: str  # the day the values were computed for (YYYY-MM-DD)
+    widgets: list[WidgetOut]  # every widget in order, hidden ones too (visible false)
+    catalog: list[CatalogItemOut]  # built-in KPIs not shown on this dashboard (can be added)
+
+
+class DashboardsOut(BaseModel):
+    dashboards: list[DashboardOut]  # research, then thesis
