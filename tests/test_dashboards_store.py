@@ -31,7 +31,7 @@ def test_defaults_are_seeded_once_per_dashboard(conn):
                                       "reading_pace", "papers_total", "papers_unread", "answers", "quotes",
                                       "last_extraction", "top_solver", "long_books_unread"]
     assert keys(conn, "thesis") == ["time_used", "schedule_performance", "progress", "milestones_met", "tasks_done",
-                                    "days_left", "deadline", "start", "tasks_open"]
+                                    "days_left", "deadline", "start", "tasks_open", "supervisor_meetings"]
     research = store.get_dashboard(conn, "research")["widgets"]
     assert [w["position"] for w in research] == list(range(1, 13))
     assert [w["display"] for w in research[:5]] == ["gauge"] * 5
@@ -40,7 +40,7 @@ def test_defaults_are_seeded_once_per_dashboard(conn):
     assert research[5]["unit"] == "papers" and research[9]["unit"] is None  # dates have no unit
     spi = next(w for w in store.get_dashboard(conn, "thesis")["widgets"] if w["key"] == "schedule_performance")
     assert (spi["scale_min"], spi["scale_max"], spi["target"]) == (0, 150, 100)
-    assert conn.execute("SELECT COUNT(*) FROM dashboard_widgets").fetchone()[0] == 21
+    assert conn.execute("SELECT COUNT(*) FROM dashboard_widgets").fetchone()[0] == 22
     for kind, layout in DEFAULT_LAYOUT.items():  # every default is a catalog KPI of that dashboard
         assert all(CATALOG[k].dashboard_kind == kind for k in layout)
 

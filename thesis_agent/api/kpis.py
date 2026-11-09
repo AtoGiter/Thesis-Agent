@@ -315,6 +315,14 @@ def _tasks_open(plan, today) -> KpiValue:
     return KpiValue(sum(1 for t in plan["tasks"] if t["status"] != "done"))  # plan and free tasks
 
 
+def _meetings_planned(conn, state, widget) -> KpiValue:
+    """The Project data field `meetings_planned` as a whole number (half rounds up); no_value while empty."""
+    value = state.project.get("meetings_planned")
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return KpiValue(None, missing=NO_VALUE)
+    return KpiValue(int(value + 0.5))
+
+
 def _days_left(plan, today) -> KpiValue:
     return KpiValue(plan_kpis.days_left(plan, today))
 
@@ -381,6 +389,8 @@ CATALOG: dict[str, KpiDef] = {d.key: d for d in (
     _readout("start", "Start", "Start", "thesis", _date_kpi(_start, _start_project), ("day.month.year", "Tag.Monat.Jahr")),
     _readout("tasks_open", "Open tasks", "Offene Aufgaben", "thesis", _plan_kpi(_tasks_open),
              ("in the agenda", "in der Agenda"), "tasks"),
+    _readout("supervisor_meetings", "Supervisor meetings", "Betreuungstermine", "thesis", _meetings_planned,
+             ("planned", "geplant"), "meetings"),
 )}
 
 # What a fresh install shows (spec section 11 as adjusted on 2026-11-09): gauges first, then the readouts.
@@ -389,7 +399,7 @@ DEFAULT_LAYOUT: dict[str, list[str]] = {
                  "papers_total", "papers_unread", "answers", "quotes", "last_extraction", "top_solver",
                  "long_books_unread"],
     "thesis": ["time_used", "schedule_performance", "progress", "milestones_met", "tasks_done",
-               "days_left", "deadline", "start", "tasks_open"],
+               "days_left", "deadline", "start", "tasks_open", "supervisor_meetings"],
 }
 
 

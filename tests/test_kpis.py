@@ -192,7 +192,7 @@ def test_readout_units_and_display_defaults():
     units = {k: d.default_unit for k, d in CATALOG.items() if d.default_display == "digital"}
     assert units == {"papers_total": "papers", "papers_unread": "papers", "answers": "answers", "quotes": "quotes",
                      "last_extraction": None, "top_solver": "papers", "long_books_unread": "papers",
-                     "tasks_open": "tasks", "days_left": "days", "deadline": None, "start": None}
+                     "tasks_open": "tasks", "supervisor_meetings": "meetings", "days_left": "days", "deadline": None, "start": None}
     gauges = {k: d.default_unit for k, d in CATALOG.items() if d.default_display == "gauge"}
     assert gauges == {"reading_target": "%", "fields_answered": "%", "quotes_verified": "%", "reviewed": "%",
                       "reading_pace": "/wk", "time_used": "%", "schedule_performance": "%", "progress": "%",
@@ -379,3 +379,22 @@ def test_manual_widget_target_from_project_data_only_without_own_target(db):
     panel.set_project_data(db, {custom["key"]: 30})
     w3 = {"key": "manual:figs", "manual_value": 3, "target": None, "config": {"target_from": custom["key"]}}
     assert kpis.compute_widget(db, make_state(db, FIELDS, TODAY), w3).of == 30  # custom number fields too
+
+
+def test_supervisor_meetings_is_the_planned_meetings_as_a_whole_number(conn):
+    from thesis_agent.store import panel
+    d = CATALOG["supervisor_meetings"]
+    assert (d.title_en, d.title_de, d.hint_en, d.hint_de) == (
+        "Supervisor meetings", "Betreuungstermine", "planned", "geplant")
+    assert (d.dashboard_kind, d.default_display, d.default_unit) == ("thesis", "digital", "meetings")
+    assert kpis.unit_out(d.default_unit) == {"en": "meetings", "de": "Termine"}
+    v = val(conn, "supervisor_meetings")
+    assert (v.value, v.missing) == (None, "no_value")  # nothing typed yet
+    panel.set_project_data(conn, {"meetings_planned": 8})
+    v = val(conn, "supervisor_meetings")
+    assert v.value == 8 and isinstance(v.value, int) and v.missing is None
+    panel.set_project_data(conn, {"meetings_planned": 2.5})
+    assert val(conn, "supervisor_meetings").value == 3  # whole number
+    panel.set_project_data(conn, {"meetings_planned": 0})
+    v = val(conn, "supervisor_meetings")
+    assert (v.value, v.missing) == (0, None)

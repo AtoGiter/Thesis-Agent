@@ -33,6 +33,18 @@ def routes(get_conn, state) -> APIRouter:
             pass  # an unreadable seed file: the plan KPIs say "set up the plan"; GET /api/v1/plan names the error
         return conn
 
+    def widget_default_out(key: str) -> dict:
+        d = defaults.get(key)
+        if d is None:  # a manual widget (or an unknown key) has no defaults
+            return {"label": None, "display": None, "target": None, "scale_min": None, "scale_max": None,
+                    "unit": None}
+        return {"label": None, "display": d["display"], "target": d["target"], "scale_min": d["scale_min"],
+                "scale_max": d["scale_max"], "unit": unit_out(d["unit"])}
+
+    def plan_exists(conn) -> bool:
+        """Read-only: never seeds (the seeding happens in dash_conn, as before)."""
+        return any(conn.execute(f"SELECT 1 FROM {t} LIMIT 1").fetchone() for t in ("plan_tasks", "plan_milestones"))
+
     def view(conn, raw: dict, kpi_state) -> dict:
         shown = {w["key"] for w in raw["widgets"] if w["visible"]}
         widgets = []
@@ -44,13 +56,14 @@ def routes(get_conn, state) -> APIRouter:
                             "title_en": d.title_en if d else title, "title_de": d.title_de if d else title,
                             "unit": unit_out(w["unit"]),
                             "hint": {"en": d.hint_en, "de": d.hint_de} if d else None,
+                            "defaults": widget_default_out(w["key"]),
                             "value": vars(compute_widget(conn, kpi_state, w))})
         catalog = [{"key": k, "title_en": d.title_en, "title_de": d.title_de, "dashboard_kind": d.dashboard_kind,
                     "display": d.default_display, "unit": unit_out(d.default_unit),
                     "hint": {"en": d.hint_en, "de": d.hint_de}}
                    for k, d in CATALOG.items() if k not in shown]
         return {"kind": raw["kind"], "name": raw["name"], "today": kpi_state.today.isoformat(),
-                "widgets": widgets, "catalog": catalog}
+                "widgets": widgets, "catalog": catalog, "plan_exists": plan_exists(conn)}
 
     def one(conn, kind: str) -> dict:
         return view(conn, call(store.get_dashboard, conn, kind), make_state(conn, state.fields, today()))
@@ -93,6 +106,11 @@ def routes(get_conn, state) -> APIRouter:
     @router.delete("/{kind}/widgets/{widget_id}", response_model=DashboardOut)
     def remove(kind: str, widget_id: int, conn=Depends(dash_conn)) -> dict:
         call(store.delete_widget, conn, kind, widget_id)
+        return one(conn, kind)
+
+    @router.post("/{kind}/widgets/{widget_id}/reset", response_model=DashboardOut)
+    def reset_one(kind: str, widget_id: int, conn=Depends(dash_conn)) -> dict:
+        call(store.reset_widget, conn, kind, widget_id, defaults)
         return one(conn, kind)
 
     @router.post("/{kind}/reset", response_model=DashboardOut)

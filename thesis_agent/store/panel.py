@@ -444,6 +444,21 @@ def delete_widget(conn: sqlite3.Connection, kind: str, widget_id) -> dict:
     return get_dashboard(conn, kind)
 
 
+def reset_widget(conn: sqlite3.Connection, kind: str, widget_id, defaults: dict) -> dict:
+    """One built-in widget back to its catalog defaults (display, label, target, scale, unit, config); its place
+    and visibility stay. A manual widget has no defaults."""
+    with _Write(conn):
+        row = _widget(conn, _dashboard_id(conn, kind), widget_id)
+        if row["key"] not in defaults:
+            raise DashboardError("Manual widgets have no defaults")
+        d = defaults[row["key"]]
+        conn.execute("UPDATE dashboard_widgets SET display = ?, label = NULL, target = ?, scale_min = ?, "
+                     "scale_max = ?, unit = ?, config = '{}', updated_at = ? WHERE id = ?",
+                     (d["display"], d.get("target"), d.get("scale_min"), d.get("scale_max"), d.get("unit"),
+                      _now(), row["id"]))
+    return get_dashboard(conn, kind)
+
+
 def reset_dashboard(conn: sqlite3.Connection, kind: str, layout: dict, defaults: dict) -> dict:
     """The built-in defaults again (layout, labels, targets, scales, visibility). Manual widgets are KEPT with
     their values, shown, after the defaults in their current order: deleting one is its own explicit action."""

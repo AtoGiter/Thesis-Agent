@@ -350,6 +350,16 @@ class KpiValueOut(BaseModel):
     avg4: int | float | None  # reading pace only: the 4-week average per week
 
 
+class WidgetDefaultsOut(BaseModel):
+    """What "reset widget" restores: the catalog defaults of a built-in widget; all null for a manual one."""
+    label: str | None  # always null: the catalog title (title_en / title_de) shows when there is no label
+    display: Literal["gauge", "digital"] | None
+    target: int | float | None
+    scale_min: int | float | None
+    scale_max: int | float | None
+    unit: UnitOut
+
+
 class WidgetOut(BaseModel):
     id: int
     key: str  # a catalog KPI key, or "manual:<id>"
@@ -370,6 +380,7 @@ class WidgetOut(BaseModel):
     updated_at: str
     value: KpiValueOut
     hint: BilingualOut | None  # the catalog's one-line hint; None for a manual widget
+    defaults: WidgetDefaultsOut
 
 
 class CatalogItemOut(BaseModel):
@@ -388,6 +399,7 @@ class DashboardOut(BaseModel):
     today: str  # the day the values were computed for (YYYY-MM-DD)
     widgets: list[WidgetOut]  # every widget in order, hidden ones too (visible false)
     catalog: list[CatalogItemOut]  # built-in KPIs not shown on this dashboard (can be added)
+    plan_exists: bool  # the plan has at least one task or milestone (read-only check)
 
 
 class DashboardsOut(BaseModel):

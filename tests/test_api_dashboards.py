@@ -11,7 +11,8 @@ URL = "/api/v1/dashboards"
 TODAY = date(2026, 11, 9)
 WIDGET_KEYS = {"id", "key", "source", "position", "visible", "display", "label", "title_en", "title_de", "target",
                "scale_min", "scale_max", "unit", "config", "manual_value", "manual_note", "updated_at", "value",
-               "hint"}
+               "hint", "defaults"}
+DEFAULT_KEYS = {"label", "display", "target", "scale_min", "scale_max", "unit"}
 
 
 @pytest.fixture
@@ -60,7 +61,8 @@ def test_get_put_post_move_delete_reset_roundtrip(client):
     assert r.status_code == 200
     assert [w["key"] for w in r.json()["widgets"]] == ["time_used", "schedule_performance", "progress",
                                                        "milestones_met", "tasks_done", "days_left", "deadline",
-                                                       "start", "tasks_open", r.json()["widgets"][-1]["key"]]
+                                                       "start", "tasks_open", "supervisor_meetings",
+                                                       r.json()["widgets"][-1]["key"]]
     chapters = r.json()["widgets"][-1]  # reset keeps manual widgets with their values
     assert (chapters["label"], chapters["manual_value"], chapters["unit"]) == ("Chapters", 2, "chapters")
     assert widget(r.json(), "time_used")["label"] is None
@@ -115,10 +117,12 @@ def test_keys_pinned(client):
     body = client.get(URL).json()
     assert set(body) == {"dashboards"}
     d = body["dashboards"][0]
-    assert set(d) == {"kind", "name", "today", "widgets", "catalog"}
+    assert set(d) == {"kind", "name", "today", "widgets", "catalog", "plan_exists"}
     assert set(d["widgets"][0]) == WIDGET_KEYS
     assert set(d["widgets"][0]["value"]) == {"value", "n", "of", "text", "missing", "avg4"}
     assert set(d["widgets"][0]["hint"]) == {"en", "de"}
+    assert set(d["widgets"][0]["defaults"]) == DEFAULT_KEYS
+    assert isinstance(d["plan_exists"], bool)
     client.delete(f"{URL}/research/widgets/{d['widgets'][0]['id']}")
     catalog = client.get(URL + "/research").json()["catalog"]
     assert set(catalog[0]) == {"key", "title_en", "title_de", "dashboard_kind", "display", "unit", "hint"}
@@ -146,3 +150,83 @@ def test_empty_library_gives_zeros(client):
     assert (pace["value"], pace["avg4"], pace["text"]) == (0, 0, None)
     thesis_missing = [w["value"]["missing"] for w in client.get(URL + "/thesis").json()["widgets"]]
     assert set(thesis_missing) <= {None, "no_plan", "no_value", "no_dates", "no_target", "unknown"}
+
+
+def test_widgets_carry_their_defaults(client):
+    thesis = client.get(URL + "/thesis").json()
+    assert widget(thesis, "schedule_performance")["defaults"] == {
+        "label": None, "display": "gauge", "target": 100, "scale_min": 0, "scale_max": 150, "unit": "%"}
+    assert widget(thesis, "days_left")["defaults"] == {
+        "label": None, "display": "digital", "target": None, "scale_min": None, "scale_max": None,
+        "unit": {"en": "days", "de": "Tage"}}
+    r = client.post(URL + "/thesis/widgets", json={"manual": {"label": "Chapters", "unit": "chapters", "value": 2}})
+    manual = r.json()["widgets"][-1]
+    assert set(manual["defaults"]) == DEFAULT_KEYS and manual["defaults"]["label"] is None
+
+
+def test_reset_one_widget_restores_the_catalog_defaults(client):
+    thesis = client.get(URL + "/thesis").json()
+    spi = widget(thesis, "schedule_performance")
+    client.put(f"{URL}/thesis/widgets/{spi['id']}", json={"label": "SPI", "target": 90, "scale_max": 200,
+                                                          "display": "digital", "unit": "pts"})
+    r = client.post(f"{URL}/thesis/widgets/{spi['id']}/reset")
+    assert r.status_code == 200
+    w = widget(r.json(), "schedule_performance")
+    assert (w["label"], w["target"], w["scale_min"], w["scale_max"], w["display"], w["unit"]) == (
+        None, 100, 0, 150, "gauge", "%")
+    assert w["id"] == spi["id"] and w["position"] == spi["position"]
+    assert len(r.json()["widgets"]) == len(thesis["widgets"])
+
+
+def test_reset_one_widget_refusals(client):
+    thesis = client.get(URL + "/thesis").json()
+    r = client.post(URL + "/thesis/widgets", json={"manual": {"label": "Chapters", "unit": "chapters", "value": 2}})
+    mid = r.json()["widgets"][-1]["id"]
+    r = client.post(f"{URL}/thesis/widgets/{mid}/reset")
+    assert r.status_code == 422 and r.json()["detail"] == "Manual widgets have no defaults"
+    assert client.post(f"{URL}/thesis/widgets/9999/reset").status_code == 404
+    assert client.post(f"{URL}/nowhere/widgets/1/reset").status_code == 404
+    wid = widget(thesis, "start")["id"]
+    assert client.post(f"{URL}/thesis/widgets/{wid}/reset", headers={"Origin": "http://evil.example"}).status_code == 403
+
+
+def test_plan_exists_flag_and_lazy_plan_seeding(client):
+    body = client.get(URL).json()  # the first read seeds the plan as before
+    assert all(d["plan_exists"] is True for d in body["dashboards"])
+    assert client.get("/api/v1/plan").json()["tasks"]
+
+
+def test_plan_exists_is_false_without_tasks_or_milestones(tmp_path):
+    settings = Settings(db_path=tmp_path / "t.db", cache_dir=tmp_path / "c", plan_today=TODAY,
+                        plan_seed_path=tmp_path / "missing.json")
+    c = TestClient(create_app(settings), base_url="http://127.0.0.1")
+    assert c.get(URL).json()["dashboards"][0]["plan_exists"] is False
+
+
+def test_meetings_readout_reads_project_data(client):
+    thesis = client.get(URL + "/thesis").json()
+    w = widget(thesis, "supervisor_meetings")  # a fresh database gets it, after tasks_open
+    assert [x["key"] for x in thesis["widgets"]][-2:] == ["tasks_open", "supervisor_meetings"]
+    assert w["value"]["missing"] == "no_value" and w["unit"] == {"en": "meetings", "de": "Termine"}
+    assert w["hint"] == {"en": "planned", "de": "geplant"}
+    client.put("/api/v1/project-data", json={"meetings_planned": 8})
+    assert widget(client.get(URL + "/thesis").json(), "supervisor_meetings")["value"]["value"] == 8
+
+
+def test_an_already_seeded_database_keeps_its_dashboards(tmp_path):
+    from thesis_agent.api.kpis import DEFAULT_LAYOUT, widget_defaults
+    from thesis_agent.store import panel
+    from thesis_agent.store.db import connect
+    from thesis_agent.store.migrations import apply_migrations
+    db = tmp_path / "t.db"
+    conn = connect(db)
+    apply_migrations(conn)
+    old = {"research": DEFAULT_LAYOUT["research"],
+           "thesis": [k for k in DEFAULT_LAYOUT["thesis"] if k != "supervisor_meetings"]}
+    panel.ensure_dashboards(conn, old, widget_defaults())
+    conn.close()
+    c = TestClient(create_app(Settings(db_path=db, cache_dir=tmp_path / "c", plan_today=TODAY)),
+                   base_url="http://127.0.0.1")
+    thesis = c.get(URL + "/thesis").json()
+    assert "supervisor_meetings" not in [w["key"] for w in thesis["widgets"]]
+    assert "supervisor_meetings" in [x["key"] for x in thesis["catalog"]]  # addable from the catalog
