@@ -59,7 +59,7 @@
   --panel-tasks-name-min: 10rem; --panel-tasks-name-max: 18rem; --panel-tasks-title-w: 18rem; --panel-plate-letter: 22px;
   --panel-agenda-row-min: 420px; --panel-agenda-bar-w: 56px;
   --panel-band: #dddcd6; --panel-tl-max: 1240px; --panel-tl-weeks: 1; --panel-tl-at: 1; --panel-tl-progress: 0; --panel-tl-today: 0;
-  --panel-tl-name-w: 19rem; --panel-tl-name-w-sm: 10.5rem; --panel-tl-week-w: 2.3rem; --panel-tl-row-h: 1.9rem; --panel-tl-ms-h: 2.8rem; --panel-tl-today-h: 1.4rem;
+  --panel-tl-name-w: 19rem; --panel-tl-name-w-sm: 10.5rem; --panel-tl-week-w: 2.3rem; --panel-tl-row-h: 1.9rem; --panel-tl-ms-h: 2.8rem; --panel-tl-today-h: 1.4rem; --panel-tl-handle-w: 6px; --panel-tl-done: 16px; --panel-tl-dialog-w: 40rem;
   --panel-tl-bar-h: .9rem; --panel-tl-bar-r: 4px; --panel-tl-pbar-h: 3px; --panel-tl-ms: 10px; --panel-tl-dash: 1.5px; --panel-tl-small-fs: 10px;
   --panel-tl-week-fs: 11px; --panel-tl-name-fs: 12.5px; --panel-tl-h-fs: 15px; --panel-tl-title-fs: 26px; --panel-tl-tip-w: 21rem;
   --panel-tl-sw-w: 22px; --panel-tl-sw-h: 10px; --panel-tl-plate-r: 6px; --panel-tl-pat-o: .55; --panel-tl-pat-line: 1.5px; --panel-tl-pat-thin: 1px;
