@@ -51,6 +51,11 @@ export function ddmm(iso) {
   const m = ISO.exec(iso || "");
   return m ? m[3] + "." + m[2] + "." : "–";
 }
+// "05.10" (the week row, as in the owner's original: no trailing dot)
+export function dayMonth(iso) {
+  const m = ISO.exec(iso || "");
+  return m ? m[3] + "." + m[2] : "–";
+}
 export function ddmmyyyy(iso) {
   const m = ISO.exec(iso || "");
   return m ? m[3] + "." + m[2] + "." + m[1] : "–";
@@ -65,6 +70,15 @@ export function taskWeeks(settings, t) {
   const a = clamp(weekOf(settings.start, t.start));
   return [a, Math.max(a, clamp(weekOf(settings.start, t.end || t.start)))];
 }
+
+// The project week of a day when it lies inside the plan (1..weeks), else null.
+export function planWeek(settings, iso) {
+  const k = weekOf(settings.start, iso);
+  return k >= 1 && k <= settings.weeks ? k : null;
+}
+
+// Whether a task's whole period lies inside the plan (bars are clamped to the plan; the texts say so instead).
+export const taskInPlan = (settings, t) => planWeek(settings, t.start) !== null && planWeek(settings, t.end || t.start) !== null;
 
 // The plan's work packages (kind "plan") in phase order, then in their own order. Free tasks stay out.
 export function planTasks(plan) {
@@ -124,10 +138,26 @@ export function textOf(obj, field, lang) {
 
 const percent = (n, lang) => (lang === "de" ? n + " %" : n + "%");
 
-// "W1–2 · 05.10. bis 16.10." (the period of a work package, as in the owner's plan)
+// "W1–2 · 05.10. bis 16.10." (the period of a work package, as in the owner's plan); a period that reaches
+// outside the plan shows its real dates and says so, never a clamped week number.
 export function taskPeriod(settings, t, lang) {
+  const dates = ddmm(t.start) + " " + tlw("to", lang) + " " + ddmm(t.end || t.start);
+  if (!taskInPlan(settings, t)) return dates + " · " + tlw("outside", lang);
   const [a, b] = taskWeeks(settings, t);
-  return weekRange(a, b, tlw("w", lang)) + " · " + ddmm(t.start) + " " + tlw("to", lang) + " " + ddmm(t.end || t.start);
+  return weekRange(a, b, tlw("w", lang)) + " · " + dates;
+}
+
+// The week of a task in the tables: "W1–2", or "outside the plan".
+export function taskWeekText(settings, t, lang) {
+  if (!taskInPlan(settings, t)) return tlw("outside", lang);
+  const [a, b] = taskWeeks(settings, t);
+  return weekRange(a, b, tlw("w", lang));
+}
+
+// The week of a milestone in the tables: "W2", or "outside the plan".
+export function milestoneWeekText(settings, m, lang) {
+  const k = planWeek(settings, m.date);
+  return k === null ? tlw("outside", lang) : tlw("w", lang) + k;
 }
 
 // "Fr., 16.10.2026"
@@ -145,9 +175,12 @@ export function taskTip(settings, t, lang) {
   };
 }
 
+// "Fr., 16.10.2026 (Ende W2)" on a Friday, else "Mi., 14.10.2026 (W2)"; outside the plan: "... · outside the plan".
 export function milestoneTip(settings, m, lang) {
-  const k = weekOf(settings.start, m.date);
-  let period = dayDate(m.date, lang) + " (" + tlw("endOf", lang) + " " + tlw("w", lang) + k + ")";
+  const k = planWeek(settings, m.date);
+  let period = dayDate(m.date, lang);
+  if (k === null) period += " · " + tlw("outside", lang);
+  else period += " (" + (weekday(m.date) === 5 ? tlw("endOf", lang) + " " : "") + tlw("w", lang) + k + ")";
   if (m.done) period += " · " + tlw("reached", lang);
   return { title: m.code + " · " + textOf(m, "name", lang), period, result: textOf(m, "result", lang) };
 }

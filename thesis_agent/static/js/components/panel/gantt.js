@@ -9,7 +9,7 @@
 // them); the arithmetic lives in plan-calc.js (the PDF export, PL5, reuses it).
 import { el } from "../el.js";
 import { setTip } from "./gantt-tip.js";
-import { ddmm, milestoneTip, monthSpans, patternOf, phaseSpan, planTasks, taskTip, taskWeeks, textOf, tipLabel,
+import { ddmm, dayMonth, milestoneTip, monthSpans, patternOf, phaseSpan, planTasks, taskTip, taskWeeks, textOf, tipLabel,
   tlw, todayShare, weekMonday, weekOf, isoWeek, monthText } from "./plan-calc.js";
 
 const span = (node, a, b) => { node.style.gridColumn = a + " / " + (b + 1); return node; };
@@ -75,7 +75,7 @@ export function ganttChart(plan, { lang, today }) {
     const mon = weekMonday(st.start, k);
     const c = span(el("span", "tl-week"), k, k);
     c.dataset.week = String(k);
-    c.append(el("b", "tl-wn", w + k), el("span", "tl-wd", ddmm(mon)), el("span", "tl-kw", tlw("cw", lang) + isoWeek(mon)));
+    c.append(el("b", "tl-wn", w + k), el("span", "tl-wd", dayMonth(mon)), el("span", "tl-kw", tlw("cw", lang) + isoWeek(mon)));
     weekCells.push(c);
   }
   const weekRow = row("tl-row-week", [el("span", "tl-colhead", tlw("colPackage", lang))], weekCells);

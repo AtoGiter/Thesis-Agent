@@ -349,6 +349,7 @@ export const TIMELINE_WORDS = {
   to: { en: "to", de: "bis" },
   endOf: { en: "end of", de: "Ende" },
   reached: { en: "reached", de: "erreicht" },
+  outside: { en: "outside the plan", de: "außerhalb des Plans" },
   week: { en: "week", de: "Woche" },
   weeks: { en: "weeks", de: "Wochen" },
   today: { en: "Today", de: "Heute" },

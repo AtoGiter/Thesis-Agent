@@ -458,7 +458,7 @@ body:has(.tl-page) main { max-width: var(--panel-tl-max); }  /* the chart gets t
   text-transform: uppercase; color: var(--panel-ink-2); white-space: nowrap; overflow: hidden; }
 .tl-row-week .tl-track { border-bottom: var(--border-width) solid var(--panel-line); align-items: stretch; }
 .tl-colhead { font-size: var(--panel-dash-hint-fs); color: var(--panel-ink-2); }
-.tl-week { display: flex; flex-direction: column; align-items: center; padding: var(--space-2) 0 var(--space-3); font-size: var(--panel-tl-small-fs);
+.tl-week { display: flex; flex-direction: column; align-items: center; padding: var(--space-2) 0 calc(var(--space-3) + var(--panel-tl-today-h)); font-size: var(--panel-tl-small-fs);
   line-height: var(--line-height-tight); color: var(--panel-ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
 .tl-wn { font-size: var(--panel-tl-week-fs); font-weight: var(--panel-dash-weight); color: var(--panel-ink); }
 .tl-row-ms .tl-track { min-height: var(--panel-tl-ms-h); border-bottom: var(--border-width) solid var(--panel-line); }
@@ -496,7 +496,8 @@ body:has(.tl-page) main { max-width: var(--panel-tl-max); }  /* the chart gets t
 .tl-today { position: absolute; z-index: 2; top: 0; bottom: 0; width: 0; pointer-events: none;
   left: calc(var(--panel-tl-name-w) + (var(--panel-full) - var(--panel-tl-name-w)) * var(--panel-tl-today));
   border-left: var(--panel-tl-dash) dashed var(--panel-accent); }
-.tl-today-label { position: absolute; top: var(--space-1); left: var(--space-2); padding: var(--space-1) var(--space-2); border-radius: var(--panel-tl-bar-r);
+/* the label sits in a strip kept free at the foot of the week row, above the line: it never covers a milestone */
+.tl-today-label { position: absolute; bottom: calc(var(--panel-full) + var(--space-1)); left: var(--space-2); padding: var(--space-1) var(--space-2); border-radius: var(--panel-tl-bar-r);
   background: var(--panel-accent); color: var(--panel-btn-base); font-size: var(--panel-tl-small-fs); font-weight: var(--panel-dash-weight);
   white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tl-bar:focus-visible, .tl-ms:focus-visible, .tl-lang-btn:focus-visible { outline: var(--focus-width) solid var(--panel-accent); outline-offset: var(--focus-offset); }

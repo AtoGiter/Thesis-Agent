@@ -243,7 +243,7 @@ def test_gantt_has_21_week_columns_month_labels_and_week_headers(browser, base):
         cell = f".tl-row-week .tl-week[data-week='{k}']"
         mon = week_monday(start, k)
         assert pg.inner_text(cell + " .tl-wn").strip() == f"W{k}"
-        assert pg.inner_text(cell + " .tl-wd").strip() == ddmm(mon)
+        assert pg.inner_text(cell + " .tl-wd").strip() == mon.strftime("%d.%m")  # "05.10", no trailing dot
         assert pg.inner_text(cell + " .tl-kw").strip() == f"CW{iso_week(mon)}"
     assert texts(pg, ".tl-row-month .tl-month") == ["Oct 2026", "Nov 2026", "Dec 2026", "Jan 2027", "Feb 2027"]
     spans = pg.eval_on_selector_all(".tl-row-month .tl-month", "es => es.map(e => [Number(e.dataset.from), Number(e.dataset.to)])")
@@ -416,6 +416,77 @@ def test_today_marker_position_for_a_given_date_and_hidden_outside_the_plan(brow
     switch(pg, "de")
     assert pg.inner_text(".tl-today-label").strip() == "Heute 09.11."
     assert real_problems(pg) == [] and real_problems(pg2) == []
+
+
+def _overlap(a, b):
+    return a["x"] < b["x"] + b["width"] and b["x"] < a["x"] + a["width"] and \
+        a["y"] < b["y"] + b["height"] and b["y"] < a["y"] + a["height"]
+
+
+def test_today_label_does_not_hide_a_milestone_diamond(browser, base):
+    # PL3 review: on Monday 12.10.2026 (W2) the label sat on M1 (Friday of W2)
+    pg = open_page(browser, base, api_plan(), clock=datetime(2026, 10, 12, 9, 0))
+    label = box_of(pg, ".tl-today-label")
+    week_row = box_of(pg, ".tl-row-week")
+    ms_row = box_of(pg, ".tl-row-ms")
+    for code in ("M1",):
+        mark = box_of(pg, f".tl-ms[data-code='{code}'] .tl-ms-mark")
+        code_box = box_of(pg, f".tl-ms[data-code='{code}'] .tl-ms-code")
+        assert not _overlap(label, mark) and not _overlap(label, code_box), (label, mark)
+    # the label sits in the week header row, above the dashed line (which starts at the milestone row)
+    assert label["y"] >= week_row["y"] - 0.5 and label["y"] + label["height"] <= ms_row["y"] + 0.5
+    # and it covers none of the week row's texts
+    for sel in (".tl-wn", ".tl-wd", ".tl-kw"):
+        for k in (1, 2, 3):
+            assert not _overlap(label, box_of(pg, f".tl-week[data-week='{k}'] {sel}")), (sel, k)
+    line = box_of(pg, ".tl-today")
+    assert abs(label["x"] - line["x"]) < 12
+    # M1 is still clickable where it is drawn
+    m = box_of(pg, ".tl-ms[data-code='M1'] .tl-ms-mark")
+    hit = pg.evaluate(f"document.elementFromPoint({m['x'] + m['width'] / 2}, {m['y'] + m['height'] / 2}).closest('.tl-ms')?.dataset.code")
+    assert hit == "M1"
+    assert real_problems(pg) == []
+
+
+def test_out_of_plan_dates_are_clamped_in_bars_and_milestones_and_said_plainly_in_tooltips(browser, base):
+    plan = api_plan()
+    a1 = next(t for t in plan["tasks"] if t["code"] == "A1")
+    a1["start"] = "2026-09-21"  # two weeks before the plan start
+    f4 = next(t for t in plan["tasks"] if t["code"] == "F4")
+    f4["end"] = "2027-03-12"  # two weeks after the last plan week
+    m7 = next(m for m in plan["milestones"] if m["code"] == "M7")
+    m7["date"] = "2027-03-12"
+    pg = open_page(browser, base, plan)
+    assert pg.get_attribute(".tl-bar[data-code='A1']", "data-from") == "1"
+    assert pg.get_attribute(".tl-bar[data-code='F4']", "data-to") == "21"
+    assert pg.get_attribute(".tl-ms-cell:has(.tl-ms[data-code='M7'])", "data-week") == "21"
+    pg.locator(".tl-bar[data-code='A1']").click()
+    tip = _tip(pg)
+    assert tip["period"] == "21.09. to 16.10. · outside the plan · 100%", tip
+    pg.locator(".tl-ms[data-code='M7']").click()
+    tip = _tip(pg)
+    assert tip["period"] == "Fri, 12.03.2027 · outside the plan", tip
+    assert "W23" not in pg.get_attribute(".tl-ms[data-code='M7']", "aria-label")
+    # the tables say the same (no clamped or impossible week numbers)
+    assert "outside the plan" in pg.inner_text(".tl-t-ms tr[data-code='M7']")
+    assert "outside the plan" in pg.inner_text(".tl-t-wp tr[data-code='A1']")
+    switch(pg, "de")
+    pg.locator(".tl-bar[data-code='F4']").click()
+    assert "außerhalb des Plans" in _tip(pg)["period"]
+    assert real_problems(pg) == []
+
+
+def test_milestone_period_says_end_of_week_only_on_a_friday(browser, base):
+    plan = api_plan()
+    m2 = next(m for m in plan["milestones"] if m["code"] == "M2")
+    m2["date"] = "2026-11-25"  # a Wednesday in W8
+    pg = open_page(browser, base, plan)
+    assert pg.get_attribute(".tl-ms[data-code='M2']", "aria-label").startswith("M2 · Method chosen. Wed, 25.11.2026 (W8). ")
+    assert pg.get_attribute(".tl-ms[data-code='M1']", "aria-label").startswith("M1 · ") and \
+        "Fri, 16.10.2026 (end of W2)" in pg.get_attribute(".tl-ms[data-code='M1']", "aria-label")
+    switch(pg, "de")
+    assert "Mi., 25.11.2026 (W8)" in pg.get_attribute(".tl-ms[data-code='M2']", "aria-label")
+    assert real_problems(pg) == []
 
 
 def _tip(pg):

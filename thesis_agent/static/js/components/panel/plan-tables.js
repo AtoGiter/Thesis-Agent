@@ -3,7 +3,7 @@
 // (Nr., Arbeitspaket, Zeitraum, Ergebnis; grouped by phase), in the plan's language. Plain DOM, textContent only;
 // the PDF export (PL5) can build the same tables from the same helpers.
 import { el } from "../el.js";
-import { dayDate, ddmm, phaseSpan, planTasks, taskWeeks, textOf, tlw, weekOf, weekRange, weeksText } from "./plan-calc.js";
+import { dayDate, ddmm, milestoneWeekText, phaseSpan, planTasks, taskWeekText, textOf, tlw, weekRange, weeksText } from "./plan-calc.js";
 
 const ENDS = /[.!?…:]$/;
 const sentence = (text) => (text && !ENDS.test(text) ? text + "." : text);
@@ -55,7 +55,7 @@ export function milestonesTable(plan, lang) {
     const result = textOf(m, "result", lang);
     if (result) what.append(document.createTextNode(" " + sentence(result)));
     tr.append(cell(m.code, "tl-t-code"), cell(dayDate(m.date, lang), "tl-t-date"),
-      cell(tlw("w", lang) + weekOf(st.start, m.date), "tl-t-code"), what);
+      cell(milestoneWeekText(st, m, lang), "tl-t-code"), what);
     tbody.append(tr);
   }
   return t;
@@ -94,11 +94,10 @@ export function packagesTable(plan, lang) {
     group.append(th);
     tbody.append(group);
     for (const task of tasks.filter((x) => x.phase === p.code)) {
-      const [a, b] = taskWeeks(st, task);
       const tr = el("tr");
       tr.dataset.code = task.code;
       const when = el("td", "tl-t-when");
-      when.append(el("span", "tl-t-weeks", weekRange(a, b, tlw("w", lang))), el("br"),
+      when.append(el("span", "tl-t-weeks", taskWeekText(st, task, lang)), el("br"),
         el("span", "tl-t-dates", ddmm(task.start) + " " + tlw("to", lang) + " " + ddmm(task.end || task.start)));
       tr.append(cell(task.code, "tl-t-code"), cell(textOf(task, "name", lang), "tl-t-name"), when,
         cell(textOf(task, "result", lang), "tl-t-result"));
