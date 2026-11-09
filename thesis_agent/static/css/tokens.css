@@ -52,6 +52,8 @@
   --panel-dash-numeral-fs: 28px; --panel-dash-runit-fs: 12px; --panel-dash-title-fs: 13px; --panel-dash-hint-fs: 12px;
   --panel-dash-group-fs: 11px; --panel-dash-caps: .2em; --panel-dash-icon: 18px; --panel-dash-sym: 22px;
   --panel-dash-label-max: 14rem; --panel-dash-text-min: 6rem; --panel-dash-label-lines: 2; --panel-dash-fit: 1;
+  --panel-backdrop: var(--backdrop); --panel-dash-input-w: 6.5rem; --panel-dash-field-min: 13rem;
+  --panel-dash-dialog-w: 34rem; --panel-dash-dialog-max-h: 85vh; --panel-dash-name-w: 15rem;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {

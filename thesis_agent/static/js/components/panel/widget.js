@@ -44,7 +44,10 @@ export function reason(w, lang = pageLang()) {
   return pick(Object.hasOwn(MISSING_WORDS, code) ? MISSING_WORDS[code] : MISSING_FALLBACK, lang);
 }
 
-export function hint(w, lang = pageLang()) { return reason(w, lang) || pick(w.hint, lang); }
+// The one-line hint: the missing-input reason, else the catalog hint, else a manual widget's note (the owner's data).
+export function hint(w, lang = pageLang()) {
+  return reason(w, lang) || pick(w.hint, lang) || (w.manual_note ? String(w.manual_note) : "");
+}
 
 // The card: title and one-line hint (the reason, italic, when an input is missing); dimmed by opacity only.
 export function card(w, display, lang = pageLang()) {

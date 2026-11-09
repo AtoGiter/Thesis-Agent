@@ -32,6 +32,7 @@ export const get = (path) => request("GET", path);
 export const post = (path, body) => request("POST", path, body);
 export const put = (path, body) => request("PUT", path, body);
 export const patch = (path, body) => request("PATCH", path, body);
+export const del = (path) => request("DELETE", path);
 
 // POST JSON, get a file back: { blob, filename, skipped, exported }: skipped is the list of paper ids left out, exported the count the server wrote.
 export async function postFile(path, body) {

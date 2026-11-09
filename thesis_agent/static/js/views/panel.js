@@ -187,7 +187,7 @@ export function panelView() {
   // ---- dashboard: one at a time, a two-way switch (magnifier = Research, book = Thesis), open-full-page ----
   const dashboard = el("section", "panel-dashboard");
   dashboard.setAttribute("aria-label", CONTROL_WORDS.dashboard[pageLang()]);
-  const board = dashboardBoard(() => homeKind, { all: true });
+  const board = dashboardBoard(() => homeKind, { all: true, projectOpen: false });
   const dashSwitch = el("div", "dash-switch");
   dashSwitch.setAttribute("role", "group");
   dashSwitch.dataset.tipEn = CONTROL_WORDS.dashboard.en;  // a name only (retitled with the page language); the
@@ -213,7 +213,9 @@ export function panelView() {
   }
   showKind();
   const dashBar = el("div", "dash-bar");
-  dashBar.append(dashSwitch, open);
+  const dashEnd = el("div", "dash-bar-end");
+  dashEnd.append(board.pencil, open);  // the pencil toggles edit mode (task D3)
+  dashBar.append(dashSwitch, dashEnd);
   dashboard.append(dashBar, board.root);
 
   // ---- the cabinet ----

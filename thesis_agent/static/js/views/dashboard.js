@@ -3,7 +3,7 @@
 // gets focus and after a job finishes (the job bar's `jobsFinished` in store.js), and redraws when the page
 // language changes. The home page uses it for its bottom area; `dashboardView` is the full page
 // (#/dashboard/research, #/dashboard/thesis). Words are allowed inside the widgets; the rest stays symbols.
-import { get } from "../api.js";
+import { del, get, post, put } from "../api.js";
 import { el } from "../components/el.js";
 import { errorLine } from "../components/panel/sym.js";
 import { icon } from "../components/panel/icons.js";
@@ -14,35 +14,74 @@ import { panelNav } from "../components/panel/nav.js";
 import { gauge } from "../components/panel/gauge.js";
 import { readout } from "../components/panel/readout.js";
 import { isNum, word } from "../components/panel/widget.js";
+import { editStrip, editToggle, plain } from "../components/panel/edit-bar.js";
+import { isManual, manualInline, widgetControls } from "../components/panel/widget-editor.js";
+import { openCatalog } from "../components/panel/catalog-dialog.js";
+import { fieldLabel, projectCard } from "../components/panel/project-data.js";
 import { subscribe, state } from "../store.js";
 import { toggleTheme } from "../theme.js";
 
 export const KINDS = ["research", "thesis"];
 const API = "/api/v1/dashboards";
-const OFFLINE = { en: "Could not reach the server. Is the app still running?",
-  de: "Der Server ist nicht erreichbar. Läuft die App noch?" };
-const SERVER_ERROR = { en: "Something went wrong. Please try again.", de: "Etwas ist schiefgegangen. Bitte erneut versuchen." };
-
-function plain(e, lang) {
-  if (e.status === undefined) return OFFLINE[lang];
-  return e.status >= 500 ? SERVER_ERROR[lang] : e.message;
-}
+const PLAN_API = "/api/v1/plan";
 
 // `getKind()`: which dashboard to show. `all`: load both with one GET (the home page switches without a request).
-export function dashboardBoard(getKind, { all = false } = {}) {
+// `projectOpen`: whether the Project data card (Thesis only) starts unfolded.
+// Edit mode (task D3): `pencil` is the symbol button that toggles it; the host puts it in its bar. While editing,
+// a strip (add widget, reset dashboard) and per-widget controls show; every change is one request whose answer
+// (the whole dashboard) is drawn at once; a failure redraws the last good state (rollback) with a plain message.
+export function dashboardBoard(getKind, { all = false, projectOpen = true } = {}) {
   const root = el("div", "dash-board");
+  const stripHost = el("div", "dash-strip-host");
+  const projectHost = el("div", "dash-project-host");
+  const widgetsHost = el("div", "dash-widgets");
+  root.append(stripHost, projectHost, widgetsHost);
   const data = {};
   const last = new Map();  // widget id -> the number shown, so a fresh value counts up from there
+  const msgs = new Map();  // widget id -> the plain message of its last failed save
   let error = null;
   let drawn = null;
+  let stripDrawn = null;
+  let stripMsg = null;
   let stops = [];
   let seq = 0;
+  let editing = false;
+  let planState = "unknown";  // "yes" | "no" | "unknown": does a thesis plan exist (its dates win)?
+  let planAsked = false;
+  let projectAsked = false;
+  let dialog = null;
+  let chain = Promise.resolve();
+  let alive = true;
   const note = el("p", "dash-note");
   note.setAttribute("role", "status");
+
+  const pencil = editToggle(() => {
+    editing = !editing;
+    pencil.set(editing);
+    if (!editing && dialog) dialog.close();
+    draw(true);
+  });
+  const project = projectCard({ open: projectOpen, onChange: () => { load(); if (editing) draw(true); } });
+
+  const needsPlan = () => editing || getKind() === "thesis";
+
+  async function askPlan() {
+    planAsked = true;
+    let next;
+    try {
+      const plan = await get(PLAN_API);
+      next = plan && plan.settings && plan.settings.start ? "yes" : "no";
+    } catch (e) {
+      next = e.status === undefined ? "unknown" : "no";  // the server answered: no readable plan
+    }
+    if (!alive) return;
+    if (next !== planState) { planState = next; draw(true); }
+  }
 
   async function load() {
     const mine = ++seq;
     const kind = getKind();
+    if (needsPlan()) askPlan();
     try {
       if (all) {
         const body = await get(API);
@@ -62,27 +101,149 @@ export function dashboardBoard(getKind, { all = false } = {}) {
     root.dataset.ready = "1";
   }
 
-  function group(name, widgets, lang) {
+  // One write at a time, in order. The answer is the whole dashboard; a load in flight is outdated by it.
+  function queue(job) {
+    chain = chain.then(job, job);
+    return chain;
+  }
+
+  function write(request, w) {
+    return queue(async () => {
+      seq += 1;
+      try {
+        const d = await request();
+        if (!alive) return false;
+        data[d.kind] = d;
+        if (w) msgs.delete(w.id); else stripMsg = null;
+        error = null;
+        draw(true);
+        return true;
+      } catch (e) {
+        if (!alive) return false;
+        if (w) msgs.set(w.id, plain(e, pageLang())); else stripMsg = plain(e, pageLang());
+        draw(true);  // the last good state again: the inputs show the stored values
+        return false;
+      }
+    });
+  }
+
+  function addFromDialog(body) {
+    return queue(async () => {
+      seq += 1;
+      try {
+        const d = await post(API + "/" + getKind() + "/widgets", body);
+        if (!alive) return null;
+        data[d.kind] = d;
+        draw(true);
+        return null;
+      } catch (e) {
+        return plain(e, pageLang());
+      }
+    });
+  }
+
+  function openAdd(opener) {
+    const d = data[getKind()];
+    if (!d || dialog) return;
+    dialog = openCatalog({ dashboard: d, lang: pageLang(), opener,
+      onAddKey: (key) => addFromDialog({ key }), onAddManual: (manual) => addFromDialog({ manual }) });
+    dialog.addEventListener("close", () => { dialog = null; });
+  }
+
+  function context(kind, lang) {
+    const base = API + "/" + kind + "/widgets/";
+    return {
+      lang,
+      planState,
+      projectFields: project.fields(),
+      fieldLabel: (f) => fieldLabel(f, lang),
+      save: (w, patch) => write(() => put(base + w.id, patch), w),
+      move: (w, delta) => write(() => post(base + w.id + "/move", { delta }), w),
+      remove: (w) => write(() => del(base + w.id), w),
+      fail: (w, text) => { msgs.set(w.id, text); draw(true); },
+    };
+  }
+
+  // Pointer drag (edit mode): drop a widget on another one; the moves are the same one-step moves the buttons
+  // make (the keyboard path), sent one after another.
+  let dragged = null;
+  function dragging(cell, card, w, shown, ctx) {
+    card.draggable = true;
+    card.addEventListener("dragstart", (ev) => {
+      dragged = w.id;
+      ev.dataTransfer.effectAllowed = "move";
+      ev.dataTransfer.setData("text/plain", String(w.id));
+    });
+    card.addEventListener("dragend", () => { dragged = null; });
+    cell.addEventListener("dragover", (ev) => { if (dragged !== null && dragged !== w.id) ev.preventDefault(); });
+    cell.addEventListener("drop", (ev) => {
+      ev.preventDefault();
+      const from = shown.findIndex((x) => x.id === dragged), to = shown.findIndex((x) => x.id === w.id);
+      const src = shown[from];
+      dragged = null;
+      if (from < 0 || to < 0 || from === to) return;
+      const delta = to > from ? 1 : -1;
+      for (let i = 0; i < Math.abs(to - from); i += 1) ctx.move(src, delta);
+    });
+  }
+
+  function group(name, widgets, lang, shown, ctx) {
     const g = el("section", "dash-group");
     g.dataset.group = name;
     const grid = el("div", "dash-grid dash-grid-" + name);
     for (const w of widgets) {
       const made = w.display === "gauge" ? gauge(w, { lang, from: last.get(w.id) }) : readout(w, { lang });
       stops.push(made.stop);
-      grid.append(made.root);
+      const cell = el("div", "dash-cell");
+      cell.dataset.key = w.key;
+      cell.dataset.id = String(w.id);
+      cell.append(made.root);
+      if (isManual(w)) cell.append(manualInline(w, ctx));
+      if (editing) {
+        cell.append(widgetControls(w, ctx));
+        dragging(cell, made.root, w, shown, ctx);
+      }
+      if (msgs.has(w.id)) {
+        const m = errorLine(msgs.get(w.id), "dash-msg");
+        m.setAttribute("role", "alert");
+        cell.append(m);
+      }
+      grid.append(cell);
       if (isNum(w.value && w.value.value)) last.set(w.id, w.value.value);
     }
     g.append(el("h3", "dash-group-title", word(name, lang)), grid);
     return g;
   }
 
-  function draw() {
+  function draw(force = false) {
     const kind = getKind();
     const lang = pageLang();
     const d = data[kind];
-    const key = kind + "|" + lang + "|" + (d ? JSON.stringify(d) : "") + "|" + (d ? "" : error ? "e" + error.message : "");
+    if (needsPlan() && !planAsked) askPlan();
+    if ((editing || kind === "thesis") && !projectAsked) {
+      projectAsked = true;
+      project.load().then(() => { if (alive && editing) draw(true); });
+    }
     root.dataset.kind = kind;
-    if (key !== drawn) { drawn = key; build(d, lang); }
+    root.classList.toggle("editing", editing);
+    const fields = project.fields();
+    const key = [kind, lang, d ? JSON.stringify(d) : "", d ? "" : error ? "e" + error.message : "", editing, planState,
+      fields ? fields.map((f) => f.key + ":" + f.label).join(",") : "", JSON.stringify([...msgs])].join("|");
+    if (force || key !== drawn) { drawn = key; build(d, lang, kind); }
+    // the strip: only rebuilt when its words change (an open confirmation step survives other saves)
+    const stripKey = editing && d ? lang + "|" + kind + "|" + (stripMsg || "") : "";
+    if (stripKey !== stripDrawn) {
+      stripDrawn = stripKey;
+      stripHost.replaceChildren(...(stripKey ? [editStrip({ lang, message: stripMsg, onAdd: openAdd,
+        onReset: () => write(() => post(API + "/" + kind + "/reset")) })] : []));
+    }
+    // the Project data card belongs to the Thesis dashboard
+    if (kind === "thesis") {
+      if (project.root.parentNode !== projectHost) projectHost.replaceChildren(project.root);
+      project.update(lang, planState);
+    } else if (projectHost.firstChild) {
+      projectHost.replaceChildren();
+    }
     // a failed refresh keeps the numbers already shown and says so; the next focus retries
     const failed = !!(d && error);
     if (failed && !note.isConnected) root.prepend(note);
@@ -90,21 +251,27 @@ export function dashboardBoard(getKind, { all = false } = {}) {
     note.textContent = word("refreshFailed", lang);
   }
 
-  function build(d, lang) {
+  function build(d, lang, kind) {
     stops.forEach((s) => s());
     stops = [];
+    const focused = widgetsHost.contains(document.activeElement) ? document.activeElement.dataset.fid : null;
     if (!d) {
-      root.replaceChildren(...(error ? [errorLine(word("loadFailed", lang) + ": " + plain(error, lang), "dash-error")] : []));
+      widgetsHost.replaceChildren(...(error ? [errorLine(word("loadFailed", lang) + ": " + plain(error, lang), "dash-error")] : []));
       return;
     }
     const shown = (d.widgets || []).filter((w) => w.visible);
     const gauges = shown.filter((w) => w.display === "gauge");
     const reads = shown.filter((w) => w.display !== "gauge");
+    const ctx = context(kind, lang);
     const parts = [];
-    if (gauges.length) parts.push(group("gauges", gauges, lang));
-    if (reads.length) parts.push(group("readouts", reads, lang));
+    if (gauges.length) parts.push(group("gauges", gauges, lang, shown, ctx));
+    if (reads.length) parts.push(group("readouts", reads, lang, shown, ctx));
     if (!parts.length) parts.push(el("p", "dash-empty", word("empty", lang)));
-    root.replaceChildren(...parts);
+    widgetsHost.replaceChildren(...parts);
+    if (focused) {
+      const again = widgetsHost.querySelector(`[data-fid="${CSS.escape(focused)}"]`);
+      if (again) again.focus();
+    }
   }
 
   // refresh: window focus, a finished job, a language change
@@ -118,10 +285,13 @@ export function dashboardBoard(getKind, { all = false } = {}) {
   load();
   return {
     root,
+    pencil: pencil.root,
     load,
     draw,
     destroy() {
+      alive = false;
       seq += 1;
+      if (dialog) dialog.close();
       window.removeEventListener("focus", onFocus);
       unsubscribe();
       langWatch.disconnect();
@@ -158,8 +328,10 @@ export function dashboardView(params = {}) {
   heading.append(sym, name);
   const langWatch = new MutationObserver(() => { name.textContent = words[pageLang()]; });
   langWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
+  const head = el("div", "dash-page-head");
+  head.append(heading, board.pencil);
   const cab = el("div", "panel-cab dash-cab");
-  cab.append(heading, board.root);
+  cab.append(head, board.root);
   page.append(tools, cab);
   app.replaceChildren(page);
   return () => {
