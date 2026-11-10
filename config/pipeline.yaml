@@ -1,0 +1,36 @@
+# How the agent reads papers. Edited by hand; restart the app after a change.
+# A THESIS_... environment variable (for example THESIS_MAX_PAGES) or a line in .env wins over this file.
+
+# Which model backend to use. "ollama" runs on this computer.
+provider: ollama
+
+# Model name (see: ollama list). null means you choose it in the app or with --model.
+model: null
+
+# true lets models such as qwen3 "think" before answering. Much slower; keep false.
+think: false
+
+# Seconds one model call may take before it is given up.
+timeout_s: 1200
+
+# How much text the model can read at once (tokens).
+num_ctx: 16384
+
+# Characters of paper text sent per model call (at least 1000).
+chunk_chars: 12000
+
+# Papers with more pages than this (books) are skipped and reported, not read.
+max_pages: 80
+
+# Thinking ("think with me"): questions the rules cannot answer, or that compare or count across papers, go to
+# a model with your stored results as the only material. Replies are labelled "Brainstorm, not verified".
+thinking_enabled: true
+
+# Provider and model for thinking. null means the provider and model above (for the model: else the one chosen
+# on the page). A remote or paid provider stays refused for unreviewed or confidential papers and while
+# monthly_cap_eur is 0 (see ARCHITECTURE.md, "Plug in a paid model for thinking").
+thinking_provider: null
+thinking_model: null
+
+# Most characters of stored results sent with one question (at least 1000).
+thinking_max_context_chars: 24000

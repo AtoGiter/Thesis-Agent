@@ -1,0 +1,122 @@
+/* Design tokens: every colour, size, radius, font and spacing value lives here. */
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --text: #1b1f24; --muted: #5d6673; --line: #e2e6eb;
+  --accent: #1d5fd1; --accent-text: #ffffff;
+  --ok-bg: #e3f4e8; --ok-text: #14602b;
+  --warn-bg: #fdf0d5; --warn-text: #7a4d00;
+  --lock-bg: #fbe3e3; --lock-text: #8a1c1c;
+  --selected-mix: 9%;
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-size: 15px; --line-height: 1.5;
+  --fs-title: 22px; --fs-card: 24px; --fs-h2: 18px; --fs-small: 13px; --fs-tiny: 12px; --fs-quote: 14px;
+  --radius: 10px; --radius-sm: 8px; --radius-pill: 999px;
+  --space-1: 2px; --space-2: 4px; --space-3: 6px; --space-4: 8px; --space-5: 10px;
+  --space-6: 12px; --space-7: 14px; --space-8: 16px; --space-9: 20px; --space-10: 24px; --space-11: 28px; --space-12: 48px;
+  --content-width: 980px; --card-min: 130px; --input-min: 280px; --pick-width: 36px; --checkbox-size: 18px;
+  --focus-width: 2px; --focus-offset: 2px; --border-width: 1px; --quote-bar: 3px;
+  --pad-input-y: 9px; --pad-chip-x: 9px; --letter-spacing-caps: .04em; --opacity-disabled: .55;
+  --msg-min-height: 22px; --dialog-max-width: 420px; --line-height-tight: 1.2; --job-bar-min-height: 40px;
+  --shadow-dialog: 0 8px 28px rgba(0, 0, 0, .25);
+  --backdrop: rgba(0, 0, 0, .4);
+  --rec-bg: #c62828; --rec-text: #ffffff;
+  --sr-size: 1px; --mic-icon-size: 18px;
+  --panel-ink: #0b0c0e; --panel-ink-2: #55585e; --panel-surface: #efeeea; --panel-line: #cfcec9; --panel-edge: #767a80;
+  --panel-accent: #00568a; --panel-btn-face: #101114; --panel-btn-ink: #f4f3ef; --panel-btn-base: #f7f6f2;
+  --panel-stroke: 1.75; --panel-icon-sm: 18px; --panel-icon-md: 24px; --panel-icon-lg: 64px;
+  --panel-tip-gap: 10px; --panel-tip-edge: 8px; --panel-tip-pad-y: 7px; --panel-tip-pad-x: 12px; --panel-tip-radius: 8px;
+  --panel-tip-z: 50; --panel-fade: 180ms; --panel-tip-shift: 4px; --panel-tip-fs: 13px;
+  --panel-round: 50%; --panel-full: 100%; --panel-fr: 1fr; --panel-legend-max-h: 80vh;
+  --panel-radius: 10px; --panel-radius-lg: 16px; --panel-cell: 150px; --panel-btn-size: 36px;
+  --panel-opacity-dim: .55; --panel-shadow-tip: 0 8px 20px rgba(0, 0, 0, .45);
+  --panel-page: #dcdcd8; --panel-well: #e6e5e0; --panel-btn-face-2: #2c2e33;
+  --panel-accent-glow: color-mix(in srgb, var(--panel-accent) 35%, transparent);
+  --panel-accent-dim: color-mix(in srgb, var(--panel-accent) 12%, transparent);
+  --panel-glow: 0 0 16px var(--panel-accent-glow); --panel-glow-sm: 0 0 8px var(--panel-accent-glow);
+  --panel-shadow-cab: 0 30px 60px rgba(0, 0, 0, .12); --panel-shadow-knob: 0 10px 18px rgba(0, 0, 0, .35);
+  --panel-shadow-face: inset 0 -3px 6px rgba(0, 0, 0, .2), 0 2px 4px rgba(0, 0, 0, .35);
+  --panel-shadow-thumb: 0 3px 5px rgba(0, 0, 0, .45); --panel-shadow-talk: 0 14px 26px rgba(0, 0, 0, .35);
+  --panel-max: 1080px; --panel-cab-radius: 22px; --panel-cab-pad: 26px; --panel-gap: 18px; --panel-half: 50%;
+  --panel-br-size: 16px; --panel-br-inset: 10px; --panel-br-width: 1.5px; --panel-br-radius: 4px; --panel-br-opacity: .7;
+  --panel-plate-h: 38px; --panel-plate-w: 110px; --panel-plate-rule: 25%; --panel-cap-size: 18px;
+  --panel-knob-size: 190px; --panel-knob-base-inset: 48px; --panel-knob-cap-inset: 56px; --panel-knob-ring-r: 62px;
+  --panel-knob-label-r: 86px; --panel-knob-label: 22px; --panel-knob-detent: 5px; --panel-angle: 0deg;
+  --panel-mark-w: 3px; --panel-mark-h: 17px; --panel-mark-top: 6px; --panel-light-at: 35% 28%;
+  --panel-lever-w: 26px; --panel-lever-h: 52px; --panel-thumb-h: 20px; --panel-thumb-inset: 3px; --panel-thumb-on: 27px;
+  --panel-led: 6px; --panel-lever-sym: 22px;
+  --panel-dial: 300px; --panel-talk: 132px; --panel-face: 108px; --panel-face-icon: 38px; --panel-state-icon: 22px;
+  --panel-progress-w: 96px; --panel-progress-h: 4px;
+  --panel-press: .97; --panel-turn: 350ms; --panel-strip-min: 48px; --panel-agenda-min: 80px; --panel-dash-min: 120px;
+  --panel-dash-gauge-min: 180px; --panel-dash-read-min: 230px; --panel-dash-gauge-max: 170px; --panel-dash-read-h: 64px;
+  --panel-dash-arc: 5; --panel-dash-tick: 1; --panel-dash-needle: 1.4; --panel-dash-mark: 2; --panel-dash-weight: 600;
+  --panel-dash-num-fs: 17px; --panel-dash-unit-fs: 9px; --panel-dash-frac-fs: 7.5px; --panel-dash-end-fs: 6px;
+  --panel-dash-numeral-fs: 28px; --panel-dash-runit-fs: 12px; --panel-dash-title-fs: 13px; --panel-dash-hint-fs: 12px;
+  --panel-dash-group-fs: 11px; --panel-dash-caps: .2em; --panel-dash-icon: 18px; --panel-dash-sym: 22px;
+  --panel-dash-label-max: 14rem; --panel-dash-text-min: 6rem; --panel-dash-label-lines: 2; --panel-dash-fit: 1;
+  --panel-backdrop: var(--backdrop); --panel-dash-input-w: 6.5rem; --panel-dash-field-min: 13rem;
+  --panel-dash-dialog-w: 34rem; --panel-dash-dialog-max-h: 85vh; --panel-dash-name-w: 15rem;
+  --panel-task-progress: 0; --panel-pct: 1%; --panel-diamond: 9px; --panel-diamond-line: 1.5px; --panel-diamond-turn: 45deg;
+  --panel-tasks-kpi-min: 128px; --panel-tasks-range-w: 76px; --panel-tasks-num-w: 3.75rem; --panel-tasks-notes-w: 8.5rem;
+  --panel-tasks-name-min: 10rem; --panel-tasks-name-max: 18rem; --panel-tasks-title-w: 18rem; --panel-plate-letter: 22px;
+  --panel-agenda-row-min: 420px; --panel-agenda-bar-w: 56px;
+  --panel-band: #dddcd6; --panel-tl-max: 1240px; --panel-tl-weeks: 1; --panel-tl-at: 1; --panel-tl-progress: 0; --panel-tl-today: 0;
+  --panel-tl-name-w: 19rem; --panel-tl-name-w-sm: 10.5rem; --panel-tl-week-w: 2.3rem; --panel-tl-row-h: 1.9rem; --panel-tl-ms-h: 2.8rem; --panel-tl-today-h: 1.4rem; --panel-tl-handle-w: 6px; --panel-tl-done: 16px; --panel-tl-dialog-w: 40rem;
+  --panel-tl-bar-h: .9rem; --panel-tl-bar-r: 4px; --panel-tl-pbar-h: 3px; --panel-tl-ms: 10px; --panel-tl-dash: 1.5px; --panel-tl-small-fs: 10px;
+  --panel-tl-week-fs: 11px; --panel-tl-name-fs: 12.5px; --panel-tl-h-fs: 15px; --panel-tl-title-fs: 26px; --panel-tl-tip-w: 21rem;
+  --panel-tl-sw-w: 22px; --panel-tl-sw-h: 10px; --panel-tl-plate-r: 6px; --panel-tl-pat-o: .55; --panel-tl-pat-line: 1.5px; --panel-tl-pat-thin: 1px;
+  --panel-tl-pat-gap: 6px; --panel-tl-pat-dot: 1.2px; --panel-tl-pat-dot-o: 1.4px; --panel-tl-pat-wide: 3px; --panel-tl-pat-wide-gap: 9px;
+  --panel-tl-pat-dbl-a: 4px; --panel-tl-pat-dbl-b: 5px; --panel-tl-pat-dbl-gap: 9px;
+  --panel-tl-turn-a: 45deg; --panel-tl-turn-b: -45deg; --panel-tl-turn-v: 90deg; --panel-tl-turn-w: 135deg;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #14171b; --surface: #1d2127; --text: #e8ebef; --muted: #98a2b0; --line: #2f353d;
+    --accent: #6aa0f5; --accent-text: #0d1a30;
+    --ok-bg: #173a24; --ok-text: #8fe0a8;
+    --warn-bg: #43330f; --warn-text: #f2cf84;
+    --lock-bg: #461b1b; --lock-text: #f4a3a3;
+    --selected-mix: 9%;
+    --shadow-dialog: 0 8px 28px rgba(0, 0, 0, .6);
+    --backdrop: rgba(0, 0, 0, .6);
+    --rec-bg: #ef6a6a; --rec-text: #2a0707;
+    --panel-ink: #f3f2ee; --panel-ink-2: #9a9da3; --panel-surface: #0d0f12; --panel-line: #2b2e33; --panel-edge: #6b6f76;
+    --panel-accent: #5ad1ff; --panel-btn-face: #f4f3ef; --panel-btn-ink: #0b0c0e; --panel-btn-base: #000000;
+    --panel-shadow-tip: 0 8px 20px rgba(0, 0, 0, .7);
+    --panel-page: #050607; --panel-well: #090a0c; --panel-btn-face-2: #d8d7d2;
+    --panel-band: #14171b;
+    --panel-shadow-cab: 0 40px 80px rgba(0, 0, 0, .65); --panel-shadow-knob: 0 10px 18px rgba(0, 0, 0, .65);
+    --panel-shadow-talk: 0 14px 26px rgba(0, 0, 0, .7);
+    --panel-shadow-face: inset 0 -3px 6px rgba(0, 0, 0, .2), 0 2px 4px rgba(0, 0, 0, .4);
+    --panel-shadow-thumb: 0 3px 5px rgba(0, 0, 0, .5);
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #14171b; --surface: #1d2127; --text: #e8ebef; --muted: #98a2b0; --line: #2f353d;
+  --accent: #6aa0f5; --accent-text: #0d1a30;
+  --ok-bg: #173a24; --ok-text: #8fe0a8;
+  --warn-bg: #43330f; --warn-text: #f2cf84;
+  --lock-bg: #461b1b; --lock-text: #f4a3a3;
+  --selected-mix: 9%;
+  --shadow-dialog: 0 8px 28px rgba(0, 0, 0, .6);
+  --backdrop: rgba(0, 0, 0, .6);
+  --rec-bg: #ef6a6a; --rec-text: #2a0707;
+  --panel-ink: #f3f2ee; --panel-ink-2: #9a9da3; --panel-surface: #0d0f12; --panel-line: #2b2e33; --panel-edge: #6b6f76;
+  --panel-accent: #5ad1ff; --panel-btn-face: #f4f3ef; --panel-btn-ink: #0b0c0e; --panel-btn-base: #000000;
+  --panel-shadow-tip: 0 8px 20px rgba(0, 0, 0, .7);
+  --panel-page: #050607; --panel-well: #090a0c; --panel-btn-face-2: #d8d7d2;
+  --panel-band: #14171b;
+  --panel-shadow-cab: 0 40px 80px rgba(0, 0, 0, .65); --panel-shadow-knob: 0 10px 18px rgba(0, 0, 0, .65);
+  --panel-shadow-talk: 0 14px 26px rgba(0, 0, 0, .7);
+  --panel-shadow-face: inset 0 -3px 6px rgba(0, 0, 0, .2), 0 2px 4px rgba(0, 0, 0, .4);
+  --panel-shadow-thumb: 0 3px 5px rgba(0, 0, 0, .5);
+}
+/* Print (the timeline page's "print from the browser" fallback): black on white paper in either theme, the light
+   theme's deeper accent. :root:not(...) matches the dark theme's selectors in weight and comes later, so it wins. */
+@media print {
+  :root:not([data-theme="print-never"]) {
+    --bg: #ffffff; --surface: #ffffff; --text: #000000; --muted: #444444; --line: #bdbdbd;
+    --panel-ink: #000000; --panel-ink-2: #444444; --panel-surface: #ffffff; --panel-line: #bdbdbd; --panel-edge: #767a80;
+    --panel-accent: #00568a; --panel-btn-face: #101114; --panel-btn-ink: #f4f3ef; --panel-btn-base: #ffffff;
+    --panel-page: #ffffff; --panel-well: #ffffff; --panel-btn-face-2: #2c2e33; --panel-band: #e4e4e4;
+    --panel-shadow-cab: none; --panel-shadow-tip: none;
+  }
+}

@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Checks the config files first, then runs all tests; stops at the first failure.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+.venv/bin/python -m thesis_agent.check_config
+exec .venv/bin/pytest -q -W ignore "$@"
