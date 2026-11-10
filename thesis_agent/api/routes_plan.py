@@ -82,6 +82,8 @@ def routes(get_conn, state) -> APIRouter:
                 data = plan_pdf.render_pdf(doc, header, footer)
             except plan_pdf.PdfUnavailable as e:
                 raise HTTPException(503, str(e))
+            except plan_pdf.PdfTimeout as e:
+                raise HTTPException(504, str(e))
             except plan_pdf.PdfFailed as e:
                 raise HTTPException(500, str(e))
             name = plan_pdf.file_name(lang, day)

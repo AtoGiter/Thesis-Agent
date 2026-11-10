@@ -7,7 +7,10 @@ is not installed. Every test writes into a temporary export folder (never ~/Docu
 import copy
 import html
 import json
+import os
 import re
+import threading
+import time
 from datetime import date
 from pathlib import Path
 
@@ -481,3 +484,239 @@ def test_no_network_requests_during_export(plan):
     seen = []
     data = plan_pdf.render_pdf(planted, header, footer, on_request=seen.append)
     assert data.startswith(b"%PDF") and seen == ["http://example.invalid/x.png"]  # asked for, and aborted
+
+
+# ---- review fixes (PL5 review) ------------------------------------------------------------------------------
+
+TOP_PT, BOTTOM_PT = 14 / 25.4 * 72, 13 / 25.4 * 72  # the PDF margins in points
+HEADINGS = {"de": ["Gantt-Diagramm", "Meilensteine", "Phasen im Überblick", "Arbeitspakete und Ergebnisse"],
+            "en": ["Gantt chart", "Milestones", "Phases at a glance", "Work packages and results"]}
+
+
+def real_pdf(p, lang="en", today=TODAY):
+    header, footer = plan_pdf.header_footer(p, lang)
+    return plan_pdf.render_pdf(build(p, lang, today=today), header, footer)
+
+
+def body_lines(page):
+    """The page's text lines between header and footer, top to bottom: [(y0, y1, text)]."""
+    h = page.rect.height
+    out = []
+    for b in page.get_text("dict")["blocks"]:
+        for line in b.get("lines", []):
+            text = norm("".join(s["text"] for s in line["spans"]))
+            y0, y1 = line["bbox"][1], line["bbox"][3]
+            if text and y0 >= TOP_PT - 1 and y1 <= h - BOTTOM_PT + 1:
+                out.append((y0, y1, text))
+    return sorted(out)
+
+
+def test_split_gantt_blocks_only_list_touching_rows():
+    p = small_plan(30)  # blocks W1-15 and W16-30; task Tk sits in week k only
+    doc = build(p, "en", today=date(2027, 3, 3))
+    first, second = re.findall(r'<table class="gantt">.*?</table>', doc)
+    assert 'data-code="T1"' in first and 'data-code="T15"' in first and 'data-code="T16"' not in first
+    assert 'data-code="T16"' in second and 'data-code="T30"' in second and 'data-code="T15"' not in second
+    css = re.findall(r"<style>(.*?)</style>", doc, re.S)[0]
+    assert "table.gantt + table.gantt { break-before: page; }" in css
+    assert re.search(r"h2, h3 \{[^}]*break-after: avoid", css)
+
+
+@needs_chromium
+def test_each_split_gantt_block_starts_whole_on_its_own_page():
+    p = small_plan(30)
+    with fitz.open(stream=real_pdf(p, today=date(2027, 3, 3)), filetype="pdf") as doc:
+        pages = [" ".join(t for _, _, t in body_lines(pg)) for pg in doc]
+    one = next(i for i, t in enumerate(pages) if "part 1/2" in t)
+    two = next(i for i, t in enumerate(pages) if "part 2/2" in t)
+    assert two > one
+    week = lambda k, text: re.search(rf"(?<![CK])W{k}\b", text)
+    assert week(16, pages[two]) and "Milestones" in pages[two] and "Package 16" in pages[two]
+    assert "part 2/2" not in pages[one] and not week(16, pages[one]) and "Package 16" not in pages[one]
+    assert "Package 1 " in pages[one] + " " and week(1, pages[one]) and "Package 15" not in pages[two]
+
+
+@needs_chromium
+@pytest.mark.parametrize("lang", ["de", "en"])
+def test_no_heading_or_group_header_is_left_alone_at_a_page_bottom(plan, lang):
+    with fitz.open(stream=real_pdf(plan, lang), filetype="pdf") as doc:
+        phase_names = {norm(p[f"name_{lang}"]) for p in plan["phases"]}
+        for page in list(doc)[:-1]:
+            lines = body_lines(page)
+            last = lines[-1][2]
+            assert last not in HEADINGS[lang], (page.number, last)
+            assert not any(last.endswith(n) and len(last) <= len(n) + 2 for n in phase_names), (page.number, last)
+
+
+@needs_chromium
+@pytest.mark.parametrize("lang", ["de", "en"])
+def test_pages_are_filled_except_the_last(plan, lang):
+    """Groups of work packages may break across pages: no page but the last is more than a quarter empty."""
+    with fitz.open(stream=real_pdf(plan, lang), filetype="pdf") as doc:
+        for page in list(doc)[:-1]:
+            lines = body_lines(page)
+            area = page.rect.height - TOP_PT - BOTTOM_PT
+            blank = (page.rect.height - BOTTOM_PT - lines[-1][1]) / area
+            assert blank <= 0.25, (page.number, round(blank, 2))
+            assert len(lines) > 8, (page.number, lines)  # never a page with only a stray line or two
+
+
+def test_close_milestones_alternate_their_labels():
+    doc = build(small_plan(21), "en")
+    p = small_plan(21)
+    p["milestones"] = [
+        {"code": c, "date": d, "name_de": c, "name_en": c, "result_de": "", "result_en": "", "done": False}
+        for c, d in (("M1", "2027-03-05"), ("M2", "2027-03-12"), ("M3", "2027-03-19"), ("M4", "2027-05-07"))]
+    doc = build(p, "en")
+    labels = re.findall(r'<b class="dmlab([^"]*)" style="left:([\d.]+)%">(M\d)</b>', doc)
+    places = {code: cls for cls, _, code in labels}
+    assert "below" in places["M1"] and "above" in places["M2"] and "below" in places["M3"]
+    assert "below" in places["M4"]
+
+
+@needs_chromium
+@pytest.mark.parametrize("lang", ["de", "en"])
+def test_milestone_labels_never_overlap_and_stay_on_the_page(plan, lang):
+    with fitz.open(stream=real_pdf(plan, lang), filetype="pdf") as doc:
+        page = doc[0]
+        words = [w for w in page.get_text("words") if re.fullmatch(r"M\d", w[4])]
+        boxes = {w[4]: fitz.Rect(w[:4]) for w in words}
+        assert set(boxes) == {m["code"] for m in plan["milestones"]}
+        codes = sorted(boxes)
+        for i, a in enumerate(codes):
+            for b in codes[i + 1:]:
+                r = boxes[a] & boxes[b]
+                assert r.is_empty or r.get_area() < 0.5, (a, b, boxes[a], boxes[b])
+            assert boxes[a].x1 <= page.rect.width - 12 / 25.4 * 72 + 1
+
+
+def test_today_label_in_the_header_row():
+    p = small_plan(9)
+    doc = build(p, "de", today=date(2027, 3, 10))
+    assert re.search(r'<thead>.*<span class="today-lab" style="left:[\d.]+%">Heute 10\.03\.</span>.*</thead>', doc)
+    assert "Today 10.03." in build(p, "en", today=date(2027, 3, 10))
+    assert 'class="today-lab' not in build(p, "de", include_today=False, today=date(2027, 3, 10))
+    assert 'class="today-lab' not in build(p, "de", today=date(2030, 1, 1))
+
+
+@needs_chromium
+def test_today_label_is_printed_and_does_not_cover_a_milestone(plan):
+    with fitz.open(stream=real_pdf(plan, "en"), filetype="pdf") as doc:
+        page = doc[0]
+        hits = page.search_for("Today 09.11.")
+        assert len(hits) == 1
+        for w in page.get_text("words"):
+            if re.fullmatch(r"M\d", w[4]):
+                assert (hits[0] & fitz.Rect(w[:4])).is_empty
+
+
+def _darkness(data: bytes, rects) -> list[float]:
+    with fitz.open(stream=data, filetype="pdf") as doc:
+        out = []
+        for r in rects:
+            pix = doc[0].get_pixmap(dpi=200, colorspace=fitz.csGRAY, clip=r)
+            out.append(255 - sum(pix.samples) / len(pix.samples))
+        return out
+
+
+@needs_chromium
+def test_fill_patterns_differ_in_grayscale_darkness():
+    """Dots (phase C) and cross-hatch (phase D) must not look alike in black and white."""
+    swatches = "".join(
+        f'<div style="position:absolute;left:20mm;top:{20 + i * 15}mm;width:60mm;height:8mm">'
+        f'<svg class="fill" style="position:absolute;left:0;top:0;width:100%;height:100%">'
+        f'<rect width="100%" height="100%" fill="url(#pat-{pat})"/></svg></div>'
+        for i, pat in enumerate(plan_pdf.PATTERNS))
+    doc = f"<!doctype html><html><body>{plan_pdf._pattern_defs()}{swatches}</body></html>"
+    data = plan_pdf.render_pdf(doc, "<span></span>", "<span></span>")
+    mm = 72 / 25.4
+    rects = [fitz.Rect((20 + 12 + 2) * mm, (20 + 14 + i * 15 + 1) * mm, (20 + 12 + 58) * mm, (20 + 14 + i * 15 + 7) * mm)
+             for i in range(len(plan_pdf.PATTERNS))]
+    dark = dict(zip(plan_pdf.PATTERNS, _darkness(data, rects)))
+    assert all(d > 10 for d in dark.values()), dark
+    assert abs(dark["dots"] - dark["cross"]) >= 25, dark
+
+
+def test_watchdog_stops_a_hanging_render_and_frees_the_lock(client, monkeypatch):
+    gate = threading.Event()
+    killed = []
+
+    class Pw:
+        def stop(self):
+            pass
+
+    class Manager:
+        def start(self):
+            return Pw()
+
+    def hang(pw):
+        gate.wait(20)
+        raise RuntimeError("released")
+    monkeypatch.setattr(plan_pdf, "_sync_playwright", lambda: Manager())
+    monkeypatch.setattr(plan_pdf, "_launch", hang)
+    monkeypatch.setattr(plan_pdf, "_kill_driver", lambda pw: killed.append(pw))
+    monkeypatch.setattr(plan_pdf, "TIMEOUT_S", 0.5)
+    t0 = time.monotonic()
+    try:
+        r = client.post(URL, json={"lang": "de"})
+    finally:
+        gate.set()
+    assert time.monotonic() - t0 < 5
+    assert r.status_code == 504 and "longer than" in r.json()["detail"]
+    assert len(killed) == 1
+    assert plan_pdf.EXPORT_LOCK.acquire(blocking=False)
+    plan_pdf.EXPORT_LOCK.release()
+
+
+@needs_chromium
+def test_watchdog_kills_the_real_browser_driver(monkeypatch):
+    gate = threading.Event()
+    pids = []
+    real_kill = plan_pdf._kill_driver
+
+    def record(pw):
+        pids.append(plan_pdf._driver_pid(pw))
+        real_kill(pw)
+
+    def stuck(page, header, footer):
+        gate.wait(20)
+        raise RuntimeError("released")
+    monkeypatch.setattr(plan_pdf, "_print", stuck)
+    monkeypatch.setattr(plan_pdf, "_kill_driver", record)
+    monkeypatch.setattr(plan_pdf, "TIMEOUT_S", 3)
+    try:
+        with pytest.raises(plan_pdf.PdfTimeout):
+            plan_pdf.render_pdf("<!doctype html><p>x</p>", "<span></span>", "<span></span>")
+        assert pids and pids[0]
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            try:
+                os.kill(pids[0], 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.1)
+        else:
+            pytest.fail("the Playwright driver still runs after the watchdog")
+    finally:
+        gate.set()
+
+
+def test_closing_errors_never_hide_the_original_error(monkeypatch):
+    class Browser:
+        def new_context(self, **kw):
+            raise ValueError("boom while rendering")
+
+        def close(self):
+            raise RuntimeError("close failed")
+
+    class Pw:
+        def stop(self):
+            raise RuntimeError("stop failed")
+
+    class Manager:
+        def start(self):
+            return Pw()
+    monkeypatch.setattr(plan_pdf, "_sync_playwright", lambda: Manager())
+    monkeypatch.setattr(plan_pdf, "_launch", lambda pw: Browser())
+    with pytest.raises(plan_pdf.PdfFailed, match="boom while rendering"):
+        plan_pdf.render_pdf("<p>x</p>", "", "")

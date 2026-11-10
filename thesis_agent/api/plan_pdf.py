@@ -17,6 +17,8 @@ All words of the page live in WORDS (German and English). Week numbers use the p
 (store/plan.py), the same rules as the timeline page (static/js/components/panel/plan-calc.js)."""
 import html
 import math
+import os
+import signal
 import threading
 from datetime import date, timedelta
 from pathlib import Path
@@ -37,6 +39,7 @@ FONT = "-apple-system, BlinkMacSystemFont, 'Helvetica Neue', Helvetica, Arial, '
 MAX_BLOCK_WEEKS = 26
 PATTERNS = ("solid", "hatch", "dots", "cross", "double", "wide")
 TIMEOUT_MS = 60_000
+TIMEOUT_S = 60  # hard watchdog around the whole render
 INSTALL = ('The PDF export needs Playwright with its Chromium browser, which is not installed. Install it with '
            'pip install ".[pdf]" and then playwright install chromium, or print the page from the browser.')
 EXPORT_LOCK = threading.Lock()  # one export at a time
@@ -91,6 +94,10 @@ class PdfUnavailable(RuntimeError):
 
 class PdfFailed(RuntimeError):
     """The browser started but could not make the PDF; the message is plain English."""
+
+
+class PdfTimeout(PdfFailed):
+    """The render took longer than TIMEOUT_S and was stopped."""
 
 
 # ---- small helpers ------------------------------------------------------------------------------------------
@@ -216,6 +223,7 @@ body {{ font-family: {FONT}; font-size: 8.5pt; line-height: 1.3; -webkit-print-c
 h1 {{ margin: 0.8mm 0 0; font-size: 17pt; font-weight: 700; }}
 h2 {{ margin: 0 0 1.5mm; font-size: 11pt; font-weight: 700; }}
 h3 {{ margin: 1mm 0; font-size: 8.5pt; font-weight: 600; color: {INK_2}; }}
+h2, h3 {{ break-after: avoid; page-break-after: avoid; }}
 section {{ margin: 0 0 4mm; }}
 .tables {{ break-before: page; }}
 .tables section + section {{ margin-top: 5mm; }}
@@ -225,12 +233,13 @@ section {{ margin: 0 0 4mm; }}
 .sw .fill, .sw .pf {{ border: 0; }}
 .sw-band {{ display: inline-block; width: 5mm; height: 3mm; background: {BAND}; }}
 .sw-today {{ position: relative; display: inline-block; width: 2mm; height: 3.4mm; }}
-.note {{ margin: 1.5mm 0 0; font-size: 6.8pt; color: {INK_2}; }}
+.note {{ margin: -1mm 0 1.5mm; font-size: 6.8pt; color: {INK_2}; }}
 .empty {{ font-size: 8pt; color: {INK_2}; }}
 table {{ width: 100%; border-collapse: collapse; }}
 thead {{ display: table-header-group; }}
 tr {{ break-inside: avoid; page-break-inside: avoid; }}
-.gantt {{ table-layout: fixed; margin: 0 0 3mm; font-size: 6.8pt; }}
+.gantt {{ table-layout: fixed; margin: 0 0 3mm; font-size: 6.8pt; break-inside: avoid; }}
+table.gantt + table.gantt {{ break-before: page; }}
 .gantt col.name {{ width: 80mm; }}
 .gantt th {{ font-weight: 600; padding: 0.4mm 0.3mm; border-bottom: 0.5pt solid {INK}; text-align: center; overflow: hidden; }}
 .gantt th.corner {{ text-align: left; vertical-align: bottom; padding-left: 0.8mm; }}
@@ -246,27 +255,33 @@ tr {{ break-inside: avoid; page-break-inside: avoid; }}
 .gantt tr.ms td.nm {{ font-weight: 700; }}
 .gantt .code {{ display: inline-block; min-width: 5.5mm; font-weight: 700; }}
 .track {{ position: relative; height: 3.45mm; }}
-tr.ms .track {{ height: 4.2mm; }}
+tr.ms .track {{ height: 7.4mm; }}
+tr.tl .track {{ height: 3.2mm; }}
+.gantt tr.tl th, .gantt tr.tl td {{ border-bottom: 0; padding: 0; }}
 .gl {{ position: absolute; top: 0; bottom: 0; width: 0; border-left: 0.4pt solid {GRID}; }}
 .band {{ position: absolute; top: 0; bottom: 0; background: {BAND}; }}
 .bar {{ position: absolute; top: 0.5mm; bottom: 0.5mm; border: 0.6pt solid {INK}; background: {PAPER}; overflow: hidden; }}
 .pbar {{ position: absolute; top: 1.25mm; bottom: 1.25mm; background: {INK}; }}
 .defs {{ position: absolute; width: 0; height: 0; overflow: hidden; }}
 .fill {{ position: absolute; left: 0; top: 0; width: 100%; height: 100%; }}
-.dm {{ position: absolute; top: 50%; width: 2.6mm; height: 2.6mm; margin: -1.3mm 0 0 -1.3mm; border: 0.8pt solid {INK}; background: {PAPER}; transform: rotate(45deg); }}
+.dm {{ position: absolute; top: 50%; width: 2.2mm; height: 2.2mm; margin: -1.1mm 0 0 -1.1mm; border: 0.8pt solid {INK}; background: {PAPER}; transform: rotate(45deg); }}
 .dm.done {{ background: {INK}; }}
 .dm.key, .dm.cell {{ position: relative; top: auto; display: inline-block; margin: 0 0.6mm; }}
 .dm.cell {{ margin-left: 1.8mm; }}
-.dmlab {{ position: absolute; top: 0; font-size: 5.4pt; font-weight: 700; transform: translateX(1.6mm); }}
-.dmlab.end {{ transform: translateX(-100%) translateX(-1.6mm); }}
+.dmlab {{ position: absolute; font-size: 5.4pt; line-height: 1; font-weight: 700; transform: translateX(-50%); white-space: nowrap; }}
+.dmlab.below {{ bottom: 0.1mm; }}
+.dmlab.above {{ top: 0.1mm; }}
+.dmlab.start {{ transform: none; }}
+.dmlab.end {{ transform: translateX(-100%); }}
 .pf {{ position: absolute; left: 0; bottom: 0; height: 45%; background: {ACCENT}; border-top: 0.4pt solid {PAPER}; border-right: 0.4pt solid {PAPER}; }}
 .today {{ position: absolute; top: 0; bottom: 0; width: 0; border-left: 1pt dashed {ACCENT}; }}
+.today-lab {{ position: absolute; bottom: 0.2mm; transform: translateX(-50%); padding: 0 0.8mm; border: 0.6pt solid {ACCENT}; border-radius: 0.6mm; color: {ACCENT}; background: {PAPER}; font-size: 5.6pt; line-height: 1.2; font-weight: 700; white-space: nowrap; }}
 .plate {{ display: inline-block; min-width: 3.6mm; padding: 0 0.6mm; margin-right: 1mm; border: 0.6pt solid {INK}; border-radius: 0.8mm; text-align: center; font-weight: 700; font-size: 0.95em; line-height: 1.25; }}
 .list th {{ text-align: left; font-weight: 700; padding: 1.2mm 1.6mm; border-bottom: 0.8pt solid {INK}; background: {PAPER}; }}
 .list td {{ padding: 1.1mm 1.6mm; border-bottom: 0.4pt solid {LINE}; vertical-align: top; }}
 .list .c {{ white-space: nowrap; font-weight: 700; width: 12mm; }}
 .list .d {{ white-space: nowrap; }}
-.grp-body {{ break-inside: avoid; page-break-inside: avoid; }}
+.list tr.grp {{ break-after: avoid; page-break-after: avoid; }}
 .list tr.grp th {{ border-bottom: 0.5pt solid {LINE}; padding-top: 2mm; font-size: 8.5pt; }}
 .list .sub {{ color: {INK_2}; }}
 """
@@ -283,8 +298,8 @@ def _pattern_defs() -> str:
         "hatch": f'<pattern id="pat-hatch" patternUnits="userSpaceOnUse" width="4" height="4" '
                  f'patternTransform="rotate(45)">{paper}<line x1="0.5" y1="0" x2="0.5" y2="4" {line} '
                  f'stroke-width="0.8"/></pattern>',
-        "dots": f'<pattern id="pat-dots" patternUnits="userSpaceOnUse" width="3.4" height="3.4">{paper}'
-                f'<circle cx="1.7" cy="1.7" r="0.75" fill="{INK}"/></pattern>',
+        "dots": f'<pattern id="pat-dots" patternUnits="userSpaceOnUse" width="4.4" height="4.4">{paper}'
+                f'<circle cx="2.2" cy="2.2" r="0.85" fill="{INK}"/></pattern>',
         "cross": f'<pattern id="pat-cross" patternUnits="userSpaceOnUse" width="4" height="4" '
                  f'patternTransform="rotate(45)">{paper}<line x1="0.5" y1="0" x2="0.5" y2="4" {line} '
                  f'stroke-width="0.6"/><line x1="0" y1="0.5" x2="4" y2="0.5" {line} stroke-width="0.6"/></pattern>',
@@ -323,6 +338,27 @@ def _legend(plan: dict, lang: str, show_progress: bool, show_today: bool) -> str
         items.append(f'<span><span class="sw-today"><i class="today" style="left:50%"></i></span>'
                      f'{esc(w("keyToday", lang))}</span>')
     return f'<div class="legend">{"".join(items)}</div>'
+
+
+LABEL_GAP = 6.0  # % of the chart width (one week of a 21-week plan is 4.8 %): closer milestones put their labels on alternate sides
+
+
+def _label_places(plan: dict, start: date, lo: int, hi: int) -> list[tuple[dict, str]]:
+    """The milestones in this block, in date order, each with "below" or "above" for its label: below by default;
+    one that follows a neighbour within LABEL_GAP takes the other side, so close labels never collide."""
+    shown = []
+    for m in plan.get("milestones") or []:
+        d = _day(m.get("date"))
+        if d is not None and lo <= (d - start).days + 0.5 < hi:
+            shown.append(((d - start).days + 0.5, m))
+    shown.sort(key=lambda x: x[0])
+    out, prev_at, prev_place = [], None, None
+    for at, m in shown:
+        close = prev_at is not None and (at - prev_at) / (hi - lo) * 100 < LABEL_GAP
+        place = ("above" if prev_place == "below" else "below") if close else "below"
+        out.append((m, place))
+        prev_at, prev_place = at, place
+    return out
 
 
 def _gantt_block(plan: dict, lang: str, k0: int, k1: int, tasks: list[dict], start: date, weeks: int,
@@ -366,22 +402,27 @@ def _gantt_block(plan: dict, lang: str, k0: int, k1: int, tasks: list[dict], sta
         cls = "wk off" if k in off else "wk"
         week_cells.append(f'<th class="{cls}"><b>{esc(w("w", lang))}{k}</b><span>{day_month(mon)}</span>'
                           f'<span>{esc(w("cw", lang))}{iso_week(mon)}</span></th>')
+    today_row = ""
+    if today_day is not None and lo <= today_day < hi:
+        # "Heute 09.11." above the dashed line, in its own header row, so it never covers a milestone
+        at = share(today_day + 0.5)
+        edge = " start" if at < 4 else " end" if at > 96 else ""
+        day = start + timedelta(days=today_day)
+        today_row = (f'<tr class="tl"><th></th><td colspan="{n}"><div class="track">'
+                     f'<span class="today-lab{edge}" style="left:{_pct(at)}%">{esc(w("keyToday", lang))} '
+                     f'{ddmm(day)}</span></div></td></tr>')
     head = (f'<thead><tr><th class="corner" rowspan="2">{esc(label)}</th>{"".join(months)}</tr>'
-            f'<tr>{"".join(week_cells)}</tr></thead>')
+            f'<tr>{"".join(week_cells)}</tr>{today_row}</thead>')
 
     rows = []
     # milestones row
     diamonds = []
-    for m in plan.get("milestones") or []:
-        d = _day(m.get("date"))
-        if d is None:
-            continue
-        at = (d - start).days + 0.5
-        if lo <= at < hi:
-            done = " done" if m.get("done") else ""
-            end = " end" if share(at) > 92 else ""
-            diamonds.append(f'<i class="dm{done}" data-code="{esc(m["code"])}" style="left:{_pct(share(at))}%"></i>'
-                            f'<b class="dmlab{end}" style="left:{_pct(share(at))}%">{esc(m["code"])}</b>')
+    for m, place in _label_places(plan, start, lo, hi):
+        at = share((_day(m["date"]) - start).days + 0.5)
+        done = " done" if m.get("done") else ""
+        edge = " start" if at < 3 else " end" if at > 97 else ""
+        diamonds.append(f'<i class="dm{done}" data-code="{esc(m["code"])}" style="left:{_pct(at)}%"></i>'
+                        f'<b class="dmlab {place}{edge}" style="left:{_pct(at)}%">{esc(m["code"])}</b>')
     rows.append(f'<tr class="ms"><td class="nm">{esc(w("milestoneRow", lang))}</td>{track("".join(diamonds))}</tr>')
     # phases and their work packages
     for i, p in enumerate(plan.get("phases") or []):
@@ -390,12 +431,16 @@ def _gantt_block(plan: dict, lang: str, k0: int, k1: int, tasks: list[dict], sta
         inner = ""
         if ps and (x := span((ps["from"] - 1) * 7, ps["to"] * 7)):
             inner = f'<i class="pbar" style="left:{x[0]}%;width:{x[1]}%"></i>'
+        elif ps or k0 > 1:
+            continue  # a split chart lists only the phases that touch this block (one without tasks: the first)
         rows.append(f'<tr class="ph" data-phase="{esc(p["code"])}"><td class="nm"><span class="plate">'
                     f'{esc(p["code"])}</span>{esc(text_of(p, "name", lang))}</td>{track(inner)}</tr>')
         for t in (t for t in tasks if t["phase"] == p["code"]):
             a, b = task_weeks(start, weeks, t)
             d0, d1 = (a - 1) * 7, b * 7
             x = span(d0, d1)
+            if not x:
+                continue  # not in this block
             inner = ""
             if x:
                 fill = ""
@@ -472,8 +517,8 @@ def _packages(plan: dict, lang: str, tasks: list[dict], start: date, weeks: int)
                         f'<td class="d"><b>{esc(when)}</b><br><span class="sub">{ddmm(first)} '
                         f'{esc(w("to", lang))} {ddmm(last)}</span></td>'
                         f'<td>{esc(text_of(t, "result", lang))}</td></tr>')
-        groups.append(f'<tbody class="grp-body">{"".join(rows)}</tbody>')
-    return _list_table("t-wp", ["colNr", "colPackage", "colPeriod", "colResult"], "".join(groups), lang, own_body=True)
+        groups.extend(rows)
+    return _list_table("t-wp", ["colNr", "colPackage", "colPeriod", "colResult"], "".join(groups), lang)
 
 
 # ---- the page -----------------------------------------------------------------------------------------------
@@ -511,8 +556,8 @@ def build_plan_html(plan: dict, lang: str, include_progress: bool, include_today
         f"<style>{CSS}</style></head><body>{_pattern_defs()}"
         f'<header class="head"><p class="eyebrow">{eyebrow}</p><h1>{esc(title)}</h1></header>'
         f'<section class="gantt-sec"><h2>{esc(w("gantt", lang))}</h2>'
-        f"{_legend(plan, lang, include_progress, today_day is not None)}{''.join(charts)}{empty}"
-        f'<p class="note">{esc(w("note", lang))}</p></section>'
+        f"{_legend(plan, lang, include_progress, today_day is not None)}"
+        f'<p class="note">{esc(w("note", lang))}</p>{"".join(charts)}{empty}</section>'
         f'<div class="tables">'
         f'<section><h2>{esc(w("milestones", lang))}</h2>{_milestones(plan, lang, start, weeks)}</section>'
         f'<section><h2>{esc(w("phases", lang))}</h2>{_phases(plan, lang, tasks, start, weeks)}</section>'
@@ -577,14 +622,46 @@ def _launch(p):
     return p.chromium.launch(timeout=TIMEOUT_MS)
 
 
-def render_pdf(doc: str, header: str, footer: str, *, on_request=None) -> bytes:
-    """Print `doc` to an A4 landscape PDF with headless Chromium. Offline: scripts are off and every request the
-    page tries is aborted (`on_request(url)` is told about each one; tests use it). The browser is always closed."""
+def _print(page, header: str, footer: str) -> bytes:
+    return page.pdf(format="A4", landscape=True, print_background=True, display_header_footer=True,
+                    header_template=header, footer_template=footer,
+                    margin={"top": "14mm", "bottom": "13mm", "left": "12mm", "right": "12mm"})
+
+
+def _driver_pid(pw) -> int | None:
+    """The process id of Playwright's driver (a private attribute; None when it cannot be found)."""
+    try:
+        return pw._impl_obj._connection._transport._proc.pid
+    except AttributeError:
+        return None
+
+
+def _kill_driver(pw) -> None:
+    """Stop a hung render from outside its thread: kill Playwright's driver. Chromium runs on a pipe from the driver
+    and exits when the pipe closes; the hung call in the worker then fails and its cleanup runs."""
+    pid = _driver_pid(pw)
+    if pid:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+
+
+def _quietly(fn) -> None:
+    """Closing must never hide the error that matters."""
+    try:
+        fn()
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _render(doc: str, header: str, footer: str, on_request, started: dict) -> bytes:
     try:
         manager = _sync_playwright()
         pw = manager.start()
     except Exception as e:  # ImportError, or the Playwright driver cannot start
         raise PdfUnavailable(INSTALL) from e
+    started["pw"] = pw
     try:
         try:
             browser = _launch(pw)
@@ -601,14 +678,38 @@ def render_pdf(doc: str, header: str, footer: str, *, on_request=None) -> bytes:
                 route.abort()
             page.route("**/*", refuse)
             page.set_content(doc, wait_until="load")
-            return page.pdf(format="A4", landscape=True, print_background=True, display_header_footer=True,
-                            header_template=header, footer_template=footer,
-                            margin={"top": "14mm", "bottom": "13mm", "left": "12mm", "right": "12mm"})
-        except PdfUnavailable:
-            raise
+            return _print(page, header, footer)
         except Exception as e:
-            raise PdfFailed(f"The PDF could not be made: {str(e).splitlines()[0] if str(e) else type(e).__name__}") from e
+            first = str(e).splitlines()[0] if str(e) else type(e).__name__
+            raise PdfFailed(f"The PDF could not be made: {first}") from e
         finally:
-            browser.close()
+            _quietly(browser.close)
     finally:
-        pw.stop()
+        _quietly(pw.stop)
+
+
+def render_pdf(doc: str, header: str, footer: str, *, on_request=None) -> bytes:
+    """Print `doc` to an A4 landscape PDF with headless Chromium. Offline: scripts are off and every request the
+    page tries is aborted (`on_request(url)` is told about each one; tests use it). The browser is always closed.
+
+    The work runs in its own thread under a hard watchdog (page.pdf has no timeout of its own): after TIMEOUT_S
+    seconds the driver is killed (which ends Chromium) and PdfTimeout is raised, so the caller's lock is freed."""
+    started: dict = {}
+    result: dict = {}
+
+    def work():
+        try:
+            result["data"] = _render(doc, header, footer, on_request, started)
+        except BaseException as e:  # noqa: BLE001 - handed to the caller
+            result["error"] = e
+    worker = threading.Thread(target=work, name="plan-pdf", daemon=True)
+    worker.start()
+    worker.join(TIMEOUT_S)
+    if worker.is_alive():
+        if "pw" in started:
+            _kill_driver(started["pw"])
+        raise PdfTimeout(f"Making the PDF took longer than {TIMEOUT_S:g} seconds and was stopped. Try again; "
+                         "if it keeps happening, print the page from the browser.")
+    if "error" in result:
+        raise result["error"]
+    return result["data"]
